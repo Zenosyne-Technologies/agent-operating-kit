@@ -16,5 +16,6 @@ test('the hooks module registers the question tools and serves each one', () => 
     { tool: 'mcp__marvin__questions_get' },
     { tool: 'mcp__marvin__questions_list' },
     { tool: 'mcp__marvin__questions_resolve' },
+    { tool: ['Write', 'Edit', 'MultiEdit', 'Bash'] },
   ])
 })

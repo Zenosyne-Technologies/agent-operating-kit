@@ -355,6 +355,8 @@ hooks/questions/store.ts             the question store: `.marvin/questions/Q<n>
 hooks/questions/tools.ts             the model's tools `mcp__marvin__questions_open/get/list/resolve` (schemas in the prompt), served over the store
 hooks/questions/store.test.ts        store suite: numbering, concurrent numbers (one and two worktrees), fingerprint, secret refusal, answer round-trip, resolve, link guards, fleet marker parity
 hooks/questions/tools.test.ts        tools suite through the engine: registration, open/get, input refusal, list scope, resolve
+hooks/questions/guard.ts             the write guard: denies the model's Write, Edit, MultiEdit and Bash calls that would write into any worktree's `.marvin/questions/` (only the mod writes there; reads, `git add` and commit stay allowed)
+hooks/questions/guard.test.ts        guard suite: deny and allow fixtures for the tools and Bash forms, plus the hook end to end
 hooks/questions/test-world.ts        test-only in-memory repo of worktrees answering the store's `$` calls (never imported by the module)
 types/index.d.ts                     the plugin's state contract (`PluginState.marvin`), named by the manifest's `types` field
 output-styles/marvin.md              the Marvin output style (marvin:marvin), selected per project by outputStyle

@@ -175,6 +175,7 @@ export class World {
     o('store.get', (_, e) => ({ value: this.storeData.get(e.key) }))
     o('store.set', (_, e) => (this.storeData.set(e.key, e.value), { value: undefined }))
     o('session.id', () => ({ value: this.sessionId }))
+    o('session.cwd', () => ({ value: this.current }))
     o('clock.now', () => ({ value: this.now }))
     o('tool.register', (_, e) => (this.registered.push(e), { value: { tool: `mcp__marvin__${e.name}` } }))
   }

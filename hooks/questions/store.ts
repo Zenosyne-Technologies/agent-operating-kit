@@ -128,6 +128,11 @@ async function allWorktrees($: Host, root: string): Promise<string[]> {
   return found.length > 0 ? found : [root]
 }
 
+/** Every worktree of the repository this session runs in (the guard protects all of them); throws outside git. */
+export async function everyWorktree($: Host): Promise<string[]> {
+  return allWorktrees($, await currentRoot($))
+}
+
 /** The worktrees whose questions this session lists and reads: the current one, or all for a fleet master. */
 export async function worktrees($: Host): Promise<string[]> {
   const root = await currentRoot($)
