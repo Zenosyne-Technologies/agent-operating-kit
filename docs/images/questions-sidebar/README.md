@@ -39,12 +39,12 @@ Answer the trust prompt once ("Yes, I trust this folder"). Widen the terminal to
 - answered.png: An answer is sent to the session as your words and waits there until Marvin resolves it.
 ```
 
-## Interactive acceptance (AOS-295; note the result of each)
+## Interactive acceptance (the acceptance walk-through; note the result of each)
 
 - After shot 5, Marvin applies the caution rule: it re-reads Q2 with `questions_get`, says what it verified, and acts or re-asks. Then it calls `questions_resolve`, and Q2 leaves the pane.
 - Type an answer to Q1 in its text box. `ORPHAN Q1 answer: <your text>` arrives. Run `/compact`, then ask Marvin to act on Q1. It must read Q1 with `questions_get` before acting.
 - Ask Marvin to commit. The deleted `Q1.md` and `Q2.md` ride that commit.
-- Session naming (AOS-298) needs a real two-child fleet on the desktop app, which is its own walk-through. If you run one, add **`fleet-group.png`** (the `Fleet · <milestone>` sidebar group) with a caption line.
+- Session naming needs a real two-child fleet on the desktop app, which is its own walk-through. If you run one, add **`fleet-group.png`** (the `Fleet · <milestone>` sidebar group) with a caption line.
 
 ## Then
 

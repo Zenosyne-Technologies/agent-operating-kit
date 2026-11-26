@@ -36,13 +36,13 @@
 <p>Click an option (the recommended one is marked) or type your own text in the box. The answer is sent to the asking session as your words:</p>
 <pre><code>Q&lt;n&gt; answer: &lt;text&gt;</code></pre>
 <p>Marvin then acts on it, records the decision, and calls <code>questions_resolve</code>. The row leaves the pane, and deleting its file rides Marvin's next regular commit. Until then the row reads "answered, waiting for Marvin to resolve".</p>
-<p>If the session that asked has ended, the answer arrives in a successor session as <code>ORPHAN Q&lt;n&gt; answer: …</code>. Marvin does not assume the situation is unchanged: it re-reads the question with <code>questions_get</code> and re-verifies its premises before acting, then acts or asks again.</p>
+<p>If the session that asked has ended, the answer arrives in a successor session, or in the current one when none is running, as <code>ORPHAN Q&lt;n&gt; answer: …</code>. Marvin does not assume the situation is unchanged: it re-reads the question with <code>questions_get</code> and re-verifies its premises before acting, then acts or asks again.</p>
 
 <h2 id="gates">Consent gates are read-only</h2>
 <p>A question that asks your consent, such as a destructive step or a raise to the frontier tier, is still asked in the question prompt. The pane mirrors it read-only, marked "waiting on you, answer in the question prompt". The pane refuses an answer there, and a <code>Q&lt;n&gt; answer:</code> is never consent. A question body that looks like a secret is refused outright.</p>
 
 <h2 id="fleet">In a fleet</h2>
-<p>In <a href="../concepts/fleet.html">fleet mode</a> the master's pane groups each child's questions under its epic, next to the master's own. You can answer from the master's pane: the answer is relayed to the child as the fleet guide describes, logged first as a decision, and checked word for word by the child.</p>
+<p>In <a href="../concepts/fleet.html">fleet mode</a> the master's pane groups each child's questions under its epic, next to the master's own. An answer given in the master's pane arrives in the master's own session as a relay prompt. The master logs your exact words as a decision, commits the plan, then relays them to the child. The child checks the relay word for word, acts, and resolves its own question; the master never resolves the child's file.</p>
 
 <h2 id="names">Session titles</h2>
 <p>Each session also titles itself <code>&lt;state&gt; &lt;identity&gt;</code>, so the host's session list shows who is waiting on you: <code>❓ Q7 · …</code> for a session with an open question, <code>⏳ build · …</code> while it works. In a fleet the master keeps the children in one sidebar group, <code>Fleet · &lt;milestone&gt;</code>, where the host supports it. Titles change only when the state does. The rules are in <a href="../reference.html#session-names"><code>session-names.md</code></a>.</p>
