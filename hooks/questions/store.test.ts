@@ -288,6 +288,9 @@ test('store: fleet role and worktree scope', async () => {
 
   w.marker('/repo/main', 'role=master\n')
   expect(await fleetRole($)).toBe('master')
+  // An unmarked worktree is no child of the fleet: only marked children are in scope.
+  expect(await worktrees($)).toEqual(['/repo/main'])
+  w.marker('/repo/wt-b', 'role=child\nepic=AOS-2\n')
   expect(await worktrees($)).toEqual(['/repo/main', '/repo/wt-b'])
 
   const marker = w.marker('/repo/main', 'role=child\n')
@@ -403,4 +406,80 @@ test('store: the fleet marker reads as the hook library reads it', async () => {
   expect(await epicOf('role=master\nrole=child\n')).toEqual(['master', undefined])
   expect(await epicOf(`${'#'.repeat(4096)}\nrole=child\nepic=ABC-12\n`)).toEqual(['', undefined])
   expect(await epicOf(`${'#'.repeat(4080)}\nrole=child\nepic=ABC-12\n`)).toEqual(['child', undefined])
+})
+
+// A fleet master over its own root, one child (epic AOS-7) and an agent's scratch worktree.
+const SCRATCH = '/repo/main/.claude/worktrees/agent-x1'
+const CHILD = '/repo/wt-child'
+const fleetWorld = () => {
+  const w = new World(['/repo/main', SCRATCH, CHILD])
+  w.marker('/repo/main', 'role=master\n')
+  w.marker(CHILD, 'role=child\nepic=AOS-7\n')
+  return w
+}
+
+test('store: a master lists its root and its children, one row per question', async () => {
+  const w = fleetWorld()
+  const $ = w.host()
+  w.current = CHILD
+  const { q } = (await openQuestion($, ASK, 'session-C')) as { q: number }
+  const text = w.files.get(w.q(CHILD, q))!
+  // Committed copies: the scratch worktree's and the master's own checkout.
+  w.files.set(w.q(SCRATCH, q), text)
+  w.files.set(w.q('/repo/main', q), text)
+  w.files.set(w.q(SCRATCH, 40), text.replace(`q: ${q}`, 'q: 40'))
+  w.current = '/repo/main'
+
+  expect(await worktrees($)).toEqual(['/repo/main', CHILD])
+  const all = await listQuestions($)
+  expect(all.map(x => [x.q, x.worktree])).toEqual([[q, CHILD]])
+  expect((await readQuestion($, q))?.worktree).toBe(CHILD)
+
+  expect(await markAnswered($, q, 'yes')).toBe('ok')
+  expect(w.files.get(w.q(CHILD, q))).toContain('status: answered')
+  expect(w.files.get(w.q(SCRATCH, q))).toBe(text)
+  expect(w.files.get(w.q('/repo/main', q))).toBe(text)
+})
+
+test('store: a copy whose epic names no child is the root copy', async () => {
+  const w = fleetWorld()
+  const $ = w.host()
+  const { q } = (await openQuestion($, { ...ASK, epic: 'AOS-9' }, 'session-M')) as { q: number }
+  const text = w.files.get(w.q('/repo/main', q))!
+  w.files.set(w.q(CHILD, q), text)
+
+  expect((await listQuestions($)).map(x => [x.q, x.worktree])).toEqual([[q, '/repo/main']])
+  expect((await readQuestion($, q))?.worktree).toBe('/repo/main')
+})
+
+test('store: resolve acts only on the current worktree', async () => {
+  const w = fleetWorld()
+  const $ = w.host()
+  w.current = CHILD
+  const { q } = (await openQuestion($, ASK, 'session-C')) as { q: number }
+  w.tracked.add(w.q(CHILD, q))
+  w.current = '/repo/main'
+
+  const ran = w.runs.length
+  expect(await resolveQuestion($, q)).toBe('elsewhere')
+  expect(w.files.has(w.q(CHILD, q))).toBe(true)
+  expect(w.runs.slice(ran).some(r => r.argv.includes('rm'))).toBe(false)
+
+  w.files.set(w.q('/repo/main', q), w.files.get(w.q(CHILD, q))!)
+  expect(await resolveQuestion($, q)).toBe('ok')
+  expect(w.files.has(w.q('/repo/main', q))).toBe(false)
+  expect(w.files.has(w.q(CHILD, q))).toBe(true)
+})
+
+test('store: an escape past U+10FFFF makes its file untrusted, and the rest still list', async () => {
+  const w = new World()
+  const $ = w.host()
+  const { q } = (await openQuestion($, ASK, 'session-A')) as { q: number }
+  w.files.set(w.q('/repo/main', 30), '---\nq: 30\nstatus: open\nbrief: "bad \\UFFFFFFFF"\n---\n')
+
+  const all = await listQuestions($)
+  expect(all.map(x => [x.q, x.trusted])).toEqual([
+    [q, true],
+    [30, false],
+  ])
 })

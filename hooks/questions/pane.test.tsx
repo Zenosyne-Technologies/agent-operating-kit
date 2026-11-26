@@ -312,6 +312,7 @@ test('pane: fleet groups', async ($, on) => {
     await seed(w, ASK('First for two', { epic: 'AOS-2' }), ASK('No epic at all'))
     w.current = MAIN
     await seed(w, ASK('Second for one', { epic: 'AOS-1' }))
+    w.marker('/repo/wt-b', 'role=child\nepic=AOS-2\n')
     await boot($, w)
     const ui = await $.ui.mount({ ...PANE, surface })
 

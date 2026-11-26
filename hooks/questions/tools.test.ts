@@ -97,6 +97,7 @@ test('tools: list scope', async ($, on) => {
   ])
 
   w.marker('/repo/main', 'role=master\n')
+  w.marker('/repo/wt-b', 'role=child\nepic=AOS-2\n')
   const master = JSON.parse((await call($, LIST)).result)
   expect(master.map((x: { q: number; worktree: string; status: string }) => [x.q, x.worktree, x.status])).toEqual([
     [1, '/repo/main', 'open'],
@@ -115,4 +116,53 @@ test('tools: resolve', async ($, on) => {
   expect(w.files.has(w.q('/repo/main', 1))).toBe(false)
   expect(JSON.parse((await call($, RESOLVE, { q: 1 })).result)).toEqual({ q: 1, resolved: 'gone' })
   expect((await call($, RESOLVE, { q: 'one' })).deny).toContain('questions_resolve')
+})
+
+test('tools: resolve denies a question held only in another worktree', async ($, on) => {
+  const w = new World(['/repo/main', '/repo/wt-c'])
+  await start($, w, on)
+  w.marker('/repo/main', 'role=master\n')
+  w.marker('/repo/wt-c', 'role=child\nepic=AOS-7\n')
+  w.current = '/repo/wt-c'
+  expect(JSON.parse((await call($, OPEN, ASK)).result)).toEqual({ q: 1 })
+  w.tracked.add(w.q('/repo/wt-c', 1))
+  w.current = '/repo/main'
+
+  const denied = await call($, RESOLVE, { q: 1 })
+  expect(denied.deny).toContain('resolve it from the session in that worktree')
+  expect(w.files.has(w.q('/repo/wt-c', 1))).toBe(true)
+  expect(w.runs.some(r => r.argv[0] === 'git' && r.argv[1] === 'rm')).toBe(false)
+})
+
+test('tools: a sub-agent cannot open or resolve a question, and can still read them', async ($, on) => {
+  const w = new World()
+  await start($, w, on)
+  expect(JSON.parse((await call($, OPEN, ASK)).result)).toEqual({ q: 1 })
+  w.tracked.add(w.q('/repo/main', 1))
+  const writes = w.writes.length
+  const files = new Map(w.files)
+
+  for (const [tool, input] of [
+    [OPEN, ASK],
+    [RESOLVE, { q: 1 }],
+  ] as const) {
+    const out = await call($, tool, { ...input, agentId: 'agent-7' })
+    expect(out.deny).toContain('only the orchestrator opens or resolves questions; report it in your FINAL MESSAGE')
+  }
+  expect(w.writes.length).toBe(writes)
+  expect(w.files).toEqual(files)
+
+  expect((await call($, GET, { q: 1, agentId: 'agent-7' })).result).toContain('trusted: true')
+  expect(JSON.parse((await call($, LIST, { agentId: 'agent-7' })).result).map((x: { q: number }) => x.q)).toEqual([1])
+})
+
+test('tools: every gate description says it only mirrors a consent question', async ($, on) => {
+  const w = new World()
+  await start($, w, on)
+  const open = w.registered.find(t => t.name === 'questions_open')!
+  const gate = (open.inputSchema.properties as Record<string, { description: string }>).gate!
+  expect(gate.description).toBe(
+    "True only to mirror a consent question already asked with the host's question tool; the sidebar shows it read-only.",
+  )
+  expect(open.description).toContain("gate: true only to mirror a consent question already asked with the host's question tool")
 })

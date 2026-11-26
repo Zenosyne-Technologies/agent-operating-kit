@@ -134,10 +134,43 @@ export async function everyWorktree($: Host, timeoutMs?: number): Promise<string
   return allWorktrees($, await currentRoot($, timeoutMs), timeoutMs)
 }
 
-/** The worktrees whose questions this session lists and reads: the current one, or all for a fleet master. */
-export async function worktrees($: Host): Promise<string[]> {
+/** A worktree in scope; `childEpic` is the epic of a fleet child's marker. */
+type Place = { worktree: string; childEpic?: string }
+
+/**
+ * The worktrees whose questions this session lists and reads, the current one
+ * first: only it, or for a fleet master also every worktree whose marker says
+ * `role=child` (never an agent's scratch worktree or another unmarked one).
+ */
+async function scope($: Host): Promise<{ root: string; places: Place[] }> {
   const root = await currentRoot($)
-  return (await fleet($, root)).role === 'master' ? allWorktrees($, root) : [root]
+  if ((await fleet($, root)).role !== 'master') return { root, places: [{ worktree: root }] }
+  const places: Place[] = [{ worktree: root }]
+  for (const worktree of await allWorktrees($, root)) {
+    if (worktree === root) continue
+    const marker = await fleet($, worktree)
+    if (marker.role === 'child') places.push(marker.epic === undefined ? { worktree } : { worktree, childEpic: marker.epic })
+  }
+  return { root, places }
+}
+
+/** The worktrees whose questions this session lists and reads (see `scope`). */
+export async function worktrees($: Host): Promise<string[]> {
+  return (await scope($)).places.map(p => p.worktree)
+}
+
+/**
+ * Of the copies of one question (numbers are claim-unique, so two files of one
+ * number are copies), the one to show and act on: the child worktree whose
+ * marker epic is the question's epic; else the current root; else the first.
+ */
+function preferred<T extends { worktree: string; epic?: string | undefined }>(copies: T[], places: Place[], root: string): T {
+  const epicOf = new Map(places.map(p => [p.worktree, p.childEpic]))
+  return (
+    copies.find(c => c.epic !== undefined && epicOf.get(c.worktree) === c.epic) ??
+    copies.find(c => c.worktree === root) ??
+    copies[0]!
+  )
 }
 
 const folder = (worktree: string) => `${worktree}/${QUESTIONS_DIR}`
@@ -202,16 +235,31 @@ async function nextNumber($: Host, root: string, claims: string): Promise<number
   return Math.max(0, ...seen) + 1
 }
 
-async function locate($: Host, q: number): Promise<{ worktree: string; path: string; real: string } | null> {
+type Located = { worktree: string; path: string; real: string }
+
+/** Where Q<q> is among the places, a plain file in a safe folder; of several copies, the preferred one. */
+async function locateIn($: Host, q: number, places: Place[], root: string): Promise<Located | null> {
   if (!Number.isSafeInteger(q) || q < 1 || q > MAX_Q) return null
-  for (const worktree of await worktrees($)) {
+  const copies: (Located & { epic?: string | undefined })[] = []
+  for (const { worktree } of places) {
     const safe = await safeFolder($, worktree)
     if (safe === null) continue
     const path = `${safe.dir}/Q${q}.md`
     const stat = await $.fs.stat(path).catch(() => undefined)
-    if (stat !== undefined && stat.kind === 'file' && !stat.isLink) return { worktree, path, real: `${safe.real}/Q${q}.md` }
+    if (stat !== undefined && stat.kind === 'file' && !stat.isLink) copies.push({ worktree, path, real: `${safe.real}/Q${q}.md` })
   }
-  return null
+  if (copies.length <= 1) return copies[0] ?? null
+  for (const c of copies) {
+    const text = await $.fs.read(c.path).catch(() => undefined)
+    c.epic = typeof text === 'string' ? parse(text).fields.epic : undefined
+  }
+  const { epic: _epic, ...at } = preferred(copies, places, root)
+  return at
+}
+
+async function locate($: Host, q: number): Promise<Located | null> {
+  const { root, places } = await scope($)
+  return locateIn($, q, places, root)
 }
 
 // ── frontmatter ──────────────────────────────────────────────────────────────
@@ -263,6 +311,8 @@ const unquote = (raw: string): string | null => {
       const hex = s.slice(i + 1, i + 1 + len)
       if (!/^[0-9A-Fa-f]+$/.test(hex) || hex.length !== len) return null
       const code = parseInt(hex, 16)
+      // Past the last code point `fromCodePoint` throws: the scalar is not one this module wrote.
+      if (code > 0x10ffff) return null
       out += code <= 0xffff ? String.fromCharCode(code) : String.fromCodePoint(code)
       i += len
     } else if (SIMPLE[esc] !== undefined) out += SIMPLE[esc]
@@ -428,14 +478,15 @@ async function minute($: Host): Promise<string> {
  * that cannot be read is left out; one that does not parse lists as untrusted.
  */
 export async function listQuestionsStrict($: Host): Promise<Question[]> {
-  const found: Question[] = []
-  for (const worktree of await worktrees($)) {
+  const { root, places } = await scope($)
+  const copies = new Map<number, Question[]>()
+  for (const { worktree } of places) {
     for (const n of await numbersIn($, worktree)) {
       const text = await $.fs.read(fileOf(worktree, n)).catch(() => undefined)
-      if (typeof text === 'string') found.push(await toQuestion($, text, worktree, n))
+      if (typeof text === 'string') copies.set(n, [...(copies.get(n) ?? []), await toQuestion($, text, worktree, n)])
     }
   }
-  return found.sort((a, b) => a.q - b.q || a.worktree.localeCompare(b.worktree))
+  return [...copies.values()].map(all => preferred(all, places, root)).sort((a, b) => a.q - b.q)
 }
 
 /** `listQuestionsStrict` for the model's tools: never throws, an empty list on failure. */
@@ -554,14 +605,17 @@ export async function markAnswered(
 }
 
 /**
- * Deletes a resolved question: a tracked file as a staged `git rm` that rides
- * the next commit (`-f`, since an answer written after `git add` leaves the
- * index differing from both HEAD and the file), an untracked one with `rm`.
- * The file must still be a plain file where its folder really is.
+ * Deletes a resolved question in the CURRENT worktree only: a tracked file as a
+ * staged `git rm` that rides the next commit (`-f`, since an answer written
+ * after `git add` leaves the index differing from both HEAD and the file), an
+ * untracked one with `rm`. The file must still be a plain file where its folder
+ * really is. 'elsewhere' when only another worktree in scope holds it: a fleet
+ * master never removes a file from a child's index.
  */
-export async function resolveQuestion($: Host, q: number): Promise<'ok' | 'gone'> {
-  const at = await locate($, q)
-  if (at === null) return 'gone'
+export async function resolveQuestion($: Host, q: number): Promise<'ok' | 'gone' | 'elsewhere'> {
+  const root = await currentRoot($)
+  const at = await locateIn($, q, [{ worktree: root }], root)
+  if (at === null) return (await locate($, q)) === null ? 'gone' : 'elsewhere'
   const stat = await $.fs.stat(at.path, { resolve: true }).catch(() => undefined)
   if (stat === undefined || stat.isLink || stat.kind !== 'file' || norm(stat.realPath ?? '') !== at.real) {
     throw new Error(`Q${q}.md is not a plain file inside the worktree; nothing was removed`)

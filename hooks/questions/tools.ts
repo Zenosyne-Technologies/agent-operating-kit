@@ -8,6 +8,8 @@ import { EPIC, listQuestions, openQuestion, readQuestionFile, resolveQuestion, t
 
 const GUIDE = '.marvin/agents/questions.md'
 
+const GATE = "True only to mirror a consent question already asked with the host's question tool; the sidebar shows it read-only."
+
 const NUMBER = { q: { type: 'integer', minimum: 1, description: 'The question number (the n of Q<n>).' } }
 
 const SPECS: ToolSpec[] = [
@@ -15,7 +17,7 @@ const SPECS: ToolSpec[] = [
     name: 'questions_open',
     description:
       `Open a question for the person in the Questions sidebar instead of asking it in the chat, as ${GUIDE} says: ` +
-      'a one-line brief, the context, 2 to 4 options with the one you suggest, gate: true only to mirror a consent question already asked with the question tool. ' +
+      "a one-line brief, the context, 2 to 4 options with the one you suggest, gate: true only to mirror a consent question already asked with the host's question tool (the sidebar shows it read-only). " +
       'Writes .marvin/questions/Q<n>.md and returns {"q": n}. Refused, writing nothing, when any text matches a secret pattern.',
     inputSchema: {
       type: 'object',
@@ -35,7 +37,7 @@ const SPECS: ToolSpec[] = [
         },
         suggested: { type: 'integer', minimum: 1, maximum: 4, description: 'The suggested option, 1-based.' },
         epic: { type: 'string', description: 'The epic key it belongs to; a fleet child defaults to its own.' },
-        gate: { type: 'boolean', description: 'True for a decision gate: answered by choosing, never by free text.' },
+        gate: { type: 'boolean', description: GATE },
       },
       required: ['brief', 'context', 'options', 'suggested'],
       additionalProperties: false,
@@ -62,8 +64,9 @@ const SPECS: ToolSpec[] = [
   {
     name: 'questions_resolve',
     description:
-      `Resolve a question once its answer is acted on, as ${GUIDE} says: deletes .marvin/questions/Q<n>.md ` +
-      '(a tracked file as a staged git rm that rides your next commit). Returns {"q": n, "resolved": "ok" | "gone"}.',
+      `Resolve a question once its answer is acted on, as ${GUIDE} says: deletes .marvin/questions/Q<n>.md in this worktree ` +
+      '(a tracked file as a staged git rm that rides your next commit); one held only in another worktree is refused. ' +
+      'Returns {"q": n, "resolved": "ok" | "gone"}.',
     inputSchema: { type: 'object', properties: NUMBER, required: ['q'], additionalProperties: false },
     isDeferred: false,
   },
@@ -102,6 +105,10 @@ const openInput = (e: Record<string, unknown>): OpenInput | string => {
 
 const numberOf = (e: Record<string, unknown>) => (Number.isSafeInteger(e.q) && (e.q as number) >= 1 ? (e.q as number) : null)
 
+/** Set on a sub-agent's or a teammate's call, absent on the main loop: only the orchestrator opens or resolves. */
+const isSubAgent = (e: Record<string, unknown>) => e.agentId !== undefined
+const ORCHESTRATOR_ONLY = 'only the orchestrator opens or resolves questions; report it in your FINAL MESSAGE.'
+
 const failure = (tool: string, error: unknown) => ({
   deny: `${tool} failed: ${error instanceof Error ? error.message : String(error)}`,
 })
@@ -113,6 +120,7 @@ export async function registerToolSpecs($: Pick<EngineInterface, 'tool'>): Promi
 
 export const registerQuestionTools = (on: On): void => {
   on('tool.call', { tool: 'mcp__marvin__questions_open' }, async ($, e) => {
+    if (isSubAgent(e)) return { deny: `questions_open refused: ${ORCHESTRATOR_ONLY}` }
     const input = openInput(e)
     if (typeof input === 'string') return { deny: `questions_open refused: ${input}.` }
     try {
@@ -159,10 +167,15 @@ export const registerQuestionTools = (on: On): void => {
   }).catch(() => failure('questions_list', 'its hook failed'))
 
   on('tool.call', { tool: 'mcp__marvin__questions_resolve' }, async ($, e) => {
+    if (isSubAgent(e)) return { deny: `questions_resolve refused: ${ORCHESTRATOR_ONLY}` }
     const q = numberOf(e)
     if (q === null) return { deny: 'questions_resolve refused: q must be a positive integer.' }
     try {
-      return { result: JSON.stringify({ q, resolved: await resolveQuestion($, q) }) }
+      const resolved = await resolveQuestion($, q)
+      if (resolved === 'elsewhere') {
+        return { deny: `questions_resolve refused: Q${q} is in another worktree; resolve it from the session in that worktree.` }
+      }
+      return { result: JSON.stringify({ q, resolved }) }
     } catch (error) {
       return failure('questions_resolve', error)
     }
