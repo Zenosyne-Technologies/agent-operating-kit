@@ -421,17 +421,27 @@ async function minute($: Host): Promise<string> {
 
 // ── the store's operations ───────────────────────────────────────────────────
 
-/** Every question in the role-scoped worktrees, oldest (lowest number) first; never throws. */
+/**
+ * Every question in the role-scoped worktrees, oldest (lowest number) first.
+ * Throws when the listing itself fails (no git work tree, the worktree list,
+ * the fingerprint key in the store), so a caller can keep what it had. A file
+ * that cannot be read is left out; one that does not parse lists as untrusted.
+ */
+export async function listQuestionsStrict($: Host): Promise<Question[]> {
+  const found: Question[] = []
+  for (const worktree of await worktrees($)) {
+    for (const n of await numbersIn($, worktree)) {
+      const text = await $.fs.read(fileOf(worktree, n)).catch(() => undefined)
+      if (typeof text === 'string') found.push(await toQuestion($, text, worktree, n))
+    }
+  }
+  return found.sort((a, b) => a.q - b.q || a.worktree.localeCompare(b.worktree))
+}
+
+/** `listQuestionsStrict` for the model's tools: never throws, an empty list on failure. */
 export async function listQuestions($: Host): Promise<Question[]> {
   try {
-    const found: Question[] = []
-    for (const worktree of await worktrees($)) {
-      for (const n of await numbersIn($, worktree)) {
-        const text = await $.fs.read(fileOf(worktree, n)).catch(() => undefined)
-        if (typeof text === 'string') found.push(await toQuestion($, text, worktree, n))
-      }
-    }
-    return found.sort((a, b) => a.q - b.q || a.worktree.localeCompare(b.worktree))
+    return await listQuestionsStrict($)
   } catch {
     return []
   }

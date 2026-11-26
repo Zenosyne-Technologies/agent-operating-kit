@@ -22,6 +22,6 @@ test('the hooks module registers the question tools, the pane and the band', () 
     { component: 'Pane', requestId: 'marvin-questions' },
     { component: 'AbovePrompt' },
   ])
-  expect(hooked.filter(h => h.event === 'command.run').map(h => h.matcher)).toEqual([{ command: 'questions' }])
+  expect(hooked.filter(h => h.event === 'command.run').map(h => h.matcher)).toEqual([{ command: 'marvin-questions' }])
   expect(hooked.filter(h => h.event === 'turn.complete')).toHaveLength(1)
 })

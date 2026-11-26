@@ -1,14 +1,14 @@
 // The Questions pane: the open questions, oldest first (grouped by epic for a
 // fleet master), each expandable to its context, its options and a free-text
 // answer. `answer` records the person's answer, then delivers it (route.ts).
-// `/marvin:questions` toggles the pane; the list refreshes at session start,
+// `/marvin-questions` toggles the pane; the list refreshes at session start,
 // at each turn's end, when the pane opens, and every 15 s while it is open.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, Timer } from 'claude-code'
 
 import type { QuestionsExpanded, QuestionsList, QuestionsRow } from '../../types'
 import { deliverAnswer, type RouteHost } from './route'
-import { fleetRole, listQuestions, markAnswered, readQuestion } from './store'
+import { fleetRole, listQuestionsStrict, markAnswered, readQuestion } from './store'
 
 export const PANE = 'marvin-questions'
 export const TITLE = 'Questions'
@@ -82,9 +82,9 @@ async function send($: $, q: number, text: string): Promise<void> {
 /** Re-reads the questions into the list atom; a failure keeps the last list and never throws. */
 export async function refresh($: $): Promise<void> {
   try {
-    // Throws outside a git work tree, where listQuestions would answer an empty list.
+    // Both throw when the listing fails (no work tree, the worktree list, the store), so the last list stays.
     const isMaster = (await fleetRole($)) === 'master'
-    const rows: QuestionsRow[] = (await listQuestions($)).map(({ q, brief, status, epic, trusted }) => ({
+    const rows: QuestionsRow[] = (await listQuestionsStrict($)).map(({ q, brief, status, epic, trusted }) => ({
       q,
       brief,
       status,
@@ -275,8 +275,8 @@ export const registerQuestionsPane = (on: On): void => {
     return next(e)
   })
 
-  // `/marvin:questions`, registered in start.ts under this literal name.
-  on('command.run', { command: 'questions' }, async $ => {
+  // `/marvin-questions`, registered in start.ts under this literal name.
+  on('command.run', { command: 'marvin-questions' }, async $ => {
     try {
       return { text: await togglePane($) }
     } catch {

@@ -1,6 +1,6 @@
 // The plugin's one `session.start` hook (the engine takes one unmatched
 // session.start hook per plugin): the question tools, the session marker,
-// `/marvin:questions`, then the first list for the pane and the band. Each step
+// `/marvin-questions`, then the first list for the pane and the band. Each step
 // stands alone, so one that fails never blocks the others or `next(e)`.
 import type { On } from 'claude-code'
 
@@ -13,7 +13,7 @@ export const registerQuestionsStart = (on: On): void => {
     const steps = [
       () => registerToolSpecs($),
       () => writeSessionMarker($),
-      () => $.command.register({ name: 'questions', description: "Show or hide the Questions sidebar (Marvin's open questions)" }),
+      () => $.command.register({ name: 'marvin-questions', description: "Show or hide the Questions sidebar (Marvin's open questions)" }),
       () => resetPane($),
       () => refresh($),
     ]

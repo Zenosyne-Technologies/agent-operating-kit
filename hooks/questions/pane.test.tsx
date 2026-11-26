@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { answer } from './pane'
-import { openQuestion, type OpenInput } from './store'
+import { listQuestions, listQuestionsStrict, openQuestion, type OpenInput } from './store'
 import { World } from './test-world'
 
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
@@ -382,17 +382,17 @@ test('band: N=0 draws nothing of its own and passes next(e) through', async ($, 
   }
 })
 
-test('command: /marvin:questions toggles the pane', async ($, on) => {
+test('command: /marvin-questions toggles the pane', async ($, on) => {
   const boot = harness(on)
   const w = new World([MAIN])
   await seed(w, ASK('One?'))
   const h = await boot($, w)
-  expect(h.commands).toEqual(['questions'])
+  expect(h.commands).toEqual(['marvin-questions'])
 
-  await $.command.run({ command: 'questions' })
+  await $.command.run({ command: 'marvin-questions' })
   expect(h.opened).toEqual([ID])
   expect(h.panes.has(ID)).toBe(true)
-  await $.command.run({ command: 'questions' })
+  await $.command.run({ command: 'marvin-questions' })
   expect(h.closed).toEqual([ID])
   expect(h.panes.has(ID)).toBe(false)
 })
@@ -406,7 +406,7 @@ test('poll: refreshes every 15 s while the pane is open, and stops when it close
   const h = await boot($, w)
   const listings = () => w.runs.filter(r => r.argv.join(' ') === 'git worktree list --porcelain' || r.argv.join(' ') === 'git rev-parse --show-toplevel').length
 
-  await $.command.run({ command: 'questions' })
+  await $.command.run({ command: 'marvin-questions' })
   expect(h.panes.has(ID)).toBe(true)
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await band.find({ text: /open question/ })).toBeUndefined()
@@ -417,7 +417,7 @@ test('poll: refreshes every 15 s while the pane is open, and stops when it close
   expect(listings()).toBeGreaterThan(before)
   expect(await texts(band)).toContain('❓ 1 open question')
 
-  await $.command.run({ command: 'questions' })
+  await $.command.run({ command: 'marvin-questions' })
   expect(h.panes.has(ID)).toBe(false)
   await seed(w, ASK('Asked after it closed?'))
   before = listings()
@@ -427,7 +427,7 @@ test('poll: refreshes every 15 s while the pane is open, and stops when it close
   await band.unmount()
 })
 
-test('refresh: turn.complete refreshes the list, and a failed refresh keeps the last one', async ($, on) => {
+test('refresh: turn.complete refreshes the list, and outside a git work tree the last list stays', async ($, on) => {
   const boot = harness(on)
   beneath(on)
   const w = new World([MAIN])
@@ -441,4 +441,59 @@ test('refresh: turn.complete refreshes the list, and a failed refresh keeps the 
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' } as never)
   expect(await texts(band)).toContain('❓ 2 open questions')
   await band.unmount()
+})
+
+test('refresh: a listing that fails after the fleet role was read keeps the last list', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  for (const fault of ['worktree list', 'store'] as const) {
+    const w = new World([MAIN])
+    w.marker(MAIN, 'role=master\n')
+    await seed(w, ASK('One?'), ASK('Two?'))
+    await boot($, w)
+    const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect(await texts(band)).toContain('❓ 2 open questions')
+
+    await seed(w, ASK('Three?'))
+    if (fault === 'worktree list') {
+      // The fleet role still reads; the master's worktree listing then fails.
+      const run = w.run.bind(w)
+      w.run = (argv, cwd) => {
+        if (argv.join(' ') === 'git worktree list --porcelain') throw new Error('git timed out')
+        return run(argv, cwd)
+      }
+    } else {
+      // The fingerprint key cannot be read: every file's trust is unknowable.
+      class Down extends Map<string, unknown> {
+        override get(): unknown {
+          throw new Error('store unavailable')
+        }
+      }
+      w.storeData = new Down(w.storeData)
+    }
+    await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
+    expect(await texts(band)).toContain('❓ 2 open questions')
+    expect(await pane.find({ text: /No open questions/ })).toBeUndefined()
+    expect((await pane.findAll({ type: 'Button', text: /^Q\d+ / })).map(r => r.text)).toEqual(['Q1 One?', 'Q2 Two?'])
+    await band.unmount()
+    await pane.unmount()
+  }
+})
+
+test('store: listQuestions never throws, listQuestionsStrict does, and an unparsable file lists as untrusted', async () => {
+  const w = new World([MAIN])
+  await seed(w, ASK('One?'))
+  w.files.set(w.q(MAIN, 2), 'not frontmatter at all')
+  const strict = await listQuestionsStrict(w.host() as never)
+  expect(strict.map(q => [q.q, q.trusted])).toEqual([
+    [1, true],
+    [2, false],
+  ])
+
+  w.current = '/not/a/repo'
+  expect(await listQuestions(w.host() as never)).toEqual([])
+  let thrown = false
+  await listQuestionsStrict(w.host() as never).catch(() => (thrown = true))
+  expect(thrown).toBe(true)
 })
