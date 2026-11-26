@@ -15,7 +15,7 @@ const SPECS: ToolSpec[] = [
     name: 'questions_open',
     description:
       `Open a question for the person in the Questions sidebar instead of asking it in the chat, as ${GUIDE} says: ` +
-      'a one-line brief, the context, 2 to 4 options with the one you suggest, gate: true when the work stops until it is answered. ' +
+      'a one-line brief, the context, 2 to 4 options with the one you suggest, gate: true only to mirror a consent question already asked with the question tool. ' +
       'Writes .marvin/questions/Q<n>.md and returns {"q": n}. Refused, writing nothing, when any text matches a secret pattern.',
     inputSchema: {
       type: 'object',

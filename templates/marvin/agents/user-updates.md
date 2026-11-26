@@ -55,4 +55,4 @@ This is a short list at the end of the message. It is the ONLY part that repeats
 
 ❓ 2 open questions — see the Questions sidebar
 
-Without those tools the heading keeps its list, ending `(questions sidebar unavailable)`. Leave a heading out when empty. A message that changes nothing the user cares about is not sent. U2 exempts that exact line, and U4 counts it as the tail.
+Without those tools the heading keeps its list, ending `(questions sidebar unavailable)`. Leave a heading out when empty. A message that changes nothing the user cares about is not sent. U2 exempts only that line's leading ❓ (any other emoji still fails), and U4 counts the line as the tail.

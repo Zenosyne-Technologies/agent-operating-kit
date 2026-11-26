@@ -306,6 +306,10 @@ mk_t "$GOOD_TABLE
 $TAILQ" ascii; run "$HOOK" "$P" "$(ups_in "$P")"; assert_empty
 mk_t "✅ AOS-12 merged. ❓ is this ok?"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_out "U2"   # U2 other ❓
 mk_t "$GOOD_TABLE
+$TAILQ 🚀"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_out "U2"   # another emoji on the tail line
+mk_t "$(printf '%s\n' "$GOOD_TABLE" | sed '/Next/,$d')
+❓ 2 builds broke — 🔥 investigating"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_out "U2"
+mk_t "$GOOD_TABLE
 $TAILQ ❓"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_out "U2"   # the exemption is the whole line, nothing appended
 mk_t "$(printf '%s\n' "$GOOD_TABLE" | sed '/Next/,$d')
 $TAILQ"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_empty   # U4 tail-line is the tail
@@ -425,11 +429,11 @@ mutation header '    y = nx; if (sub(/^[ \t]*(>[ \t]*)?\|/, "", y) && y ~ /^[ \t
 hd "M12 tail-line U2 exemption dropped — the tail-line fixture (G15) must catch it"
 mk_t "$GOOD_TABLE
 $TAILQ"
-mutation tailexempt '    if (l ~ TQ && !index(substr(l, 4), qm)) { tl = i; l = "" }' '    if (0) { tl = i; l = "" }' "$P" "$(ups_in "$P")"
+mutation tailexempt '    if (l ~ TQ) { tl = i; sub("^" qm, "", l) }' '    if (l ~ TQ) { tl = i }' "$P" "$(ups_in "$P")"
 hd "M13 tail line not accepted as the U4 tail — the U4 tail-line fixture (G15) must catch it"
 mk_t "$(printf '%s\n' "$GOOD_TABLE" | sed '/Next/,$d')
 $TAILQ"
-mutation tailaccept '    if (l ~ TQ && !index(substr(l, 4), qm)) { tl = i; l = "" }' '    if (l ~ TQ && !index(substr(l, 4), qm)) { l = "" }' "$P" "$(ups_in "$P")"
+mutation tailaccept '    if (l ~ TQ) { tl = i; sub("^" qm, "", l) }' '    if (l ~ TQ) { sub("^" qm, "", l) }' "$P" "$(ups_in "$P")"
 
 printf '\n----\ntest-update-gate: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]
