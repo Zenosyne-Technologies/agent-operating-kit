@@ -437,6 +437,26 @@ const columns = (node: any): number =>
     ? 0
     : (node.type === 'Box' && node.props?.flexDirection === 'column' ? 1 : 0) + (node.children ?? []).reduce((n: number, c: unknown) => n + columns(c), 0)
 
+/** The Box whose child is the Box keyed `key`, and that child, depth first. */
+const parentOfKeyed = (node: any, key: string): { parent: any; box: any } | undefined => {
+  if (node === null || typeof node !== 'object') return undefined
+  const box = (node.children ?? []).find((c: any) => c?.type === 'Box' && c.props?.key === key)
+  if (box !== undefined) return { parent: node, box }
+  return (node.children ?? []).reduce((hit: any, c: unknown) => hit ?? parentOfKeyed(c, key), undefined)
+}
+
+/**
+ * The questions segment never shrinks; inside marvin's own row, what is beside it (another mod's segment
+ * drawn beneath marvin) is the one that shrinks.
+ */
+const segmentHeld = (tree: any, hasBeside: boolean) => {
+  const hit = parentOfKeyed(tree, 'questions-segment')
+  expect(hit?.box.props.flexShrink).toBe(0)
+  expect(hit?.box.children?.[0]).toMatchObject({ type: 'Button', props: { key: 'questions-band' } })
+  const beside = (hit?.parent.children ?? []).filter((c: any) => c !== hit?.box)
+  expect(beside.map((c: any) => c?.props?.flexShrink)).toEqual(hasBeside ? [1] : [])
+}
+
 /** The drawn tree's leaves in order: each Text's text and each Button's label. */
 const leaves = (node: any): string[] =>
   node === null || typeof node !== 'object'
@@ -462,7 +482,15 @@ for (const tier of ['prepend', 'append'] as const) {
       expect(columns(tree)).toBe(0)
       expect(JSON.stringify(tree)).not.toContain('"engine"')
       expect(leaves(tree)).toEqual(['P-SEG', '❓ 2 open questions'])
+      segmentHeld(tree, tier === 'append')
       await ui.unmount()
+
+      // At 40 columns the questions segment is still whole and still the one that does not shrink.
+      const narrow = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, bodyColumns: 40 } })
+      const slim = await narrow.drawn()
+      expect(leaves(slim)).toEqual(['P-SEG', '❓ 2 open questions'])
+      segmentHeld(slim, tier === 'append')
+      await narrow.unmount()
 
       // N = 0: marvin hands next(e) on unchanged, so only the progress segment is drawn, as with no sidebar at all.
       const empty = new World([MAIN])
@@ -489,6 +517,7 @@ test('band: alone above the engine node, it draws its one row and drops the node
     expect(tree).toMatchObject({ type: 'Box', props: { flexDirection: 'row' } })
     expect(JSON.stringify(tree)).not.toContain('"engine"')
     expect(leaves(tree)).toEqual(['❓ 1 open question'])
+    segmentHeld(tree, false)
     await ui.unmount()
   }
 })
