@@ -37,9 +37,12 @@ Marvin is served by the standalone **emprove** marketplace ([Zenosyne-Technologi
 claude plugin marketplace add Zenosyne-Technologies/emprove-marketplace
 claude plugin install marvin@emprove
 claude plugin install token-telemetry@emprove   # optional cost-telemetry companion
+claude plugin install marvin-progress@emprove    # optional live-progress mod (band, agents pane, fleet view)
 ```
 
 Then, in a project folder, run `/marvin:install-agent-os` (or just ask: "install the agent operating kit into this project"). [Getting started](https://zenosyne-technologies.github.io/agent-operating-kit/start.html) walks through the first session, the PM tool choice, installing without the plugin, upgrading and Windows.
+
+Both companions are optional and the install and upgrade skills offer them when absent: `token-telemetry` adds cost reporting, `marvin-progress` (a mod, which also needs `marvin` enabled) adds a live progress band, an agents pane and a fleet view. Restart Claude Code after installing either.
 
 ## Documentation
 
