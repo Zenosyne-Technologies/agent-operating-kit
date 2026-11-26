@@ -77,3 +77,18 @@ jobs:
         run: bash scripts/test-worktree-mark.sh
       - name: Run run-state sync tests
         run: bash scripts/test-runs-sync.sh
+  mod:
+    # The hooks module (hooks/register.tsx) is validated and tested by the Claude Code CLI itself.
+    continue-on-error: true   # until its first green run — then remove this line
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install the Claude Code CLI
+        run: npm install -g @anthropic-ai/claude-code
+      - name: Validate the plugin and its hooks module
+        run: claude plugin validate .
+      - name: Run the mod tests
+        run: claude plugin test .
