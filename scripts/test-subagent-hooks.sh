@@ -122,6 +122,31 @@ else
   cx bogus "$G" invalid-output
 fi
 
+hd "gate: step text inert — the marvin-progress mod's appended STEP_TEXT changes neither the reserved-line set nor the result"
+STEP=$(sed -n "/^export const STEP_TEXT =/{n;s/^ *'//;s/'\$//;p;}" "$SCRIPT_DIR/../hooks/progress/contract.ts")
+case "$STEP" in "Progress reporting:"*) ok "STEP_TEXT read from hooks/progress/contract.ts" ;; *) bad "STEP_TEXT not found in contract.ts: $STEP" ;; esac
+inert() {  # inert <label> <agent_type> <brief> <message> — same output (and a block/pass as expected) with and without the step text
+  local a b; brief "$3"; run "$GATE" "$P" "$(stop_in "$2" "$4")"; a="$OUT"
+  brief "$3
+
+$STEP"; run "$GATE" "$P" "$(stop_in "$2" "$4")"; b="$OUT"
+  if [ "$a" = "$b" ]; then ok "$1: identical result with the step text appended"; else bad "$1: differs — without: $a — with: $b"; fi
+  OUT="$b"
+}
+inert "plain brief, complete message" marvin:developer "Do X. FINAL MESSAGE: TRACKER:, GUARDRAILS:." "$OKMSG"; assert_empty
+inert "plain brief, TRACKER: missing" marvin:developer "Do X. FINAL MESSAGE: TRACKER:, GUARDRAILS:." "DONE
+GUARDRAILS: NONE"; assert_out '"decision":"block"'; assert_out "TRACKER:"
+inert "brief reserving WORKTREE:, line absent" marvin:developer "FINAL MESSAGE: TRACKER:, GUARDRAILS:, WORKTREE: <path>." "$OKMSG"; assert_out "WORKTREE:"
+inert "brief reserving WORKTREE:, line present" marvin:developer "FINAL MESSAGE: TRACKER:, GUARDRAILS:, WORKTREE: <path>." "$OKMSG
+WORKTREE: /x — branch b pushed"; assert_empty
+inert "validator, VERDICT: missing" marvin:validator-completion "Validate. FINAL MESSAGE: VERDICT:, TRACKER:, GUARDRAILS:." "$OKMSG"; assert_out "VERDICT:"
+inert "validator, VERDICT: present" marvin:validator-completion "Validate. FINAL MESSAGE: VERDICT:, TRACKER:, GUARDRAILS:." "$OKMSG
+VERDICT: PASS"; assert_empty
+brief "plain brief
+
+$STEP"; run "$GATE" "$P" "$(stop_in marvin:developer "$OKMSG")"; assert_empty   # the step text itself reserves nothing
+for t in INFORMATION WORKTREE SURFACES; do case "$STEP" in *"$t:"*) bad "STEP_TEXT carries the reserved token $t:" ;; *) ok "STEP_TEXT free of $t:" ;; esac; done
+
 hd "R1 SubagentStart injects the rules for a marvin persona"
 run "$RULES" "$P" "$(start_in marvin:developer-small "$P")"; assert_rc0; assert_json
 assert_out '"hookEventName":"SubagentStart"'; assert_out "Marvin sub-agent rules"; assert_out "TRACKER:"; assert_out "never create, move or delete a git tag"
