@@ -51,8 +51,8 @@ This is a short list at the end of the message. It is the ONLY part that repeats
 
 - merge AOS-12
 
-**Open questions**
+**Open questions** (where the `mcp__marvin__questions_*` tools exist, `questions.md`: the one line below, omitted when N = 0)
 
-- ship AOS-14 docs in this release or the next?
+❓ 2 open questions — see the Questions sidebar
 
-Leave a heading out when its list is empty. A message that changes nothing the user cares about is not sent.
+Without those tools the heading keeps its list, ending `(questions sidebar unavailable)`. Leave a heading out when empty. A message that changes nothing the user cares about is not sent. U2 exempts that exact line, and U4 counts it as the tail.

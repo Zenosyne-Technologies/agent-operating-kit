@@ -298,6 +298,29 @@ mk_t "<details>x</details>"
 printf '{"type":"assistant","message":{"id":"msg_2","content":[{"type":"tool_use","id":"t","name":"X","input":{"type":"text"}}]}}\n' >> "$T"
 run "$HOOK" "$P" "$(ups_in "$P")"; assert_out "U1"
 
+hd "G15 questions tail line (AOS-294): U2 exempts the exact tail line only; U4 accepts it and the list fallback"
+TAILQ='❓ 3 open questions — see the Questions sidebar'
+mk_t "$GOOD_TABLE
+$TAILQ"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_empty   # U2 tail-line exempt
+mk_t "$GOOD_TABLE
+$TAILQ" ascii; run "$HOOK" "$P" "$(ups_in "$P")"; assert_empty
+mk_t "✅ AOS-12 merged. ❓ is this ok?"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_out "U2"   # U2 other ❓
+mk_t "$GOOD_TABLE
+$TAILQ ❓"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_out "U2"   # the exemption is the whole line, nothing appended
+mk_t "$(printf '%s\n' "$GOOD_TABLE" | sed '/Next/,$d')
+$TAILQ"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_empty   # U4 tail-line is the tail
+mk_t "$(printf '%s\n' "$GOOD_TABLE" | sed '/Next/,$d')
+$TAILQ
+
+$(printf '%s\n' "$GOOD_TABLE" | sed '/Next/,$d')"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_out "U4"   # a later status update with no tail after it
+mk_t "$(printf '%s\n' "$GOOD_TABLE" | sed '/Next/,$d')
+❓ 2 nyitott kérdés — lásd a Kérdések oldalsávot"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_empty   # the same line in the project's language
+mk_t "$GOOD_TABLE
+
+**Open questions**
+
+- ship it? (questions sidebar unavailable)"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_empty   # U4 list-fallback
+
 # ── mutations ──────────────────────────────────────────────────────────────────────────────────────
 mutation() {  # mutation <name> <exact line> <replacement> <project> <stdin> — a mutant must change the output
   local d="$WORK/m-$1" orig rc1
@@ -398,6 +421,15 @@ mk_t '> **⚠️ AOS-13 lassú**
 
 - javítás'
 mutation header '    y = nx; if (sub(/^[ \t]*(>[ \t]*)?\|/, "", y) && y ~ /^[ \t]*:?-+:?[ \t]*(\|.*)?$/) return 0' '    if (0) return 0' "$P" "$(ups_in "$P")"
+
+hd "M12 tail-line U2 exemption dropped — the tail-line fixture (G15) must catch it"
+mk_t "$GOOD_TABLE
+$TAILQ"
+mutation tailexempt '    if (l ~ TQ && !index(substr(l, 4), qm)) { tl = i; l = "" }' '    if (0) { tl = i; l = "" }' "$P" "$(ups_in "$P")"
+hd "M13 tail line not accepted as the U4 tail — the U4 tail-line fixture (G15) must catch it"
+mk_t "$(printf '%s\n' "$GOOD_TABLE" | sed '/Next/,$d')
+$TAILQ"
+mutation tailaccept '    if (l ~ TQ && !index(substr(l, 4), qm)) { tl = i; l = "" }' '    if (l ~ TQ && !index(substr(l, 4), qm)) { l = "" }' "$P" "$(ups_in "$P")"
 
 printf '\n----\ntest-update-gate: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]
