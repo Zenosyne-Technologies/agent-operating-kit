@@ -2,16 +2,19 @@ import { expect, test } from 'claude-code/testing'
 
 import { register } from './register'
 
-test('the hooks module loads and registers no hook yet', async ($, on) => {
-  const registered: unknown[][] = []
-  register((...args: unknown[]) => void registered.push(args), {})
-  expect(registered).toEqual([])
+test('the hooks module registers the question tools and serves each one', () => {
+  const hooked: { event: unknown; matcher: unknown }[] = []
+  const on = (event: unknown, matcher: unknown) => {
+    hooked.push({ event, matcher: typeof matcher === 'function' ? undefined : matcher })
+    return { catch: () => undefined }
+  }
+  register(on as never, {})
 
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  const started = await $.session.start({
-    cwd: '/',
-    surface: 'terminal',
-    isInteractive: true,
-  })
-  expect(started).toBeDefined()
+  expect(hooked.filter(h => h.event === 'session.start')).toHaveLength(1)
+  expect(hooked.filter(h => h.event === 'tool.call').map(h => h.matcher)).toEqual([
+    { tool: 'mcp__marvin__questions_open' },
+    { tool: 'mcp__marvin__questions_get' },
+    { tool: 'mcp__marvin__questions_list' },
+    { tool: 'mcp__marvin__questions_resolve' },
+  ])
 })

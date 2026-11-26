@@ -1,0 +1,111 @@
+import { expect, test } from 'claude-code/testing'
+
+import { World } from './test-world'
+
+const OPEN = 'mcp__marvin__questions_open'
+const GET = 'mcp__marvin__questions_get'
+const LIST = 'mcp__marvin__questions_list'
+const RESOLVE = 'mcp__marvin__questions_resolve'
+
+const ASK = {
+  brief: 'Ship the cache behind a flag?',
+  context: 'Context body: the flag is new.\n',
+  options: [
+    { label: 'Yes', detail: 'Flag on in staging only.' },
+    { label: 'No', detail: 'Ship it unflagged.' },
+  ],
+  suggested: 1,
+}
+
+const start = async ($: any, w: World, on: any) => {
+  w.install(on)
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: w.current, surface: 'terminal', isInteractive: true })
+}
+
+const call = ($: any, tool: string, input: Record<string, unknown> = {}) => $.tool.call({ tool, ...input })
+
+test('tools: the four tools are registered in the prompt, naming questions.md', async ($, on) => {
+  const w = new World()
+  await start($, w, on)
+
+  expect(w.registered.map(t => t.name)).toEqual(['questions_open', 'questions_get', 'questions_list', 'questions_resolve'])
+  for (const t of w.registered) {
+    expect(t.isDeferred).toBe(false)
+    expect(t.description).toContain('questions.md')
+  }
+})
+
+test('tools: open/get', async ($, on) => {
+  const w = new World()
+  w.head = ['Q4.md']
+  await start($, w, on)
+
+  const opened = await call($, OPEN, ASK)
+  expect(opened.deny).toBeUndefined()
+  expect(JSON.parse(opened.result)).toEqual({ q: 5 })
+
+  const got = await call($, GET, { q: 5 })
+  expect(got.result).toBe(w.files.get(w.q('/repo/main', 5)))
+  expect(got.result).toContain('Context body: the flag is new.')
+  expect(got.result).toContain('asked_by: "session-A"')
+
+  expect((await call($, GET, { q: 6 })).deny).toContain('Q6')
+})
+
+test('tools: open refuses bad input and secrets, writing nothing', async ($, on) => {
+  const w = new World()
+  await start($, w, on)
+  const secret = `sk-${'Q'.repeat(20)}`
+
+  for (const bad of [
+    { ...ASK, options: [ASK.options[0]] },
+    { ...ASK, suggested: 3 },
+    { ...ASK, suggested: 1.5 },
+    { ...ASK, brief: '' },
+    { ...ASK, context: 7 },
+    { ...ASK, gate: 'yes' },
+    { ...ASK, options: [...ASK.options, { label: 'Maybe' }] },
+  ]) {
+    expect((await call($, OPEN, bad)).deny).toContain('questions_open')
+  }
+  const refused = await call($, OPEN, { ...ASK, context: `export KEY=${secret}` })
+  expect(refused.deny).toContain('sk-')
+  expect(refused.deny).not.toContain(secret)
+  expect(w.writes).toEqual([])
+})
+
+test('tools: list scope', async ($, on) => {
+  const w = new World(['/repo/main', '/repo/wt-b'])
+  await start($, w, on)
+  expect(JSON.parse((await call($, OPEN, ASK)).result)).toEqual({ q: 1 })
+  w.current = '/repo/wt-b'
+  expect(JSON.parse((await call($, OPEN, { ...ASK, gate: true })).result)).toEqual({ q: 2 })
+  w.current = '/repo/main'
+
+  w.marker('/repo/main', 'role=child\nepic=AOS-288\n')
+  const child = JSON.parse((await call($, LIST)).result)
+  expect(child).toEqual([
+    { q: 1, brief: ASK.brief, status: 'open', worktree: '/repo/main', trusted: true },
+  ])
+
+  w.marker('/repo/main', 'role=master\n')
+  const master = JSON.parse((await call($, LIST)).result)
+  expect(master.map((x: { q: number; worktree: string; status: string }) => [x.q, x.worktree, x.status])).toEqual([
+    [1, '/repo/main', 'open'],
+    [2, '/repo/wt-b', 'gate'],
+  ])
+  expect(JSON.stringify(master)).not.toContain('Context body')
+})
+
+test('tools: resolve', async ($, on) => {
+  const w = new World()
+  await start($, w, on)
+  await call($, OPEN, ASK)
+  w.tracked.add(w.q('/repo/main', 1))
+
+  expect(JSON.parse((await call($, RESOLVE, { q: 1 })).result)).toEqual({ q: 1, resolved: 'ok' })
+  expect(w.files.has(w.q('/repo/main', 1))).toBe(false)
+  expect(JSON.parse((await call($, RESOLVE, { q: 1 })).result)).toEqual({ q: 1, resolved: 'gone' })
+  expect((await call($, RESOLVE, { q: 'one' })).deny).toContain('questions_resolve')
+})

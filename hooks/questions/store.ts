@@ -1,0 +1,469 @@
+// The question store: one file per question, `<worktree>/.marvin/questions/Q<n>.md`,
+// a fixed frontmatter key set this module writes and parses itself, then the
+// context body. Numbers are project-wide; a fingerprint (HMAC-SHA256 under a key
+// kept in this plugin's store, never in the repo) says the file is as written.
+import type { EngineInterface } from 'claude-code'
+
+export type Host = Pick<EngineInterface, 'fs' | 'process' | 'store' | 'session' | 'clock'>
+
+export type Option = { label: string; detail: string }
+
+export type Question = {
+  q: number
+  status: 'open' | 'gate' | 'answered'
+  brief: string
+  askedBy: string
+  epic?: string
+  opened: string
+  options: Option[]
+  suggested: number
+  answered?: string
+  answeredAt?: string
+  fp: string
+  context: string
+  worktree: string
+  trusted: boolean
+}
+
+export type OpenInput = {
+  brief: string
+  context: string
+  options: Option[]
+  suggested: number
+  epic?: string
+  gate?: boolean
+}
+
+export const QUESTIONS_DIR = '.marvin/questions'
+const FILE = /^Q([1-9][0-9]*)\.md$/
+const FP_KEY = 'questions.fpKey'
+const STATUSES = ['open', 'gate', 'answered'] as const
+const EPIC = /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/
+const CLAIM_TRIES = 20
+
+const SECRETS: readonly (readonly [string, RegExp])[] = [
+  ['sk-', /sk-[A-Za-z0-9]{16,}/],
+  ['ghp_', /ghp_[A-Za-z0-9]{20,}/],
+  ['xox[bp]-', /xox[bp]-/],
+  ['AKIA', /AKIA[0-9A-Z]{16}/],
+  ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
+  ['password|secret|token', /(password|secret|token)\s*[:=]\s*\S+/i],
+]
+
+/** The name of the first secret pattern the text matches, else null; never the match. */
+export const secretHit = (text: string): string | null => SECRETS.find(([, re]) => re.test(text))?.[0] ?? null
+
+// ── git and the worktrees ────────────────────────────────────────────────────
+
+const isAbsolute = (p: string) => p.startsWith('/') || p.startsWith('\\\\') || /^[A-Za-z]:[\\/]/.test(p)
+
+function git($: Host, args: string[], cwd?: string) {
+  return $.process.run(['git', ...args], cwd === undefined ? undefined : { cwd })
+}
+
+async function currentRoot($: Host): Promise<string> {
+  const r = await git($, ['rev-parse', '--show-toplevel'])
+  const root = r.stdout.trim()
+  if (r.exitCode !== 0 || root === '') throw new Error('not inside a git work tree')
+  return root
+}
+
+async function fleet($: Host, root: string): Promise<{ role: 'master' | 'child' | ''; epic?: string }> {
+  const r = await git($, ['rev-parse', '--git-dir'], root)
+  const gd = r.stdout.trim()
+  if (r.exitCode !== 0 || gd === '') return { role: '' }
+  const marker = `${isAbsolute(gd) ? gd : `${root}/${gd}`}/marvin-fleet`
+  const stat = await $.fs.stat(marker).catch(() => undefined)
+  if (stat === undefined || stat.isLink || stat.kind !== 'file') return { role: '' }
+  const body = await $.fs.read(marker).catch(() => '')
+  // The hook library's parse: first 4 KiB, CR dropped, `role=`/`epic=` at the line start.
+  const lines = (typeof body === 'string' ? body : '').slice(0, 4096).replace(/\r/g, '').split('\n')
+  const value = (key: string) => lines.find(l => l.startsWith(`${key}=`))?.slice(key.length + 1)
+  const role = value('role')
+  if (role === 'master') return { role }
+  if (role !== 'child') return { role: '' }
+  const epic = value('epic')
+  return epic !== undefined && EPIC.test(epic) ? { role, epic } : { role }
+}
+
+/** This worktree's fleet role, from `<git-dir>/marvin-fleet`; '' when none. */
+export async function fleetRole($: Host): Promise<'master' | 'child' | ''> {
+  return (await fleet($, await currentRoot($))).role
+}
+
+/** Every worktree of the repository (`git worktree list --porcelain`), bare ones left out. */
+async function allWorktrees($: Host, root: string): Promise<string[]> {
+  const r = await git($, ['worktree', 'list', '--porcelain'], root)
+  if (r.exitCode !== 0) return [root]
+  const found: string[] = []
+  for (const block of r.stdout.replace(/\r/g, '').split(/\n\n+/)) {
+    const lines = block.split('\n')
+    const path = lines.find(l => l.startsWith('worktree '))?.slice('worktree '.length)
+    if (path !== undefined && path !== '' && !lines.includes('bare')) found.push(path)
+  }
+  return found.length > 0 ? found : [root]
+}
+
+/** The worktrees whose questions this session lists and reads: the current one, or all for a fleet master. */
+export async function worktrees($: Host): Promise<string[]> {
+  const root = await currentRoot($)
+  return (await fleet($, root)).role === 'master' ? allWorktrees($, root) : [root]
+}
+
+const folder = (worktree: string) => `${worktree}/${QUESTIONS_DIR}`
+const fileOf = (worktree: string, q: number) => `${folder(worktree)}/Q${q}.md`
+
+async function numbersIn($: Host, worktree: string): Promise<number[]> {
+  const entries = await $.fs.list(folder(worktree)).catch(() => [])
+  return entries.flatMap(e => {
+    const m = e.kind === 'file' ? FILE.exec(e.name) : null
+    return m ? [Number(m[1])] : []
+  })
+}
+
+/** One past the highest number in any worktree's folder and in HEAD. */
+async function nextNumber($: Host, root: string): Promise<number> {
+  const seen = (await Promise.all((await allWorktrees($, root)).map(w => numbersIn($, w)))).flat()
+  const head = await git($, ['ls-tree', '--name-only', 'HEAD', `${QUESTIONS_DIR}/`], root)
+  if (head.exitCode === 0) {
+    for (const line of head.stdout.split(/\r?\n/)) {
+      const m = FILE.exec(line.slice(line.lastIndexOf('/') + 1))
+      if (m) seen.push(Number(m[1]))
+    }
+  }
+  return Math.max(0, ...seen) + 1
+}
+
+async function locate($: Host, q: number): Promise<{ worktree: string; path: string } | null> {
+  if (!Number.isSafeInteger(q) || q < 1) return null
+  for (const worktree of await worktrees($)) {
+    const path = fileOf(worktree, q)
+    const stat = await $.fs.stat(path).catch(() => undefined)
+    if (stat !== undefined && stat.kind === 'file' && !stat.isLink) return { worktree, path }
+  }
+  return null
+}
+
+// ── frontmatter ──────────────────────────────────────────────────────────────
+
+/** A YAML double-quoted scalar: escapes keep it on one line and round-trip every string. */
+const quote = (s: string): string => {
+  let out = '"'
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    const ch = s[i]!
+    const isLead = c >= 0xd800 && c <= 0xdbff
+    const isTrail = c >= 0xdc00 && c <= 0xdfff
+    if (isLead && i + 1 < s.length && s.charCodeAt(i + 1) >= 0xdc00 && s.charCodeAt(i + 1) <= 0xdfff) {
+      out += ch + s[++i]
+    } else if (ch === '\\') out += '\\\\'
+    else if (ch === '"') out += '\\"'
+    else if (ch === '\n') out += '\\n'
+    else if (ch === '\t') out += '\\t'
+    else if (ch === '\r') out += '\\r'
+    else if (c < 0x20 || c === 0x7f || c === 0x85) out += `\\x${c.toString(16).padStart(2, '0')}`
+    else if (c === 0x2028 || c === 0x2029 || c === 0xfeff || isLead || isTrail) out += `\\u${c.toString(16).padStart(4, '0')}`
+    else out += ch
+  }
+  return `${out}"`
+}
+
+const SIMPLE: Record<string, string> = {
+  '0': '\0', a: '\x07', b: '\b', t: '\t', '\t': '\t', n: '\n', v: '\v', f: '\f', r: '\r', e: '\x1b',
+  ' ': ' ', '"': '"', '/': '/', '\\': '\\', N: '\x85', _: '\xa0', L: ' ', P: ' ',
+}
+const HEX_LEN: Record<string, number> = { x: 2, u: 4, U: 8 }
+
+/** Reads a double-quoted scalar back; null when it is not one. */
+const unquote = (raw: string): string | null => {
+  const s = raw.trimEnd()
+  if (s.length < 2 || s[0] !== '"' || s[s.length - 1] !== '"') return null
+  let out = ''
+  for (let i = 1; i < s.length - 1; i++) {
+    const ch = s[i]!
+    if (ch === '"') return null
+    if (ch !== '\\') {
+      out += ch
+      continue
+    }
+    const esc = s[++i]
+    if (esc === undefined || i >= s.length - 1) return null
+    const len = HEX_LEN[esc]
+    if (len !== undefined) {
+      const hex = s.slice(i + 1, i + 1 + len)
+      if (!/^[0-9A-Fa-f]+$/.test(hex) || hex.length !== len) return null
+      const code = parseInt(hex, 16)
+      out += code <= 0xffff ? String.fromCharCode(code) : String.fromCodePoint(code)
+      i += len
+    } else if (SIMPLE[esc] !== undefined) out += SIMPLE[esc]
+    else return null
+  }
+  return out
+}
+
+type Fields = Omit<Question, 'fp' | 'context' | 'worktree' | 'trusted'>
+
+const frontmatter = (f: Fields, fp?: string): string => {
+  const lines = [`q: ${f.q}`, `status: ${f.status}`, `brief: ${quote(f.brief)}`, `asked_by: ${quote(f.askedBy)}`]
+  if (f.epic !== undefined) lines.push(`epic: ${quote(f.epic)}`)
+  lines.push(`opened: ${quote(f.opened)}`, 'options:')
+  for (const o of f.options) lines.push(`  - label: ${quote(o.label)}`, `    detail: ${quote(o.detail)}`)
+  lines.push(`suggested: ${f.suggested}`)
+  if (f.answered !== undefined) lines.push(`answered: ${quote(f.answered)}`)
+  if (f.answeredAt !== undefined) lines.push(`answered_at: ${quote(f.answeredAt)}`)
+  if (fp !== undefined) lines.push(`fp: ${quote(fp)}`)
+  return `---\n${lines.join('\n')}\n---\n`
+}
+
+type Parsed = { fields: Partial<Fields>; fp: string; unsigned: string | null; context: string; isWhole: boolean }
+
+/** Parses what `frontmatter` writes; never throws. `isWhole` is false for anything else. */
+const parse = (text: string): Parsed => {
+  const lines = text.split('\n')
+  const fields: Partial<Fields> = {}
+  let fp = ''
+  let unsigned: string | null = null
+  if (lines[0]?.replace(/\r$/, '') !== '---') return { fields, fp, unsigned, context: text, isWhole: false }
+  const close = lines.findIndex((l, i) => i > 0 && l.replace(/\r$/, '') === '---')
+  if (close < 0) return { fields, fp, unsigned, context: text, isWhole: false }
+  let isWhole = true
+  const options: Option[] = []
+  let inOptions = false
+  for (let i = 1; i < close; i++) {
+    const line = lines[i]!.replace(/\r$/, '')
+    const label = /^  - label: (.*)$/.exec(line)
+    const detail = /^    detail: (.*)$/.exec(line)
+    if (inOptions && label) {
+      const v = unquote(label[1]!)
+      if (v === null) isWhole = false
+      options.push({ label: v ?? '', detail: '' })
+      continue
+    }
+    if (inOptions && detail && options.length > 0) {
+      const v = unquote(detail[1]!)
+      if (v === null) isWhole = false
+      options[options.length - 1]!.detail = v ?? ''
+      continue
+    }
+    inOptions = false
+    const kv = /^([a-z_]+):(?: (.*))?$/.exec(line)
+    if (!kv) {
+      isWhole = false
+      continue
+    }
+    const [, key, raw = ''] = kv
+    const str = () => {
+      const v = unquote(raw)
+      if (v === null) isWhole = false
+      return v ?? undefined
+    }
+    const int = () => (/^[0-9]+$/.test(raw.trim()) ? Number(raw.trim()) : ((isWhole = false), undefined))
+    if (key === 'q') fields.q = int()
+    else if (key === 'status') {
+      const s = raw.trim() as Question['status']
+      if (STATUSES.includes(s)) fields.status = s
+      else isWhole = false
+    } else if (key === 'brief') fields.brief = str()
+    else if (key === 'asked_by') fields.askedBy = str()
+    else if (key === 'epic') fields.epic = str()
+    else if (key === 'opened') fields.opened = str()
+    else if (key === 'options' && raw.trim() === '') inOptions = true
+    else if (key === 'suggested') fields.suggested = int()
+    else if (key === 'answered') fields.answered = str()
+    else if (key === 'answered_at') fields.answeredAt = str()
+    else if (key === 'fp') {
+      fp = str() ?? ''
+      unsigned = [...lines.slice(0, i), ...lines.slice(i + 1)].join('\n')
+    } else isWhole = false
+  }
+  fields.options = options
+  const required = [fields.q, fields.status, fields.brief, fields.askedBy, fields.opened, fields.suggested]
+  if (required.includes(undefined)) isWhole = false
+  return { fields, fp, unsigned, context: lines.slice(close + 1).join('\n'), isWhole }
+}
+
+// ── fingerprint ──────────────────────────────────────────────────────────────
+
+const hex = (bytes: Uint8Array) => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('')
+const concat = (a: Uint8Array, b: Uint8Array) => {
+  const out = new Uint8Array(a.length + b.length)
+  out.set(a)
+  out.set(b, a.length)
+  return out
+}
+const sha256 = async (data: Uint8Array) => new Uint8Array(await crypto.subtle.digest('SHA-256', data))
+
+/** HMAC-SHA256 (RFC 2104) over the text's UTF-8, built on digest, the one subtle call the module has. */
+export const hmacSha256Hex = async (key: Uint8Array, text: string): Promise<string> => {
+  const block = new Uint8Array(64)
+  block.set(key.length > 64 ? await sha256(key) : key)
+  const pad = (byte: number) => block.map(b => b ^ byte)
+  const inner = await sha256(concat(pad(0x36), new TextEncoder().encode(text)))
+  return hex(await sha256(concat(pad(0x5c), inner)))
+}
+
+async function fpKey($: Host): Promise<Uint8Array> {
+  const stored = await $.store.get(FP_KEY)
+  if (typeof stored === 'string' && /^[0-9a-f]{64}$/.test(stored)) {
+    return new Uint8Array(stored.match(/../g)!.map(b => parseInt(b, 16)))
+  }
+  const key = crypto.getRandomValues(new Uint8Array(32))
+  await $.store.set(FP_KEY, hex(key))
+  return key
+}
+
+/** The fingerprint of a question file's text less its `fp:` line. */
+export async function fingerprint($: Host, body: string): Promise<string> {
+  return hmacSha256Hex(await fpKey($), body)
+}
+
+async function signed($: Host, f: Fields, context: string): Promise<string> {
+  return frontmatter(f, await fingerprint($, frontmatter(f) + context)) + context
+}
+
+async function toQuestion($: Host, text: string, worktree: string, n: number): Promise<Question> {
+  const p = parse(text)
+  const f = p.fields
+  const trusted =
+    p.isWhole && f.q === n && p.fp !== '' && p.unsigned !== null && (await fingerprint($, p.unsigned)) === p.fp
+  const question: Question = {
+    q: n,
+    status: f.status ?? 'open',
+    brief: f.brief ?? '',
+    askedBy: f.askedBy ?? '',
+    opened: f.opened ?? '',
+    options: f.options ?? [],
+    suggested: f.suggested ?? 0,
+    fp: p.fp,
+    context: p.context,
+    worktree,
+    trusted,
+  }
+  if (f.epic !== undefined) question.epic = f.epic
+  if (f.answered !== undefined) question.answered = f.answered
+  if (f.answeredAt !== undefined) question.answeredAt = f.answeredAt
+  return question
+}
+
+async function minute($: Host): Promise<string> {
+  return `${new Date(await $.clock.now()).toISOString().slice(0, 16)}Z`
+}
+
+// ── the store's operations ───────────────────────────────────────────────────
+
+/** Every question in the role-scoped worktrees, oldest (lowest number) first; never throws. */
+export async function listQuestions($: Host): Promise<Question[]> {
+  try {
+    const found: Question[] = []
+    for (const worktree of await worktrees($)) {
+      for (const n of await numbersIn($, worktree)) {
+        const text = await $.fs.read(fileOf(worktree, n)).catch(() => undefined)
+        if (typeof text === 'string') found.push(await toQuestion($, text, worktree, n))
+      }
+    }
+    return found.sort((a, b) => a.q - b.q || a.worktree.localeCompare(b.worktree))
+  } catch {
+    return []
+  }
+}
+
+/** The question file's whole text, or null when no role-scoped worktree holds it. */
+export async function readQuestionText($: Host, q: number): Promise<string | null> {
+  const at = await locate($, q)
+  const text = at === null ? undefined : await $.fs.read(at.path).catch(() => undefined)
+  return typeof text === 'string' ? text : null
+}
+
+export async function readQuestion($: Host, q: number): Promise<Question | null> {
+  const at = await locate($, q)
+  const text = at === null ? undefined : await $.fs.read(at.path).catch(() => undefined)
+  return typeof text === 'string' ? toQuestion($, text, at!.worktree, q) : null
+}
+
+/**
+ * Claims `Q<n>.md` for the text, false when another writer holds the name.
+ *
+ * `$.fs.write` is not exclusive, so the text goes to a temporary file in the
+ * folder and `ln` hard-links it to the name: a link fails when the name exists,
+ * atomically, so two sessions racing for one number cannot both win. Where `ln`
+ * cannot start, the claim falls back to an existence check and a plain write.
+ */
+async function claim($: Host, root: string, n: number, text: string): Promise<boolean> {
+  const target = fileOf(root, n)
+  if (await $.fs.exists(target)) return false
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(6)))
+  const tmp = `${folder(root)}/.Q${n}.${nonce}.tmp`
+  await $.fs.write(tmp, text)
+  let linked: Awaited<ReturnType<Host['process']['run']>> | undefined
+  try {
+    linked = await $.process.run(['ln', '--', tmp, target])
+  } catch {
+    linked = undefined
+  }
+  await $.process.run(['rm', '-f', '--', tmp]).catch(() => undefined)
+  if (linked === undefined) {
+    if (await $.fs.exists(target)) return false
+    await $.fs.write(target, text)
+    return true
+  }
+  if (linked.exitCode === 0) return true
+  if (await $.fs.exists(target)) return false
+  throw new Error(`could not write ${QUESTIONS_DIR}/Q${n}.md: ${linked.stderr.trim()}`)
+}
+
+/** Writes a new question in the current worktree; refuses, writing nothing, when a text holds a secret. */
+export async function openQuestion($: Host, input: OpenInput, askedBy: string): Promise<{ q: number } | { refused: string }> {
+  const texts = [input.brief, input.context, input.epic ?? '', ...input.options.flatMap(o => [o.label, o.detail])]
+  for (const text of texts) {
+    const hit = secretHit(text)
+    if (hit !== null) return { refused: hit }
+  }
+  const root = await currentRoot($)
+  const role = await fleet($, root)
+  const epic = input.epic ?? (role.role === 'child' ? role.epic : undefined)
+  const base = {
+    status: input.gate === true ? ('gate' as const) : ('open' as const),
+    brief: input.brief,
+    askedBy,
+    ...(epic === undefined ? {} : { epic }),
+    opened: await minute($),
+    options: input.options.map(o => ({ label: o.label, detail: o.detail })),
+    suggested: input.suggested,
+  }
+  let tried = 0
+  for (let attempt = 0; attempt < CLAIM_TRIES; attempt++) {
+    const q = Math.max(await nextNumber($, root), tried + 1)
+    if (await claim($, root, q, await signed($, { q, ...base }, input.context))) return { q }
+    tried = q
+  }
+  throw new Error(`no free question number after ${CLAIM_TRIES} tries`)
+}
+
+/** Records the person's answer and re-signs; a gate or an unsigned file is left untouched. */
+export async function markAnswered($: Host, q: number, text: string): Promise<'ok' | 'gone' | 'gate' | 'untrusted'> {
+  const at = await locate($, q)
+  const raw = at === null ? undefined : await $.fs.read(at.path).catch(() => undefined)
+  if (typeof raw !== 'string') return 'gone'
+  const question = await toQuestion($, raw, at!.worktree, q)
+  if (question.status === 'gate') return 'gate'
+  if (!question.trusted) return 'untrusted'
+  const { fp: _fp, context, worktree: _w, trusted: _t, ...fields } = question
+  const next = { ...fields, status: 'answered' as const, answered: text, answeredAt: await minute($) }
+  await $.fs.write(at!.path, await signed($, next, context))
+  return 'ok'
+}
+
+/**
+ * Deletes a resolved question: a tracked file as a staged `git rm` that rides
+ * the next commit (`-f`, since an answer written after `git add` leaves the
+ * index differing from both HEAD and the file), an untracked one with `rm`.
+ */
+export async function resolveQuestion($: Host, q: number): Promise<'ok' | 'gone'> {
+  const at = await locate($, q)
+  if (at === null) return 'gone'
+  const rel = `${QUESTIONS_DIR}/Q${q}.md`
+  const isTracked = (await git($, ['ls-files', '--error-unmatch', '--', rel], at.worktree)).exitCode === 0
+  const r = isTracked ? await git($, ['rm', '-q', '-f', '--', rel], at.worktree) : await $.process.run(['rm', '--', at.path])
+  if (r.exitCode !== 0) throw new Error(`could not remove ${rel}: ${r.stderr.trim()}`)
+  return 'ok'
+}

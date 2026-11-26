@@ -1,5 +1,9 @@
 import type { Register } from 'claude-code'
 
-// Marvin's hooks module. The Questions sidebar lands here in later tasks;
-// for now the module only proves the plugin loads one beside its command hooks.
-export const register: Register = (on, options) => {}
+import { registerQuestionTools } from './questions/tools'
+
+// Marvin's hooks module, named under `modules` beside the command hooks.
+// The Questions sidebar: the question store and the model's four tools.
+export const register: Register = (on, options) => {
+  registerQuestionTools(on)
+}

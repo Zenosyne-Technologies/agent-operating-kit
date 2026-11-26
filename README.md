@@ -349,8 +349,13 @@ scripts/marvin-docker-sweep.sh       removes throwaway Docker resources of finis
 scripts/test-docker-sweep.sh         fixture suite for the Docker sweep against a fake docker, incl. inline mutation checks (CI runs it too)
 hooks/user-update-rules.txt          the user-update rules block, defined once — printed by the SessionStart hook, embedded by the output style
 hooks/style-plugins.txt              registry of plugins that inject a competing output style (install/upgrade offer to disable them per user)
-hooks/register.tsx                   the marvin hooks module (named under `modules` in the hook registration); empty `register` until the Questions sidebar lands
-hooks/register.test.ts               smoke test for it, run by `claude plugin test .` (CI job `mod`, non-blocking until its first green run)
+hooks/register.tsx                   the marvin hooks module (named under `modules` in the hook registration); registers the Questions sidebar's parts
+hooks/register.test.ts               test that the module hooks the question tools, run by `claude plugin test .` (CI job `mod`, non-blocking until its first green run)
+hooks/questions/store.ts             the question store: `.marvin/questions/Q<n>.md` files (project-wide numbers, atomic claim, HMAC fingerprint, secret refusal, fleet-scoped listing)
+hooks/questions/tools.ts             the model's tools `mcp__marvin__questions_open/get/list/resolve` (schemas in the prompt), served over the store
+hooks/questions/store.test.ts        store suite: numbering, concurrent numbers, fingerprint, secret refusal, answer round-trip, resolve, fleet scope
+hooks/questions/tools.test.ts        tools suite through the engine: registration, open/get, input refusal, list scope, resolve
+hooks/questions/test-world.ts        test-only in-memory repo of worktrees answering the store's `$` calls (never imported by the module)
 types/index.d.ts                     the plugin's state contract (`PluginState.marvin`), named by the manifest's `types` field
 output-styles/marvin.md              the Marvin output style (marvin:marvin), selected per project by outputStyle
 scripts/lib/marvin-hook-lib.sh       shared hook library — bounded streaming JSON walker, transcript readers, window resolution and level ladder
