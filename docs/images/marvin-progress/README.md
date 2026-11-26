@@ -1,0 +1,41 @@
+# Shoot script: progress panel (repo rule 11)
+
+The screenshots for `docs/images/marvin-progress/` must come from a real session on the release build. Taking them needs the architect, because a new demo folder raises Claude Code's workspace-trust prompt, and no agent answers that prompt. This file is the whole job. It stays here as the repeatable recipe: the docs build allows PNGs, `captions.md` and a README in this folder.
+
+## Launch
+
+```
+LAUNCH: <filled in by the build session>
+```
+
+The session needs a scratch Marvin project (a fleet master with at least two children for the last shot), the marvin plugin's build and the `marvin-progress` plugin loaded. The `captions.md` here stays empty until the PNGs exist.
+
+## Privacy (rule 11)
+
+Show no secrets, tokens or private project content: scratch project, scratch keys, no home-directory path in the frame. Widen the terminal to about 140 columns and crop each shot to the part it shows.
+
+## Shots, in order
+
+1. **`band.png`**: the band above the prompt with a milestone, epic, the bar, the active task's key and gate, the crew count, and the `❓ N` segment last, all on one line.
+2. **`agents.png`**: `/marvin-agents` open with a Running section (several personas, each its own crab, with model, gate strip, step bar, context, cost and time), a Planned section and a collapsed Done section.
+3. **`avatar-declaration.png`**: a persona's definition file with its `avatar`, `avatar_color` and `avatar_motion` frontmatter lines next to that persona's crab in the pane.
+4. **`fleet.png`**: a fleet master with `/marvin-fleet` open: a child showing `⚑ waiting for you` with its question line first, another child with `❓n`, and the band's fleet segment.
+
+## Caption lines (paste into this folder's `captions.md`, one per PNG you add)
+
+```
+- band.png: The shared band — progress first, open questions last.
+- agents.png: The agents panel — each persona as its own crab, with model, gate, steps, context, cost and time.
+- avatar-declaration.png: A persona declares its avatar in its own frontmatter.
+- fleet.png: A fleet master's view of its children, with a blocked child first.
+```
+
+## Interactive checks while you are there (note the result of each)
+
+- Narrow the window: the band stays on one line, with both the progress and the `❓` segments, and the questions segment is never cut.
+- In the master, a blocked child shows `⚑` and sorts first, and a child with open questions shows `❓n`, which opens the questions pane.
+- Disable or uninstall `marvin-progress` and restart: the kit behaves as before, with only the questions band.
+
+## Then
+
+Drop the PNGs into this folder, paste the caption lines into `captions.md`, run `bash scripts/build-docs.sh` and commit `docs/`. The page `site/mods/marvin-progress.html` already exists, registered with `feature = "marvin-progress"`; the build renders the gallery from the captions. Tell the building session when done.
