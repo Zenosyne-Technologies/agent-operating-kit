@@ -16,8 +16,46 @@
 <article class="card"><h3>Guardrails</h3><p>One DO NOT framework binds every agent: four dispositions, a baseline table with per-persona additions, and an escalation chain from sub-agent to Marvin to you.</p><p class="cite">Guide: <a href="../reference.html#guardrails"><code>guardrails.md</code></a></p></article>
 <article class="card"><h3>Docker tidying</h3><p>Every Docker resource an agent creates carries four labels, so throwaway containers and volumes are removed on time and a backstop sweep catches the rest.</p><p class="cite">Guide: <a href="../reference.html#tidying"><code>tidying.md</code></a></p></article>
 <article class="card"><h3>Cost and telemetry</h3><p>With the optional telemetry plugin, each issue's estimated spend feeds the cost-blowout signal and the reports. Without it, spend reads n/a, never $0.</p><p class="cite">Guide: <a href="../reference.html#token-economics"><code>token-economics.md</code></a></p></article>
-<article class="card"><h3>User updates</h3><p>Marvin talks to you in fixed formats: the shipped table, the issue callout, and a closing Next and Open questions tail.</p><p class="cite">Guide: <a href="../reference.html#user-updates"><code>user-updates.md</code></a></p></article>
+<article class="card"><h3>User updates</h3><p>Marvin talks to you in fixed formats: the shipped table, the issue callout, and a closing Next and Open questions tail. Where the <a href="../mods/questions-sidebar.html">questions sidebar</a> loads, open questions leave that tail.</p><p class="cite">Guide: <a href="../reference.html#user-updates"><code>user-updates.md</code></a></p></article>
 </div>
+
+<h2 id="questions-flow">How a question travels</h2>
+<p>Where the <a href="../mods/questions-sidebar.html">questions sidebar</a> loads, an open question no longer sits in the update tail. Marvin files it with <code>questions_open</code>, the pane and the band show it, and your answer comes back into the session as <code>Q&lt;n&gt; answer: &lt;text&gt;</code>. Marvin acts, records the decision and resolves the question. A consent gate is different: it is still asked in the question prompt, and the pane only mirrors it read-only. Without mods, the tail keeps its list and ends <code>(questions sidebar unavailable)</code>.</p>
+<div class="diagram diagram--mid">
+<svg viewBox="0 0 900 270" role="img" aria-label="Questions flow: Marvin files a question with questions_open; the Questions pane and the prompt band show it; you answer there; the answer returns to the session as Q-number answer; Marvin acts, records the decision and calls questions_resolve. A consent gate is asked in the question prompt and only mirrored read-only in the pane.">
+<defs>
+  <marker id="qfI" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah-ink"/></marker>
+  <marker id="qfM" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah-mut"/></marker>
+</defs>
+<rect class="static" x="20" y="30" width="230" height="96" rx="8"/>
+<text class="ttl" x="34" y="54">Marvin</text>
+<text class="ds" x="34" y="74">Needs a decision it cannot make.</text>
+<text class="ds" x="34" y="89">Writes Q&lt;n&gt; with questions_open.</text>
+<rect class="static" x="335" y="30" width="230" height="96" rx="8"/>
+<text class="ttl" x="349" y="54">Questions sidebar</text>
+<text class="ds" x="349" y="74">Pane lists it; the band above</text>
+<text class="ds" x="349" y="89">the prompt counts what waits.</text>
+<rect class="static" x="650" y="30" width="230" height="96" rx="8"/>
+<text class="ttl" x="664" y="54">You</text>
+<text class="ds" x="664" y="74">Click an option or type text.</text>
+<text class="ds" x="664" y="89">Read-only rows get no answer.</text>
+<path class="gate" d="M250 66H331" marker-end="url(#qfI)"/>
+<path class="gate" d="M565 66H646" marker-end="url(#qfI)"/>
+<text class="lbl" x="262" y="58">OPEN</text><text class="lbl" x="582" y="58">ANSWER</text>
+<path class="relay" d="M765 126V160H135V130" marker-end="url(#qfM)"/>
+<text class="lbl" x="300" y="154">Q&lt;N&gt; ANSWER: &lt;TEXT&gt; · ORPHAN Q&lt;N&gt; ANSWER IF THE SESSION ENDED</text>
+<rect class="static" x="20" y="180" width="230" height="70" rx="8"/>
+<text class="ttl" x="34" y="204">Marvin acts</text>
+<text class="ds" x="34" y="224">Records the decision, then calls</text>
+<text class="ds" x="34" y="239">questions_resolve. The row leaves.</text>
+<path class="gate" d="M135 160V176" marker-end="url(#qfI)"/>
+<rect class="static" x="335" y="180" width="545" height="70" rx="8"/>
+<text class="ttl" x="349" y="204">Consent gates</text>
+<text class="ds" x="349" y="224">Still asked in the question prompt. The pane mirrors them read-only,</text>
+<text class="ds" x="349" y="239">and a Q&lt;n&gt; answer: is never consent.</text>
+</svg>
+</div>
+<p class="hint">On a narrow screen, scroll the diagram sideways.</p>
 
 <h2 id="codex-lanes">Codex lanes</h2>
 <p>Each Codex lane runs on its own model and effort, separate from the Claude tiers. The forwarder adds no judgement of its own, and falls back when Codex is unavailable (<a href="../reference.html#codex"><code>codex.md</code></a>).</p>

@@ -1,6 +1,6 @@
 # Shoot script: questions sidebar (v0.45.0, repo rule 11)
 
-The screenshots for `docs/images/questions-sidebar/` must come from a real session on the release build. Taking them needs the architect, because a new demo folder raises Claude Code's workspace-trust prompt, and no agent answers that prompt. This file is the whole job, about two minutes. Delete it in the same commit that adds the PNGs: the docs build allows only PNGs, `captions.md` and a README in a feature folder.
+The screenshots for `docs/images/questions-sidebar/` must come from a real session on the release build. Taking them needs the architect, because a new demo folder raises Claude Code's workspace-trust prompt, and no agent answers that prompt. This file is the whole job, about two minutes. It stays in this folder as the repeatable recipe: the docs build allows PNGs, `captions.md` and a README here.
 
 ## What is ready
 
@@ -29,7 +29,7 @@ Answer the trust prompt once ("Yes, I trust this folder"). Widen the terminal to
 4. Reopen the pane and click **Q3**. It shows the context with no options and no text box. Save it as **`gate-read-only.png`**.
 5. Click **Q2**, then press **Keep both (Recommended)**. The row turns to "answered — waiting for Marvin to resolve", and the session receives `ORPHAN Q2 answer: Keep both (Recommended)`. The asking session was a headless one that has ended, so this is the orphan path. Save the pane as **`answered.png`**.
 
-## captions.md (write it with the PNGs)
+## Caption lines (paste into this folder's `captions.md`, one per PNG you add)
 
 ```
 - pane-list.png: Every open question in one place: the fleet master sees each child's questions under its epic.
@@ -48,4 +48,4 @@ Answer the trust prompt once ("Yes, I trust this folder"). Widen the terminal to
 
 ## Then
 
-Drop the PNGs and `captions.md` into `docs/images/questions-sidebar/`, delete this file, and tell the building session. It adds `site/mods/questions-sidebar.html` with `feature = "questions-sidebar"`, updates the questions-flow visual on its concept page, and runs `bash scripts/build-docs.sh --check`.
+Paste the caption lines into `docs/images/questions-sidebar/captions.md`, add the PNGs beside it, run `bash scripts/build-docs.sh` and commit `docs/`. The page `site/mods/questions-sidebar.html` already exists, registered with `feature = "questions-sidebar"`; the build adds its "See it in Claude Code" gallery. Tell the building session when done.

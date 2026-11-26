@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="generator" content="marvin build-docs">
+<title>Questions sidebar - Marvin</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="../index.html">Marvin</a>
+<nav class="top-nav" aria-label="Primary"><a href="../index.html">Home</a><a href="../start.html">Getting started</a><a href="../concepts/lifecycle.html">Concepts</a><a href="../settings.html">Settings</a><a href="../skills.html">Skills &amp; commands</a><a href="../reference.html">Reference</a><a href="../mods/index.html" aria-current="page">Mods</a><a href="../releases/index.html">Releases</a></nav>
+</header>
+<div class="layout">
+<aside class="sidebar"><nav aria-label="In this section"><ul><li><a href="../mods/index.html">Mods</a></li><li><a href="../mods/questions-sidebar.html" aria-current="page">Questions sidebar</a></li></ul></nav></aside>
+<main id="main">
+<p class="eyebrow">Mods</p>
+<h1>Questions sidebar</h1>
+<p class="lede">Open questions leave the chat. Marvin keeps each one in a pane beside the conversation, with a one-line band above the prompt, so a question never scrolls away while the work goes on. You answer in the pane; the answer reaches the session as your own words.</p>
+
+<h2 id="what">What it is</h2>
+<p>When Marvin needs a decision it cannot make alone, it writes the question to a file, <code>.marvin/questions/Q&lt;n&gt;.md</code>, with the <code>mcp__marvin__questions_open</code> tool. The file holds the context and the options, and numbers are unique across worktrees. The update tail at the end of Marvin's message then shrinks to <code>❓ &lt;N&gt; open questions — see the Questions sidebar</code>, instead of a list you have to scroll back to. Three more tools, <code>questions_get</code>, <code>questions_list</code> and <code>questions_resolve</code>, read and close them.</p>
+
+<h2 id="see">What you see</h2>
+<ul>
+<li><strong>The pane.</strong> A pane named <code>marvin-questions</code>, titled "Questions", lists every open question, oldest first. Expand one to read its context and options.</li>
+<li><strong>The band.</strong> A row above the prompt reads <code>❓ &lt;N&gt; open questions</code>. Click it to open the pane.</li>
+<li><strong>The command.</strong> <code>/marvin-questions</code> opens and closes the pane.</li>
+</ul>
+<p>It works where the plugin's mods load, which today is the Claude Code desktop app.</p>
+
+<h2 id="answer">Answering</h2>
+<p>Click an option (the recommended one is marked) or type your own text in the box. The answer is sent to the asking session as your words:</p>
+<pre><code>Q&lt;n&gt; answer: &lt;text&gt;</code></pre>
+<p>Marvin then acts on it, records the decision, and calls <code>questions_resolve</code>. The row leaves the pane, and deleting its file rides Marvin's next regular commit. Until then the row reads "answered, waiting for Marvin to resolve".</p>
+<p>If the session that asked has ended, the answer arrives in a successor session as <code>ORPHAN Q&lt;n&gt; answer: …</code>. Marvin does not assume the situation is unchanged: it re-reads the question with <code>questions_get</code> and re-verifies its premises before acting, then acts or asks again.</p>
+
+<h2 id="gates">Consent gates are read-only</h2>
+<p>A question that asks your consent, such as a destructive step or a raise to the frontier tier, is still asked in the question prompt. The pane mirrors it read-only, marked "waiting on you, answer in the question prompt". The pane refuses an answer there, and a <code>Q&lt;n&gt; answer:</code> is never consent. A question body that looks like a secret is refused outright.</p>
+
+<h2 id="fleet">In a fleet</h2>
+<p>In <a href="../concepts/fleet.html">fleet mode</a> the master's pane groups each child's questions under its epic, next to the master's own. You can answer from the master's pane: the answer is relayed to the child as the fleet guide describes, logged first as a decision, and checked word for word by the child.</p>
+
+<h2 id="names">Session titles</h2>
+<p>Each session also titles itself <code>&lt;state&gt; &lt;identity&gt;</code>, so the host's session list shows who is waiting on you: <code>❓ Q7 · …</code> for a session with an open question, <code>⏳ build · …</code> while it works. In a fleet the master keeps the children in one sidebar group, <code>Fleet · &lt;milestone&gt;</code>, where the host supports it. Titles change only when the state does. The rules are in <a href="../reference.html#session-names"><code>session-names.md</code></a>.</p>
+
+<h2 id="fallback">Where it does not load</h2>
+<p>Codex, an older Claude Code and plugin-less installs have no mods. There Marvin keeps the old format: a closing Next and Open questions list, ending <code>(questions sidebar unavailable)</code>. Nothing else changes, and you answer in the chat as before.</p>
+
+<h2 id="guides">Which guides own the rules</h2>
+<ul>
+<li><a href="../reference.html#questions"><code>questions.md</code></a>: when to open a question, its context and options, the no-secrets patterns, answer and orphan handling, consent mirrors, the commit rule, the fallback.</li>
+<li><a href="../reference.html#session-names"><code>session-names.md</code></a>: identities, the state prefix and when to rename.</li>
+<li><a href="../reference.html#user-updates"><code>user-updates.md</code></a>: the update tail, and the sidebar line that stands in for it.</li>
+<li><a href="../reference.html#fleet"><code>fleet.md</code></a>: how a child's question and your answer travel through the master.</li>
+</ul>
+<p>The questions flow is drawn on <a href="../concepts/around-the-loop.html#questions-flow">Around the loop</a>.</p>
+
+</main>
+</div>
+<footer class="site-footer"><p>Marvin, the Agentic Operating System.</p></footer>
+<script src="../assets/site.js" defer></script>
+</body>
+</html>
