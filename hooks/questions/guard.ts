@@ -87,20 +87,55 @@ const isAncestor = (raw: string, cwd: string, worktrees: string[]): boolean => {
 
 // ── Bash ─────────────────────────────────────────────────────────────────────
 
-type Mode = { m: 'u' | 's' | 'd' | 'p' | 'b'; from?: number }
+type Mode = { m: 'u' | 's' | 'd' | 'p' | 'b' | 'a'; from?: number; depth?: number }
+type Body = { text: string; exec: boolean; quoted: boolean }
+
+const EXECUTORS = /^(python[0-9.]*|node(js)?|ruby|perl|php|deno|bun|lua|eval|source|\.)$/
+const isExecutor = (words: string[]) => {
+  const w = strip(words)
+  return w.length > 0 && (SHELLS.has(base(w[0]!)) || EXECUTORS.test(base(w[0]!)))
+}
+
+/** For each heredoc on a header line, in order: whether its body is executed (fed to a shell or interpreter, here or down the pipe). */
+function executedFlags(header: string): boolean[] {
+  const segs: { words: string[]; pipe: boolean }[] = []
+  let cur: string[] = []
+  for (const t of tokenize(header)) {
+    if (t.kind === 'word') cur.push(t.text)
+    else if (t.kind === 'sep') {
+      segs.push({ words: cur, pipe: t.text === '|' })
+      cur = []
+    }
+  }
+  segs.push({ words: cur, pipe: false })
+  const flags: boolean[] = []
+  segs.forEach((seg, i) => {
+    for (const w of seg.words) {
+      if (!w.startsWith('<<') || w.startsWith('<<<')) continue
+      let j = i
+      let run = isExecutor(segs[j]!.words)
+      while (!run && segs[j]!.pipe && j + 1 < segs.length) run = isExecutor(segs[++j]!.words)
+      flags.push(run)
+    }
+  })
+  return flags
+}
 
 /**
  * The command with every heredoc body dropped (a body is text, not commands),
- * plus the text of each `$( … )` and backtick substitution found outside single
- * quotes, so they are checked as commands of their own. Quote-aware: a `<<` inside
- * quotes starts nothing, one inside `$( … )` does.
+ * comments and arithmetic dropped, plus the text of each `$( … )` and backtick
+ * substitution found outside single quotes (checked as commands of their own) and
+ * each heredoc body with whether it is executed. Quote-aware: a `<<` inside quotes,
+ * a comment, arithmetic or `<<<` starts nothing; one inside `$( … )` does.
  */
-function prepare(src: string): { text: string; subs: string[] } {
+function prepare(src: string): { text: string; subs: string[]; bodies: Body[] } {
   let out = ''
   const subs: string[] = []
+  const bodies: Body[] = []
   const stack: Mode[] = [{ m: 'u' }]
-  const pending: { delim: string; strip: boolean }[] = []
+  const pending: { delim: string; strip: boolean; quoted: boolean }[] = []
   const n = src.length
+  const atCommandStart = () => /(^|[\n;&|(])\s*$/.test(out)
   for (let i = 0; i < n; i++) {
     const c = src[i]!
     const top = stack[stack.length - 1]!
@@ -109,12 +144,28 @@ function prepare(src: string): { text: string; subs: string[] } {
       if (c === "'") stack.pop()
       continue
     }
+    if (top.m === 'a') {
+      if (c === '$' && src[i + 1] === '(') {
+        out += '$('
+        i++
+        stack.push({ m: 'p', from: out.length })
+      } else if (c === '`') stack.push({ m: 'b', from: out.length + 1 }), (out += c)
+      else if (c === '(') top.depth = (top.depth ?? 0) + 1
+      else if (c === ')' && --top.depth! <= 0) stack.pop()
+      continue
+    }
     if (c === '\\' && i + 1 < n) {
       out += c + src[i + 1]
       i++
       continue
     }
     if (c === '$' && src[i + 1] === '(') {
+      if (src[i + 2] === '(') {
+        out += '0'
+        i += 2
+        stack.push({ m: 'a', depth: 2 })
+        continue
+      }
       out += '$('
       i++
       stack.push({ m: 'p', from: out.length })
@@ -133,26 +184,48 @@ function prepare(src: string): { text: string; subs: string[] } {
       if (c === '"') stack.pop()
       continue
     }
+    if (c === '#' && (out === '' || /[\s;&|()]$/.test(out))) {
+      while (i + 1 < n && src[i + 1] !== '\n') i++
+      continue
+    }
     if (c === "'") stack.push({ m: 's' })
     else if (c === '"') stack.push({ m: 'd' })
-    else if (c === '(') stack.push({ m: 'p' })
+    else if (c === '(' && src[i + 1] === '(' && atCommandStart()) {
+      out += '0'
+      i++
+      stack.push({ m: 'a', depth: 2 })
+      continue
+    } else if (c === '(') stack.push({ m: 'p' })
     else if (c === ')' && top.m === 'p') {
       if (top.from !== undefined) subs.push(out.slice(top.from))
       stack.pop()
-    } else if (c === '<' && src[i + 1] === '<' && src[i + 2] !== '<') {
+    } else if (c === '<' && src[i + 1] === '<' && src[i + 2] === '<') {
+      out += '<<<'
+      i += 2
+      continue
+    } else if (c === '<' && src[i + 1] === '<') {
+      const lineStart = Math.max(out.lastIndexOf('\n'), out.lastIndexOf(';'), out.lastIndexOf('&'), out.lastIndexOf('|'), out.lastIndexOf('(')) + 1
+      if (/^\s*let\s/.test(out.slice(lineStart))) {
+        out += '<<'
+        i++
+        continue
+      }
       let j = i + 2
       const strip = src[j] === '-'
       if (strip) j++
       while (src[j] === ' ' || src[j] === '\t') j++
       let delim = ''
+      let quoted = false
       while (j < n && !/[\s;&|<>()]/.test(src[j]!)) {
         const q = src[j]!
         if (q === "'" || q === '"') {
+          quoted = true
           const end = src.indexOf(q, j + 1)
           const stop = end === -1 ? n : end
           delim += src.slice(j + 1, stop)
           j = stop + 1
         } else if (q === '\\' && j + 1 < n) {
+          quoted = true
           delim += src[j + 1]
           j += 2
         } else {
@@ -160,30 +233,68 @@ function prepare(src: string): { text: string; subs: string[] } {
           j++
         }
       }
-      if (delim !== '') pending.push({ delim, strip })
+      if (delim !== '') pending.push({ delim, strip, quoted })
       out += src.slice(i, j)
       i = j - 1
       continue
     } else if (c === '\n' && pending.length > 0) {
       out += c
+      const header = out.slice(out.lastIndexOf('\n', out.length - 2) + 1, -1)
+      const flags = executedFlags(header)
       let pos = i + 1
-      for (const h of pending) {
+      pending.forEach((h, k) => {
+        const lines: string[] = []
         let found = false
         while (pos < n && !found) {
           const end = src.indexOf('\n', pos)
           const line = src.slice(pos, end === -1 ? n : end)
           pos = end === -1 ? n : end + 1
           found = (h.strip ? line.replace(/^\t+/, '') : line) === h.delim
+          if (!found) lines.push(line)
         }
-      }
+        bodies.push({ text: lines.join('\n'), exec: flags[k] ?? false, quoted: h.quoted })
+      })
       pending.length = 0
       i = pos - 1
       continue
     }
     out += c
   }
-  return { text: out, subs }
+  return { text: out, subs, bodies }
 }
+
+/** The `$( … )` and backtick substitutions of an unquoted heredoc body, which bash expands. */
+function bodySubs(body: string): string[] {
+  const found: string[] = []
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] === '$' && body[i + 1] === '(') {
+      let depth = 1
+      let j = i + 2
+      while (j < body.length && depth > 0) {
+        if (body[j] === '(') depth++
+        else if (body[j] === ')') depth--
+        j++
+      }
+      found.push(body.slice(i + 2, depth === 0 ? j - 1 : j))
+      i = j - 1
+    } else if (body[i] === '`') {
+      const k = body.indexOf('`', i + 1)
+      const stop = k === -1 ? body.length : k
+      found.push(body.slice(i + 1, stop))
+      i = stop
+    }
+  }
+  return found
+}
+
+const dequote = (s: string) => s.replace(/['"\\]/g, '')
+
+/** A Bash command as the tokenizer reads it: quotes, backslashes and comments gone, words joined by a space. */
+export const dequoted = (command: string): string =>
+  tokenize(prepare(command).text)
+    .filter(t => t.kind === 'word')
+    .map(t => t.text)
+    .join(' ')
 
 type Tok = { kind: 'word' | 'sep' | 'redir'; text: string }
 
@@ -348,7 +459,25 @@ const namesFolder = (text: string): boolean => {
   return /\.marvin[\\/]+(questions|[^\s'"/]*[*?{$`[])/.test(t) || /questions\S*[$`*?{]|[$`*?{]\S*questions/.test(t)
 }
 
-/** A command the tokenizer cannot see through: an interpreter, eval, xargs, a shell -c without a string, find -exec. */
+const sedInPlace = (cmd: string, args: string[]) =>
+  args.some(a => (cmd === 'sed' ? /^-[A-Za-z]*i/.test(a) || a.startsWith('--in-place') : /^-[A-Za-z0-9]*i/.test(a)))
+
+/** A command that writes, moves or removes files named on its command line. */
+const isWriter = (words: string[]): boolean => {
+  const w = strip(words)
+  if (w.length === 0) return false
+  const cmd = base(w[0]!)
+  const args = w.slice(1)
+  if (DELETERS.has(cmd) || COPIERS.has(cmd) || cmd === 'tee' || cmd === 'dd') return true
+  if (cmd === 'sed' || cmd === 'perl') return sedInPlace(cmd, args)
+  if (cmd === 'git') {
+    const sub = args.find(a => !a.startsWith('-'))
+    return sub !== undefined && (sub === 'rm' || sub === 'mv' || GIT_RESTORERS.has(sub))
+  }
+  return false
+}
+
+/** A command the tokenizer cannot see through: an interpreter, eval, a writer behind xargs, an awk that writes, a shell -c without a string, find -exec. */
 const indirect = (words: string[]): boolean => {
   const w = strip(words)
   if (w.length === 0) return false
@@ -359,24 +488,44 @@ const indirect = (words: string[]): boolean => {
     return i !== -1 && (args[i + 1] === undefined || /[$`]/.test(args[i + 1]!))
   }
   if (cmd === 'find') return args.some(a => FIND_ACTS.includes(a))
+  if (cmd === 'xargs') return args.some((_, i) => isWriter(args.slice(i)) || indirect(args.slice(i)))
+  if (cmd === 'awk' || cmd === 'gawk') {
+    const inplace = args.some((a, i) => /^-i.*inplace/.test(a) || a === '--inplace' || (a === '-i' && args[i + 1] === 'inplace'))
+    return inplace || args.some(a => !a.startsWith('-') && /[>|]|system\(/.test(a) && namesFolder(a))
+  }
   return INTERPRETERS.test(cmd)
 }
 
 function bashWrites(command: string, cwd: string, wts: string[], depth = 0): boolean {
-  const { text, subs } = prepare(command)
+  const { text, subs, bodies } = prepare(command)
   if (depth < 4 && subs.some(s => bashWrites(s, cwd, wts, depth + 1))) return true
+  for (const b of bodies) {
+    if (b.exec && namesFolder(dequote(b.text))) return true
+    // An unquoted delimiter lets bash run the body's substitutions.
+    if (!b.quoted && bodySubs(b.text).some(s => namesFolder(dequote(s)) || (depth < 4 && bashWrites(s, cwd, wts, depth + 1)))) return true
+  }
   const toks = tokenize(text)
   let words: string[] = []
   let dir = cwd
-  let opaque = false
   let writer = false
+  // The pipeline being read: its words, and whether one of its commands is opaque.
+  let pipeline: string[] = []
+  let opaque = false
+  const close = () => {
+    const names = namesFolder(pipeline.join(' ')) || underFolder('.', dir, wts)
+    const refuse = opaque && names
+    pipeline = []
+    opaque = false
+    return refuse
+  }
   const end = () => {
     const done = words
     words = []
     if (done.length > 0 && commandWrites(done, dir, wts, depth)) return true
+    pipeline.push(...done)
     if (indirect(done)) opaque = true
     const cmd = strip(done)[0]
-    if (cmd !== undefined && (DELETERS.has(base(cmd)) || COPIERS.has(base(cmd)) || base(cmd) === 'tee' || base(cmd) === 'dd')) writer = true
+    if (cmd !== undefined && isWriter(done)) writer = true
     const head = done.length > 0 ? base(done[0]!) : ''
     if ((head === 'cd' || head === 'pushd') && done[1] !== undefined && !done[1].startsWith('-')) dir = resolve(done[1], dir)
     return false
@@ -386,14 +535,15 @@ function bashWrites(command: string, cwd: string, wts: string[], depth = 0): boo
     if (t.kind === 'word') words.push(t.text)
     else if (t.kind === 'sep') {
       if (end()) return true
+      if (t.text !== '|' && close()) return true
     } else {
       const target = toks[i + 1]
       if (target?.kind === 'word' && !target.text.startsWith('&') && underFolder(target.text, dir, wts)) return true
     }
   }
-  if (end()) return true
-  // A substitution can build the path of a write command out of sight: refuse when the text names the folder.
-  return (opaque || (subs.length > 0 && writer)) && namesFolder(text)
+  if (end() || close()) return true
+  // A substitution can build the path of a write command out of sight: refuse when it names the folder.
+  return writer && subs.some(s => namesFolder(dequote(s)))
 }
 
 // ── the verdict ──────────────────────────────────────────────────────────────
@@ -415,7 +565,7 @@ const textOf = (e: ToolCallInput): string => {
   return typeof v === 'string' ? v : ''
 }
 
-/** Whether a call (or its cwd) mentions the folder at all; anything else never reaches git. */
+/** Whether a call (or its cwd) mentions the folder at all; only then is git asked for the worktrees. */
 export const mentionsFolder = (text: string, cwd: string): boolean => /questions|\.marvin/i.test(`${text}\n${cwd}`)
 
 export const registerQuestionsGuard = (on: On): void => {
@@ -423,6 +573,8 @@ export const registerQuestionsGuard = (on: On): void => {
     let text = ''
     try {
       text = textOf(e)
+      // The pre-filter reads the words as the shell does: quotes and backslashes cannot hide the name.
+      if (e.tool === 'Bash') text += `\n${dequoted(text)}`
     } catch {
       return next(e)
     }
@@ -431,13 +583,14 @@ export const registerQuestionsGuard = (on: On): void => {
       .then(() => $.session.cwd())
       .then((c: unknown) => (typeof c === 'string' ? c : ''))
       .catch(() => '')
-    if (!mentionsFolder(text, cwd)) return next(e)
+    // The pre-filter gates only the git spawn: the checks themselves always run.
+    const named = mentionsFolder(text, cwd)
     try {
-      const wts = await everyWorktree($, GIT_TIMEOUT_MS).catch(() => [] as string[])
+      const wts = named ? await everyWorktree($, GIT_TIMEOUT_MS).catch(() => [] as string[]) : []
       if (isQuestionsWrite(e, wts, cwd === '' ? '/' : cwd)) return { deny: GUARD_DENY }
     } catch {
       // The call names the folder and the check failed: refuse rather than guess.
-      return { deny: GUARD_DENY }
+      if (named) return { deny: GUARD_DENY }
     }
     return next(e)
   })

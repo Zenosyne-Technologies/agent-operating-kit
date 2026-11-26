@@ -78,7 +78,10 @@ const DENY_BASH = [
   `find . -path '*questions*' -exec rm {} +`,
   'eval "rm .marvin/questions/Q2.md"',
   `awk 'BEGIN{print "x" > ".marvin/questions/Q2.md"}'`,
-  'bash -c "$CMD" # .marvin/questions',
+  'bash -c "$CMD" .marvin/questions',
+  // quoting and backslashes do not hide the name
+  'rm .mar""vin/ques\\tions/Q2.md',
+  "rm .ma'r'vin/'questions'/Q2.md",
   // restoring, cleaning, and removing an ancestor
   'git checkout -- .marvin/questions',
   'git checkout HEAD~1 -- .marvin/questions/Q2.md',
@@ -97,6 +100,24 @@ const DENY_BASH = [
   'cat <<EOF > /tmp/n\nx\nEOF\nrm .marvin/questions/Q2.md',
   "cat <<'EOF' > /tmp/n; rm .marvin/questions/Q2.md\nx\nEOF",
   'echo "<<EOF"\nrm .marvin/questions/Q2.md\nEOF',
+  // not heredocs: a here-string, arithmetic, a comment
+  'grep x <<< "$v"\nrm .marvin/questions/Q2.md',
+  'x=$((1<<2))\nrm .marvin/questions/Q2.md',
+  '((x = 1<<2))\nrm .marvin/questions/Q2.md',
+  'let x=1<<2\nrm .marvin/questions/Q2.md',
+  "echo ok # don't\nrm .marvin/questions/Q2.md",
+  'echo $(( $(rm .marvin/questions/Q2.md) + 1 ))',
+  // executed bodies
+  "python3 - <<'EOF'\nopen('.marvin/questions/Q2.md','w')\nEOF",
+  "bash <<'EOF'\nrm .marvin/questions/Q2.md\nEOF",
+  "cat <<'EOF' | sh\nrm .marvin/questions/Q2.md\nEOF",
+  'cat <<EOF\n$(rm .marvin/questions/Q2.md)\nEOF',
+  'cat <<EOF\n`rm .marvin/questions/Q2.md`\nEOF',
+  // opaque commands in a pipeline that names the folder, writers behind xargs, awk that writes
+  'ls .marvin/questions | xargs rm',
+  'ls .marvin/questions | xargs -n1 mv -t /tmp',
+  "awk -i inplace '{print}' .marvin/questions/Q2.md",
+  'cd .marvin/questions && python3 x.py',
 ]
 
 const ALLOW_BASH = [
@@ -119,6 +140,18 @@ const ALLOW_BASH = [
   'sed s/a/b/ .marvin/questions/Q2.md',
   'find .marvin/questions -name "*.md"',
   'ls',
+  // each command judged on its own, read-only pipelines
+  'python3 x.py && git add .marvin/questions/Q2.md',
+  'node build.js; git status -- .marvin/questions',
+  'cat .marvin/questions/Q2.md | awk \'{print}\'',
+  "awk '{print}' .marvin/questions/Q2.md",
+  'ls .marvin/questions | xargs cat',
+  'cp .marvin/questions/Q2.md "$(mktemp)"',
+  'echo x # rm .marvin/questions/Q2.md',
+  'echo $((1<<2)) > /tmp/n',
+  'cat <<< "rm .marvin/questions/Q2.md"',
+  "python3 - <<'EOF'\nprint('hello')\nEOF",
+  'cat <<EOF > /tmp/n\nplain text about .marvin/questions\nEOF',
   // look-alikes: interpreters and git restores that never name the folder
   'python3 scripts/x.py',
   'node scripts/build.js',
@@ -243,4 +276,18 @@ test('guard: with git unreadable the segment rules still deny, and a check that 
   expect(relative.deny).toBe(GUARD_DENY)
   expect((await $.tool.call({ tool: 'Write', file_path: '/tmp/a.txt', content: 'x' })).deny).toBeUndefined()
   expect(reached).toEqual(['Write'])
+})
+
+test('guard: the pure checks always run; the pre-filter only gates git', async ($, on) => {
+  // No worktree list at all: the segment rules still refuse.
+  expect(isQuestionsWrite(bash('rm .mar""vin/ques\\tions/Q2.md'), [], WT)).toBe(true)
+  expect(isQuestionsWrite(write('Write', '/x/.marvin/questions/Q2.md'), [], WT)).toBe(true)
+
+  const w = new World([WT, OTHER])
+  const reached = await hooked($, on, w)
+  w.runs.length = 0
+  // The raw text never says "questions" or ".marvin"; the words do.
+  const denied = await $.tool.call({ tool: 'Bash', command: 'rm .mar""vin/ques\\tions/Q2.md' })
+  expect(denied.deny).toBe(GUARD_DENY)
+  expect(reached).toEqual([])
 })
