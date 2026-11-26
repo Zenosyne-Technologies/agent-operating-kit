@@ -73,7 +73,7 @@ function git($: Host, args: string[], cwd?: string, timeoutMs?: number) {
   return $.process.run(['git', ...args], Object.keys(init).length === 0 ? undefined : init)
 }
 
-async function currentRoot($: Host, timeoutMs?: number): Promise<string> {
+export async function currentRoot($: Host, timeoutMs?: number): Promise<string> {
   const r = await git($, ['rev-parse', '--show-toplevel'], undefined, timeoutMs)
   const root = r.stdout.trim()
   if (r.exitCode !== 0 || root === '') throw new Error('not inside a git work tree')
@@ -81,7 +81,7 @@ async function currentRoot($: Host, timeoutMs?: number): Promise<string> {
 }
 
 /** `git rev-parse <flag>` run in the root, a relative answer resolved against it; null when git fails. */
-async function gitPath($: Host, flag: string, root: string): Promise<string | null> {
+export async function gitPath($: Host, flag: string, root: string): Promise<string | null> {
   const r = await git($, ['rev-parse', flag], root)
   const p = r.stdout.trim()
   if (r.exitCode !== 0 || p === '') return null

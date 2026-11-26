@@ -78,7 +78,7 @@ test('tools: open refuses bad input and secrets, writing nothing', async ($, on)
   const refused = await call($, OPEN, { ...ASK, context: `export KEY=${secret}` })
   expect(refused.deny).toContain('sk-')
   expect(refused.deny).not.toContain(secret)
-  expect(w.writes).toEqual([])
+  expect(w.writes.filter(p => !p.endsWith('/marvin-session'))).toEqual([])
 })
 
 test('tools: list scope', async ($, on) => {

@@ -4,6 +4,7 @@
 // name, questions.md, says when the model opens, reads and resolves a question.
 import type { On, ToolSpec } from 'claude-code'
 
+import { writeSessionMarker } from './route'
 import { listQuestions, openQuestion, readQuestionFile, resolveQuestion, type OpenInput, type Option } from './store'
 
 const GUIDE = '.marvin/agents/questions.md'
@@ -109,6 +110,7 @@ const failure = (tool: string, error: unknown) => ({
 export const registerQuestionTools = (on: On): void => {
   on('session.start', async ($, e, next) => {
     for (const spec of SPECS) await $.tool.register(spec)
+    await writeSessionMarker($)
     return next(e)
   })
 

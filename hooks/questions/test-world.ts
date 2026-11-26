@@ -32,6 +32,13 @@ export class World {
   registered: { name: string; description: string; inputSchema: Record<string, unknown>; isDeferred?: unknown }[] = []
   sessionId = 'session-A'
   now = Date.UTC(2026, 10, 26, 14, 3, 27)
+  /** What `$.prompt.submit` was given, and what `$.session.send` was given. */
+  submits: { text: string; asUser?: true }[] = []
+  sends: { to: unknown; text: string }[] = []
+  /** What `$.session.send` answers (a function to answer per call); rejects when an Error. */
+  sendResult: unknown = { isDelivered: true }
+  /** Makes `$.prompt.submit` reject, as a final delivery failure would. */
+  submitFails = false
   /** Runs just before `ln` claims a target: a second writer winning the race. */
   onLink?: (target: string) => void
 
@@ -56,6 +63,14 @@ export class World {
   marker(root: string, body: string): string {
     const gd = this.gitDirs.get(root) ?? `${root}/.git`
     const path = `${gd.startsWith('/') ? gd : `${root}/${gd}`}/marvin-fleet`
+    this.files.set(path, body)
+    return path
+  }
+
+  /** Seeds `<git-dir>/marvin-session` of a worktree, as the mod writes it at session start. */
+  sessionMarker(root: string, body: string): string {
+    const gd = this.gitDirs.get(root) ?? `${root}/.git`
+    const path = `${gd.startsWith('/') ? gd : `${root}/${gd}`}/marvin-session`
     this.files.set(path, body)
     return path
   }
@@ -181,7 +196,7 @@ export class World {
   }
 
   /** The same world as the `$` the store's functions take. */
-  host(): Host {
+  host(): Host & { prompt: { submit: (input: { text: string; asUser?: true }) => Promise<unknown> } } {
     const host = {
       fs: {
         read: async (path: string) => this.read(path),
@@ -195,9 +210,23 @@ export class World {
         get: async (key: string) => this.storeData.get(key),
         set: async (key: string, value: unknown) => void this.storeData.set(key, JSON.parse(JSON.stringify(value))),
       },
-      session: { id: async () => this.sessionId },
+      session: {
+        id: async () => this.sessionId,
+        send: async (input: { to: unknown; text: string }) => {
+          this.sends.push(input)
+          if (this.sendResult instanceof Error) throw this.sendResult
+          return this.sendResult
+        },
+      },
+      prompt: {
+        submit: async (input: { text: string; asUser?: true }) => {
+          if (this.submitFails) throw new Error('submit failed')
+          this.submits.push(input)
+          return { turnId: 't1' }
+        },
+      },
       clock: { now: async () => this.now },
     }
-    return host as unknown as Host
+    return host as never
   }
 }

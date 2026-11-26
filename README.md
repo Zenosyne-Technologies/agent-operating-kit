@@ -357,6 +357,8 @@ hooks/questions/store.test.ts        store suite: numbering, concurrent numbers 
 hooks/questions/tools.test.ts        tools suite through the engine: registration, open/get, input refusal, list scope, resolve
 hooks/questions/guard.ts             the write guard: denies the model's Write, Edit, MultiEdit and Bash calls that would write into any worktree's `.marvin/questions/` (only the mod writes there; reads, `git add` and commit stay allowed)
 hooks/questions/guard.test.ts        guard suite: deny and allow fixtures for the tools and Bash forms, plus the hook end to end
+hooks/questions/route.ts             answer routing: `deliverAnswer` sends an answer to the asking session, a fleet master's own session (relay), a live successor session (`<git dir>/marvin-session`, written at session start, never committed) or the current session as an orphan
+hooks/questions/route.test.ts        routing suite: one test per branch, the not-running fall-through, no send toward a child on the relay, the session marker and its link refusal
 hooks/questions/test-world.ts        test-only in-memory repo of worktrees answering the store's `$` calls (never imported by the module)
 types/index.d.ts                     the plugin's state contract (`PluginState.marvin`), named by the manifest's `types` field
 output-styles/marvin.md              the Marvin output style (marvin:marvin), selected per project by outputStyle
