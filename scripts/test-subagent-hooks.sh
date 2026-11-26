@@ -64,6 +64,7 @@ long=$(printf 'line %s\n' $(seq 30)); run "$GATE" "$P" "$(stop_in marvin:develop
 $long")"; assert_out "keep it to 25"
 fails=$(printf 'F%s FAIL x.sh:1 broken\n' $(seq 10)); short=$(printf 'line %s\n' $(seq 18))
 run "$GATE" "$P" "$(stop_in marvin:validator-completion "$OKMSG
+VERDICT: FAIL
 $short
 $fails")"; assert_empty
 
@@ -134,6 +135,53 @@ hd "R3 never writes (both hooks)"
 brief "x"; before=$(ls -R "$WORK" | cksum)
 run "$GATE" "$P" "$(stop_in marvin:developer "x")"; run "$RULES" "$P" "$(start_in marvin:developer "$P")"
 after=$(ls -R "$WORK" | cksum); if [ "$before" = "$after" ]; then ok "nothing written"; else bad "a hook wrote something"; fi
+
+hd "V1 verdict: pass / verdict: fail — completion and security each pass with the line"
+VP="$OKMSG
+VERDICT: PASS"; VF="$OKMSG
+VERDICT: FAIL"
+for a in marvin:validator-completion marvin:validator-security; do
+  run "$GATE" "$P" "$(stop_in $a "$VP")"; assert_empty
+  run "$GATE" "$P" "$(stop_in $a "$VF")"; assert_empty
+done
+hd "V2 verdict: missing — no line is sent back, naming VERDICT:"
+run "$GATE" "$P" "$(stop_in marvin:validator-completion "$OKMSG")"; assert_json; assert_out '"decision":"block"'; assert_out "VERDICT:"; assert_out "PASS|FAIL"
+run "$GATE" "$P" "$(stop_in marvin:validator-security "$OKMSG")"; assert_out "VERDICT:"
+hd "V3 verdict: malformed — VERDICT: ok is sent back"
+run "$GATE" "$P" "$(stop_in marvin:validator-completion "$OKMSG
+VERDICT: ok")"; assert_out '"decision":"block"'; assert_out "VERDICT:"
+hd "V4 verdict: notes wrong persona — NOTES from completion/security is sent back"
+run "$GATE" "$P" "$(stop_in marvin:validator-completion "$OKMSG
+VERDICT: NOTES")"; assert_out '"decision":"block"'; assert_out "VERDICT:"
+run "$GATE" "$P" "$(stop_in marvin:validator-security "$OKMSG
+VERDICT: NOTES")"; assert_out "VERDICT:"
+hd "V5 verdict: visual notes — visual takes PASS or NOTES, not FAIL"
+run "$GATE" "$P" "$(stop_in marvin:validator-visual "$OKMSG
+VERDICT: NOTES")"; assert_empty
+run "$GATE" "$P" "$(stop_in marvin:validator-visual "$OKMSG
+VERDICT: PASS")"; assert_empty
+run "$GATE" "$P" "$(stop_in marvin:validator-visual "$OKMSG
+VERDICT: FAIL")"; assert_out "VERDICT:"
+hd "V6 verdict: twice — two VERDICT: lines are sent back"
+run "$GATE" "$P" "$(stop_in marvin:validator-completion "$OKMSG
+VERDICT: PASS
+VERDICT: PASS")"; assert_out '"decision":"block"'; assert_out "VERDICT:"
+hd "V7 verdict: fenced — a VERDICT: line only inside a code fence does not count"
+run "$GATE" "$P" "$(stop_in marvin:validator-completion "$OKMSG
+\`\`\`
+VERDICT: PASS
+\`\`\`")"; assert_out '"decision":"block"'; assert_out "VERDICT:"
+run "$GATE" "$P" "$(stop_in marvin:validator-completion "$OKMSG
+~~~
+VERDICT: PASS
+~~~
+VERDICT: FAIL")"; assert_empty
+hd "V8 verdict: other persona — a developer final message without it passes"
+run "$GATE" "$P" "$(stop_in marvin:developer "$OKMSG")"; assert_empty
+hd "V9 the VERDICT: line is exempt from the 25-line cap, like TRACKER:"
+run "$GATE" "$P" "$(stop_in marvin:validator-completion "$OKMSG
+$(printf 'line %s\n' $(seq 23))
+VERDICT: PASS")"; assert_empty
 
 # ── mutations on the gate ──────────────────────────────────────────────────────────────────────────
 mutation() {  # mutation <name> <exact line> <replacement> <stdin>
