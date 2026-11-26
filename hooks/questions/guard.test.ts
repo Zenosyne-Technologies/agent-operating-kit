@@ -55,6 +55,48 @@ const DENY_BASH = [
   'sudo rm .marvin/questions/Q2.md',
   'FOO=1 rm .marvin/questions/Q2.md',
   'find .marvin/questions -delete',
+  // case, links, absolute paths without a worktree list
+  'echo x > .marvin/Questions/Q2.md',
+  'rm .MARVIN/QUESTIONS/Q2.md',
+  'ln -s .marvin/questions/Q2.md /tmp/l',
+  'ln .marvin/questions/Q2.md /tmp/l',
+  'ln -s /tmp/x .marvin/questions/Q9.md',
+  // globs and expansions
+  'rm .marvin/q*/Q2.md',
+  'rm .marvin/questio?s/Q2.md',
+  'cd .marvin/questions && rm *',
+  'rm "$D"/questions/Q2.md',
+  'rm -f $(echo .marvin/questions/Q2.md)',
+  'echo "$(rm .marvin/questions/Q2.md)"',
+  'echo `rm .marvin/questions/Q2.md`',
+  // indirection that names the folder
+  `python3 -c "open('.marvin/questions/Q2.md','w').write('x')"`,
+  `node -e "require('fs').rmSync('.marvin/questions/Q2.md')"`,
+  `ruby -e 'File.delete(".marvin/questions/Q2.md")'`,
+  `perl -e 'unlink ".marvin/questions/Q2.md"'`,
+  'ls .marvin/questions | xargs rm',
+  `find . -path '*questions*' -exec rm {} +`,
+  'eval "rm .marvin/questions/Q2.md"',
+  `awk 'BEGIN{print "x" > ".marvin/questions/Q2.md"}'`,
+  'bash -c "$CMD" # .marvin/questions',
+  // restoring, cleaning, and removing an ancestor
+  'git checkout -- .marvin/questions',
+  'git checkout HEAD~1 -- .marvin/questions/Q2.md',
+  'git restore .marvin/questions/Q2.md',
+  'git clean -fd .marvin/questions',
+  'git reset --hard -- .marvin/questions',
+  'rm -rf .marvin',
+  `rm -r ${WT}/.marvin`,
+  `rm -rf ${WT}`,
+  'rm -rf ..',
+  'rmdir .marvin',
+  'git rm -r .marvin',
+  'mv .marvin /tmp/x',
+  // a heredoc is not a shield: what follows or precedes it still counts
+  'cat <<EOF > .marvin/questions/Q2.md\nx\nEOF',
+  'cat <<EOF > /tmp/n\nx\nEOF\nrm .marvin/questions/Q2.md',
+  "cat <<'EOF' > /tmp/n; rm .marvin/questions/Q2.md\nx\nEOF",
+  'echo "<<EOF"\nrm .marvin/questions/Q2.md\nEOF',
 ]
 
 const ALLOW_BASH = [
@@ -77,6 +119,30 @@ const ALLOW_BASH = [
   'sed s/a/b/ .marvin/questions/Q2.md',
   'find .marvin/questions -name "*.md"',
   'ls',
+  // look-alikes: interpreters and git restores that never name the folder
+  'python3 scripts/x.py',
+  'node scripts/build.js',
+  'ruby -e "puts 1"',
+  'perl -e "print 1"',
+  'ls .marvin | xargs echo',
+  'git checkout main',
+  'git checkout -- src/a.ts',
+  'git restore src/a.ts',
+  'git clean -fd build',
+  'git reset --hard',
+  'rm -rf build',
+  'rm -r .marvin/cache',
+  'rm .marvin/other.md',
+  'rmdir .marvin/cache',
+  'ls .marvin',
+  'git rm -r src',
+  "find . -name '*.md' -exec grep -l foo {} +",
+  // heredoc bodies are text, not commands
+  "cat <<'EOF' > /tmp/n.md\nrm .marvin/questions/Q2.md\nEOF",
+  'cat <<EOF > /tmp/n.md\necho x > .marvin/questions/Q2.md\ntee .marvin/questions/Q2.md\ncp /tmp/a .marvin/questions/\nEOF',
+  'cat <<-EOF > /tmp/n.md\n\trm .marvin/questions/Q2.md\n\tEOF',
+  'git commit -m "$(cat <<\'EOF\'\nAOS-293: guard\n\nsays "rm .marvin/questions/Q2.md" is refused\nEOF\n)"',
+  'cat <<A <<B > /tmp/n\nrm .marvin/questions/Q2.md\nA\nsed -i x .marvin/questions/Q2.md\nB\nls',
 ]
 
 test('guard: Write, Edit and MultiEdit into the folder are denied', () => {
@@ -98,7 +164,9 @@ test('guard: other paths and tools are allowed', () => {
   expect(verdict(write('Write', `${WT}/.marvin/questions.md`))).toBe(false)
   expect(verdict(write('Write', `${WT}/.marvin/questionsX/Q2.md`))).toBe(false)
   expect(verdict(write('Write', `${WT}/docs/questions/Q2.md`))).toBe(false)
-  expect(verdict(write('Write', '/elsewhere/.marvin/questions/Q2.md'))).toBe(false)
+  // an absolute path holding the pair is refused whatever the worktree list says
+  expect(verdict(write('Write', '/elsewhere/.marvin/questions/Q2.md'))).toBe(true)
+  expect(verdict(write('Write', '/elsewhere/.MARVIN/Questions/Q2.md'), WT, [])).toBe(true)
   expect(verdict(write('Write', '.marvin/questions/Q2.md'), '/elsewhere', [])).toBe(true)
 })
 
@@ -131,4 +199,48 @@ test('guard: the hook denies a Write into the folder end to end, and passes the 
   const allowed = await ($ as any).tool.call({ tool: 'Bash', command: 'git status' })
   expect(allowed.deny).toBeUndefined()
   expect(reached).toEqual(['Bash'])
+})
+
+const hooked = async ($: any, on: any, w: World) => {
+  w.install(on)
+  const reached: string[] = []
+  on('tool.call', (_: unknown, e: { tool: string }) => (reached.push(e.tool), { result: 'ran' }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: w.current, surface: 'terminal', isInteractive: true })
+  return reached
+}
+
+test('guard: a call that never mentions the folder spawns no git', async ($, on) => {
+  const w = new World([WT, OTHER])
+  const reached = await hooked($, on, w)
+  w.runs.length = 0
+
+  for (const call of [
+    { tool: 'Write', file_path: '/tmp/a.txt', content: 'x' },
+    { tool: 'Edit', file_path: `${WT}/src/a.ts`, old_string: 'a', new_string: 'b' },
+    { tool: 'Bash', command: 'git status && rm -rf build' },
+  ]) {
+    expect((await $.tool.call(call)).deny).toBeUndefined()
+  }
+  expect(reached).toEqual(['Write', 'Edit', 'Bash'])
+  expect(w.runs).toEqual([])
+
+  // The call names the folder: git is asked, with a timeout.
+  await $.tool.call({ tool: 'Bash', command: 'cat .marvin/questions/Q2.md' })
+  expect(w.runs.length).toBeGreaterThan(0)
+})
+
+test('guard: with git unreadable the segment rules still deny, and a check that fails on a named folder denies', async ($, on) => {
+  const w = new World([WT, OTHER])
+  const reached = await hooked($, on, w)
+  w.run = () => {
+    throw new Error('git is down')
+  }
+
+  const denied = await $.tool.call({ tool: 'Write', file_path: '/anywhere/.marvin/questions/Q2.md', content: 'x' })
+  expect(denied.deny).toBe(GUARD_DENY)
+  const relative = await $.tool.call({ tool: 'Bash', command: 'rm ../other/.marvin/questions/Q2.md' })
+  expect(relative.deny).toBe(GUARD_DENY)
+  expect((await $.tool.call({ tool: 'Write', file_path: '/tmp/a.txt', content: 'x' })).deny).toBeUndefined()
+  expect(reached).toEqual(['Write'])
 })

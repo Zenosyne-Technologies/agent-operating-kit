@@ -68,12 +68,13 @@ const numberIn = (m: RegExpExecArray | null): number | null => {
   return Number.isSafeInteger(n) && n >= 1 && n <= MAX_Q ? n : null
 }
 
-function git($: Host, args: string[], cwd?: string) {
-  return $.process.run(['git', ...args], cwd === undefined ? undefined : { cwd })
+function git($: Host, args: string[], cwd?: string, timeoutMs?: number) {
+  const init = { ...(cwd === undefined ? {} : { cwd }), ...(timeoutMs === undefined ? {} : { timeoutMs }) }
+  return $.process.run(['git', ...args], Object.keys(init).length === 0 ? undefined : init)
 }
 
-async function currentRoot($: Host): Promise<string> {
-  const r = await git($, ['rev-parse', '--show-toplevel'])
+async function currentRoot($: Host, timeoutMs?: number): Promise<string> {
+  const r = await git($, ['rev-parse', '--show-toplevel'], undefined, timeoutMs)
   const root = r.stdout.trim()
   if (r.exitCode !== 0 || root === '') throw new Error('not inside a git work tree')
   return root
@@ -116,8 +117,8 @@ export async function fleetRole($: Host): Promise<'master' | 'child' | ''> {
 }
 
 /** Every worktree of the repository (`git worktree list --porcelain`), bare ones left out. */
-async function allWorktrees($: Host, root: string): Promise<string[]> {
-  const r = await git($, ['worktree', 'list', '--porcelain'], root)
+async function allWorktrees($: Host, root: string, timeoutMs?: number): Promise<string[]> {
+  const r = await git($, ['worktree', 'list', '--porcelain'], root, timeoutMs)
   if (r.exitCode !== 0) return [root]
   const found: string[] = []
   for (const block of r.stdout.replace(/\r/g, '').split(/\n\n+/)) {
@@ -129,8 +130,8 @@ async function allWorktrees($: Host, root: string): Promise<string[]> {
 }
 
 /** Every worktree of the repository this session runs in (the guard protects all of them); throws outside git. */
-export async function everyWorktree($: Host): Promise<string[]> {
-  return allWorktrees($, await currentRoot($))
+export async function everyWorktree($: Host, timeoutMs?: number): Promise<string[]> {
+  return allWorktrees($, await currentRoot($, timeoutMs), timeoutMs)
 }
 
 /** The worktrees whose questions this session lists and reads: the current one, or all for a fleet master. */
