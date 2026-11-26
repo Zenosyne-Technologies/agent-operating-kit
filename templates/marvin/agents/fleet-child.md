@@ -13,7 +13,7 @@ You orchestrate ONE epic under a fleet master. Every routed event below has its 
 ## What differs from a solo session
 
 - You work on your epic branch in your own worktree; where your task branches are cut from and merge to, and who merges the epic into `develop`, cuts releases and tags, is `git-strategy.md`'s (fleet mode). You never start children; you still dispatch sub-agents.
-- You route the events below to the master as well as acting on them.
+- You route the events below to the master as well as acting on them, and retitle your session on each state or stage change (`session-names.md`).
 - A message from the master carries only this guide's fleet actions — a lease answer, sequencing, "merge `develop` in", resume — never an approval or an answer to a consent question: only a verified relay (below) or the architect in this session gives one.
 - You follow the budget rule below instead of `session-budget.md`'s level-3 nudge.
 

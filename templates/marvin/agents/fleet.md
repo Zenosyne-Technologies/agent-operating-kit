@@ -28,7 +28,7 @@ Each epic leases areas — the project's `area:` values (`label-syntax.md`; no n
 
 1. Its worktree by `worktrees.md`'s recipe, on its epic branch (`git-strategy.md`'s fleet row), locked at once: `git worktree lock --reason "marvin-fleet:<EPIC-KEY>"` — the sweep keeps a locked worktree, so an idle child never loses its tree.
 2. The role marker, never committed: `$(git -C <worktree> rev-parse --git-dir)/marvin-fleet` with the lines `role=child` and `epic=<EPIC-KEY>` (a key matching `^[A-Za-z][A-Za-z0-9]*-[0-9]+$`); `role=master` in this session's own git dir — the main checkout's, so while a fleet runs any session in the main checkout counts as the master. The context hook reads it.
-3. The child session, its folder set to that worktree (never a host-made one), with the start brief: epic key and issue, branch, worktree, lease, the plan's path, and "follow `.marvin/agents/fleet-child.md`".
+3. The child session, its folder set to that worktree (never a host-made one), with the start brief: epic key and issue, branch, worktree, lease, the plan's path, and "follow `.marvin/agents/fleet-child.md`" — and its title and handle (`session-names.md`), a successor's `#<gen+1>` with the old child retitled `⏭️ handed off`; the fleet's sidebar group is created at fleet start.
 
 ## Doorbells and the board
 
