@@ -163,6 +163,31 @@ test('pane: answer option', async ($, on) => {
     expect(file).toContain('answered: "Keep it"')
     expect(h.submits).toEqual(['Q2 answer: Keep it'])
     expect(await ui.find({ text: /answered — waiting for Marvin to resolve/ })).toBeDefined()
+    // The expanded question follows its row: answered, it offers no options and no Send.
+    expect(await ui.find({ text: /Context for Rename the module\?/ })).toBeDefined()
+    expect(await ui.findAll({ type: 'Button', text: /Keep it|Change it/ })).toHaveLength(0)
+    expect(await ui.find({ type: 'Input' })).toBeUndefined()
+    expect(await ui.find({ key: 'send:2' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('pane: a label already ending (Recommended) is marked once', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    const options = [
+      { label: 'Keep it', detail: '' },
+      { label: 'Change it (recommended) ', detail: '' },
+    ]
+    await seed(w, ASK('Ship behind a flag?', { options }), ASK('Rename it?', { options: [options[0]!, { label: 'Change it (Recommended)', detail: '' }] }))
+    await boot($, w)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    for (const q of [1, 2]) {
+      await ui.press({ key: `q:${q}` })
+      const label = (await ui.find({ key: `opt:${q}:2` }))?.text ?? ''
+      expect(label.match(/\(recommended\)/gi)).toHaveLength(1)
+    }
     await ui.unmount()
   }
 })
@@ -319,6 +344,7 @@ test('pane: fleet groups', async ($, on) => {
     const shown = await texts(ui)
     const order = ['AOS-1', 'Q1 First for one', 'Q4 Second for one', 'AOS-2', 'Q2 First for two', 'other', 'Q3 No epic at all']
     expect(order.map(t => shown.indexOf(t)).every((at, i, all) => at >= 0 && (i === 0 || at > all[i - 1]!))).toBe(true)
+    for (const key of ['g:AOS-1', 'g:AOS-2', 'g:other', 'row:1', 'row:2', 'row:3', 'row:4']) expect(await ui.find({ key })).toBeDefined()
     await ui.unmount()
   }
 })

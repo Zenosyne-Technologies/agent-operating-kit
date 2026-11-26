@@ -92,8 +92,13 @@ export async function refresh($: $): Promise<void> {
       trusted,
     }))
     await update($, list, () => ({ isMaster, rows }))
+    // The expanded detail follows its row: gone, it closes; answered or re-trusted, it shows so (no stale options).
     const open = await read($, expanded)
-    if (open !== null && !rows.some(r => r.q === open.q)) await update($, expanded, () => null)
+    const row = open === null ? undefined : rows.find(r => r.q === open.q)
+    if (open !== null && row === undefined) await update($, expanded, () => null)
+    else if (open !== null && row !== undefined && (row.status !== open.status || row.trusted !== open.trusted)) {
+      await update($, expanded, d => (d === null || d.q !== row.q ? d : { ...d, status: row.status, trusted: row.trusted }))
+    }
   } catch {
     // Keep what the pane shows.
   }
@@ -174,6 +179,9 @@ const MARK = {
   untrusted: 'not opened here — read-only',
 }
 
+/** A label that already ends with the marker keeps it alone: the pane never doubles it. */
+const RECOMMENDED = /\(recommended\)\s*$/i
+
 const markOf = (r: QuestionsRow) => (!r.trusted ? MARK.untrusted : r.status === 'gate' ? MARK.gate : r.status === 'answered' ? MARK.answered : null)
 
 /** Rows in order; for a fleet master, grouped under their epic keys in order of first appearance, `other` last. */
@@ -205,7 +213,7 @@ export const registerQuestionsPane = (on: On): void => {
             d.options.map((o, i) => (
               <Button key={`opt:${d.q}:${i + 1}`} onPress={() => send($, d.q, o.label)}>
                 {o.label}
-                {i + 1 === d.suggested ? ' (Recommended)' : ''}
+                {i + 1 === d.suggested && !RECOMMENDED.test(o.label) ? ' (Recommended)' : ''}
                 {o.detail === '' ? '' : <Text dimColor> — {o.detail}</Text>}
               </Button>
             ))}
@@ -240,12 +248,12 @@ export const registerQuestionsPane = (on: On): void => {
         {said !== null && <Text color={said.tone === 'ok' ? 'success' : 'warning'}>{said.text}</Text>}
         {value.rows.length === 0 && <Text dimColor>No open questions.</Text>}
         {groupsOf(value).map(g => (
-          <Box flexDirection="column" marginTop={g.head === null ? 0 : 1}>
+          <Box key={`g:${g.head ?? ''}`} flexDirection="column" marginTop={g.head === null ? 0 : 1}>
             {g.head !== null && <Text weight="semibold">{g.head}</Text>}
             {g.rows.map(r => {
               const mark = markOf(r)
               return (
-                <Box flexDirection="column">
+                <Box key={`row:${r.q}`} flexDirection="column">
                   <Button key={`q:${r.q}`} plain onPress={() => toggle($, r.q)}>
                     {`Q${r.q} ${r.brief}`}
                   </Button>
