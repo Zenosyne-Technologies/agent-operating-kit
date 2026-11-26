@@ -14,7 +14,7 @@ The one description of the seam between the kit and the optional `marvin-progres
 
 ## Run path and gate
 
-The mod reads each `marvin:*` brief for the agent's own write path: the repo-relative run path whose persona segment equals `subagentType` (`briefing.md` item 11 owns the layout; not restated). It splits the filename with the known persona and rung lists (rungs: `small-xhigh high xhigh max frontier`), then maps persona to gate by the lifecycle line in `CLAUDE.marvin.md`. `validate-visual` is advisory; `none` is a support run under its key. One row per persona; the `progress-contract` check compares this table with `contract.ts`:
+The mod reads each `marvin:*` brief for the agent's own write path: the repo-relative run path whose persona segment equals `subagentType` (`briefing.md` item 11 owns the layout; not restated). It splits the filename with the known persona and rung lists (rungs: `RUNGS` in `contract.ts`), then maps persona to gate by the lifecycle line in `CLAUDE.marvin.md`. `validate-visual` is advisory; `none` is a support run under its key. One row per persona; the `progress-contract` check compares this table with `contract.ts`:
 
 | Persona | Gate |
 |---|---|
@@ -34,7 +34,7 @@ The mod reads each `marvin:*` brief for the agent's own write path: the repo-rel
 | marvin:researcher | none |
 | marvin:codex | none |
 
-A validator's verdict is its `VERDICT:` line, owned by `validation-agent.md` and cited here, never defined.
+A validator's verdict is its `VERDICT:` line, owned by `validation-agent.md` and cited here, never defined. `marvin:codex` validator lanes emit no `VERDICT:` and map to no gate, so Codex runs tick no stage.
 
 ## The orchestrator's calls
 

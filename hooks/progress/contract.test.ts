@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { BAND_ORDER, COSTUMES, GATE_OF, MOTIONS, PERSONAS, RUNGS, STEP_TEXT } from './contract'
+import { BAND_ORDER, COSTUMES, GATE_OF, MOTIONS, PERSONAS, RUNGS, STEP_TEXT, VERDICTS } from './contract'
 
 // The 15 agents/*.md `name:` values. A test cannot list the plugin folder, so the list is written out here and
 // `validate-kit.sh` `progress-contract` asserts contract.ts's PERSONAS equals the agents/*.md name set itself.
@@ -27,6 +27,14 @@ test('contract: gate map', () => {
       : n === 'documenter' ? 'document'
       : null
     expect(GATE_OF[p]).toBe(want)
+  }
+})
+
+test('contract: verdict values', () => {
+  expect(Object.keys(VERDICTS).sort()).toEqual(['marvin:validator-completion', 'marvin:validator-security', 'marvin:validator-visual'])
+  for (const [p, v] of Object.entries(VERDICTS)) {
+    expect(PERSONAS).toContain(p)
+    expect([...v]).toEqual(p === 'marvin:validator-visual' ? ['PASS', 'NOTES'] : ['PASS', 'FAIL'])
   }
 })
 

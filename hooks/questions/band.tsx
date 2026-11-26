@@ -11,9 +11,9 @@ import { openPane, pendingCount } from './pane'
 
 export const bandText = (n: number) => `❓ ${n} open ${n === 1 ? 'question' : 'questions'}`
 
-/** What is beneath, unless it is the engine's own node (`{ type: 'engine' }`) or nothing. */
-const kept = <T,>(drawn: T): T | null =>
-  drawn !== null && typeof drawn === 'object' && (drawn as { type?: unknown }).type !== 'engine' ? drawn : null
+/** What is beneath, unless it is the engine's own node (`{ type: 'engine' }`) or nothing; another mod's string, number or array stays. */
+export const kept = <T,>(drawn: T): T | null =>
+  drawn === null || drawn === undefined || drawn === false || (typeof drawn === 'object' && (drawn as { type?: unknown }).type === 'engine') ? null : drawn
 
 export const registerQuestionsBand = (on: On): void => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {

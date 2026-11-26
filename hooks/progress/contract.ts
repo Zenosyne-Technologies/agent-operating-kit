@@ -28,6 +28,14 @@ export const PERSONAS: readonly string[] = [
 // Known ladder rungs, used with PERSONAS to split a run-path filename (personas, rungs and slices all hyphenate).
 export const RUNGS: readonly string[] = ['small-xhigh', 'high', 'xhigh', 'max', 'frontier']
 
+// persona -> the VERDICT: values its final message may carry (owner of the line: validation-agent.md; enforced by
+// scripts/marvin-subagent-gate.sh, which `progress-contract` holds equal to this).
+export const VERDICTS: Readonly<Record<string, readonly string[]>> = {
+  'marvin:validator-completion': ['PASS', 'FAIL'],
+  'marvin:validator-security': ['PASS', 'FAIL'],
+  'marvin:validator-visual': ['PASS', 'NOTES'],
+}
+
 // persona -> gate; null = no gate (a support run under its issue key). One entry per line.
 export const GATE_OF: Readonly<Record<string, Gate | null>> = {
   'marvin:developer': 'build',

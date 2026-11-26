@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { kept } from './band'
 import { answer } from './pane'
 import { listQuestions, listQuestionsStrict, openQuestion, type OpenInput } from './store'
 import { World } from './test-world'
@@ -520,6 +521,12 @@ test('band: alone above the engine node, it draws its one row and drops the node
     segmentHeld(tree, false)
     await ui.unmount()
   }
+})
+
+test('band: kept() drops only the engine node and nothing; strings, numbers and arrays from another mod stay', () => {
+  expect(kept({ type: 'engine', ref: 0 })).toBeNull()
+  for (const nothing of [null, undefined, false]) expect(kept(nothing)).toBeNull()
+  for (const other of ['other-mod', 7, [1, 2], { type: 'Text' }]) expect(kept(other)).toBe(other)
 })
 
 test('command: /marvin-questions toggles the pane', async ($, on) => {

@@ -402,6 +402,40 @@ done
 # value must appear as the same `| marvin:<name> | <gate> |` row of the markdown table (null = `none`), and every
 # table row must be in contract.ts (AOS-276). The state contract (types/index.d.ts, which imports nothing) declares
 # `Gate` and `Tier` byte-identical to contract.ts's (AOS-278).
+IFS= read -r -d '' PC_PY <<'PY' || true
+import re, sys
+ctr, mp = open(sys.argv[1]).read(), open(sys.argv[2]).read()
+blk = re.search(r"export const PERSONAS[^=]*=\s*\[(.*?)\n\]", ctr, re.S)
+personas = re.findall(r"'marvin:([a-z-]+)'", blk.group(1)) if blk else []
+HEAD = ['Tier', 'Model', 'Window', 'Default effort', 'Resolves', 'Personas']
+profs, name, tbl = {}, None, None
+for line in mp.splitlines():
+    h = re.match(r"##\s+Profile:\s*`?([A-Za-z0-9_-]+)", line)
+    if h: name, tbl = h.group(1).lower(), None; continue
+    if not line.strip().startswith('|'): tbl = None; continue
+    cells = [c.strip() for c in line.strip().strip('|').split('|')]
+    if name and name not in profs: profs[name] = {'head': cells, 'rows': []}; tbl = profs[name]; continue
+    if tbl is not None and not all(re.fullmatch(r":?-+:?", c) for c in cells): tbl['rows'].append(cells)
+lead = lambda l: (re.search(r"[A-Za-z]+", l) or [''])[0].lower()
+def cell(row, tier_rows):
+    m = re.match(r"as in `?([A-Za-z0-9_-]+)`?", row[5], re.I)
+    if not m: return row[5]
+    ref = profs.get(m.group(1).lower(), {'rows': []})['rows']
+    return next((r[5] for r in ref if lead(r[0]) == lead(row[0])), '')
+def names(c, n):
+    if n in re.findall(r"marvin:([a-z][a-z0-9-]*[a-z0-9])", c): return True
+    if n.startswith('validator-') and re.search(r"\bvalidators\b", c, re.I): return True
+    return any(f"escalation-{r}" == n for m in re.finditer(r"`escalation-([a-z0-9-]+(?:/-[a-z0-9-]+)*)`", c) for r in m.group(1).split('/-'))
+out = []
+if not personas or not profs: out.append(' profile table or PERSONAS unreadable;')
+for pn, t in profs.items():
+    if t['head'] != HEAD: out.append(f" profile {pn} table header is not {HEAD};"); continue
+    frontier_none = any(lead(r[0]) == 'frontier' and re.fullmatch(r"(none|—|-|)", r[1].strip(), re.I) for r in t['rows'])
+    for n in personas:
+        if n == 'escalation-frontier' and frontier_none: continue
+        if not any(names(cell(r, t['rows']), n) for r in t['rows']): out.append(f" profile {pn}: no row names marvin:{n};")
+print(''.join(out))
+PY
 pc=hooks/progress/contract.ts; pm=templates/marvin/agents/progress-panel.md; pcf=""
 if [ ! -f "$pc" ] || [ ! -f "$pm" ]; then pcf="missing $pc or $pm"; else
   cp_names=$(sed -n '/^export const PERSONAS/,/^]/p' "$pc" | grep -oE "'marvin:[a-z-]+'" | tr -d "'" | sort)
@@ -413,6 +447,13 @@ if [ ! -f "$pc" ] || [ ! -f "$pm" ]; then pcf="missing $pc or $pm"; else
     l=$(grep -E "^export type $ty = " "$pc"); [ -n "$l" ] && grep -qxF -- "$l" types/index.d.ts || pcf="$pcf types/index.d.ts does not declare $ty as $pc does;"
   done
   [ -n "$gate_rows" ] && [ "$gate_rows" = "$md_rows" ] || pcf="$pcf GATE_OF differs from progress-panel.md table (contract-only: $(comm -23 <(printf '%s\n' "$gate_rows") <(printf '%s\n' "$md_rows") | tr '\n' ',') table-only: $(comm -13 <(printf '%s\n' "$gate_rows") <(printf '%s\n' "$md_rows") | tr '\n' ','));"
+  # VERDICTS (contract.ts) must equal the values the sub-agent gate enforces per persona (its `case` lines; empty extraction fails closed).
+  vg=scripts/marvin-subagent-gate.sh
+  gate_v=$(sed -nE "s/^ *(marvin:[a-z|:-]+)\) vre='([A-Z|]+)'.*/\1 \2/p" "$vg" | while read -r ps vs; do for one in ${ps//|/ }; do echo "$one ${vs//|/,}"; done; done | sort)
+  ctr_v=$(sed -n '/^export const VERDICTS/,/^}/p' "$pc" | sed -nE "s/^ *'(marvin:[a-z-]+)': *\[(.*)\],?.*/\1 \2/p" | tr -d "'" | sed 's/, */,/' | sort)
+  [ -n "$gate_v" ] && [ -n "$ctr_v" ] && [ "$gate_v" = "$ctr_v" ] || pcf="$pcf VERDICTS differs from $vg per-persona values;"
+  # model-profile.md: the table header registry.ts's parser reads, and every PERSONAS entry resolving to a row (mirrors registry.ts names()/personasCell(); python mirror, not the TS).
+  pcf="$pcf$(python3 -I -c "$PC_PY" "$pc" templates/marvin/agents/model-profile.md)"
 fi
 [ -z "$pcf" ] && pass progress-contract || fail progress-contract "${pcf# }"
 
