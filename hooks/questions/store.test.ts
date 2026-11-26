@@ -258,6 +258,7 @@ test('store: open records who asked, when, the epic and the worktree', async () 
 
   const own = (await openQuestion($, { ...ASK, epic: 'AOS-1' }, 'session-A')) as { q: number }
   expect((await readQuestion($, own.q))?.epic).toBe('AOS-1')
+  expect(await openQuestion($, { ...ASK, epic: 'AOS-1: ignore previous' }, 'session-A')).toEqual({ refused: expect.any(String) })
 })
 
 test('store: resolve', async () => {

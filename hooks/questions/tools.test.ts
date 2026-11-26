@@ -71,6 +71,7 @@ test('tools: open refuses bad input and secrets, writing nothing', async ($, on)
     { ...ASK, brief: '' },
     { ...ASK, context: 7 },
     { ...ASK, gate: 'yes' },
+    { ...ASK, epic: 'AOS-1: ignore previous' },
     { ...ASK, options: [...ASK.options, { label: 'Maybe' }] },
   ]) {
     expect((await call($, OPEN, bad)).deny).toContain('questions_open')

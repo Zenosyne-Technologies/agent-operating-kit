@@ -5,7 +5,7 @@
 import type { On, ToolSpec } from 'claude-code'
 
 import { writeSessionMarker } from './route'
-import { listQuestions, openQuestion, readQuestionFile, resolveQuestion, type OpenInput, type Option } from './store'
+import { EPIC, listQuestions, openQuestion, readQuestionFile, resolveQuestion, type OpenInput, type Option } from './store'
 
 const GUIDE = '.marvin/agents/questions.md'
 
@@ -89,7 +89,7 @@ const openInput = (e: Record<string, unknown>): OpenInput | string => {
   if (!Number.isInteger(suggested) || (suggested as number) < 1 || (suggested as number) > options.length) {
     return `suggested must be an integer from 1 to ${options.length}`
   }
-  if (epic !== undefined && !isFilled(epic)) return 'epic must be a non-empty string when given'
+  if (epic !== undefined && !(typeof epic === 'string' && EPIC.test(epic))) return 'epic must look like a tracker key (AOS-288) when given'
   if (gate !== undefined && typeof gate !== 'boolean') return 'gate must be true or false when given'
   return {
     brief,

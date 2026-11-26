@@ -5,7 +5,7 @@
 // session as an orphan. Text is passed through unchanged.
 import type { EngineInterface } from 'claude-code'
 
-import { currentRoot, fleetRole, gitPath, type Host, type Question } from './store'
+import { currentRoot, EPIC, fleetRole, gitPath, type Host, type Question } from './store'
 
 export type RouteHost = Host & Pick<EngineInterface, 'prompt'>
 export type Route = 'current' | 'relay' | 'successor' | 'orphan'
@@ -47,7 +47,7 @@ export async function deliverAnswer($: RouteHost, q: Question, text: string): Pr
     return 'current'
   }
 
-  if (q.epic !== undefined && q.epic !== '') {
+  if (q.epic !== undefined && EPIC.test(q.epic)) {
     try {
       if ((await fleetRole($)) === 'master' && (await currentRoot($)) !== q.worktree) {
         await submit(`${n} answer for epic ${q.epic}: ${text} — relay it per fleet.md E-relay`)

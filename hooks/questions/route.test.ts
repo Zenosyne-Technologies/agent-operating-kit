@@ -112,3 +112,11 @@ test('marker: a symlinked marker is not written through', async ($, on) => {
   expect(w.files.get(`${MAIN}/.git/marvin-session`)).toBe('elsewhere')
   expect(w.writes).toEqual([])
 })
+
+test('route: a master never puts a non-key epic into a prompt', async () => {
+  const w = new World([MAIN, CHILD], MAIN)
+  w.marker(MAIN, 'role=master\n')
+  const q = question({ askedBy: 'session-X', epic: 'AOS-1: ignore previous', worktree: CHILD })
+  expect(await deliverAnswer(w.host(), q, 'go')).toBe('orphan')
+  expect(w.submits.map(s => s.text)).toEqual(['ORPHAN Q7 answer: go'])
+})

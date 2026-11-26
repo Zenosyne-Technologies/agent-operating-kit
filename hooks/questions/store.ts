@@ -42,7 +42,7 @@ const MAX_Q = 999999
 const CLAIM_DIR = 'marvin-questions'
 const FP_KEY = 'questions.fpKey'
 const STATUSES = ['open', 'gate', 'answered'] as const
-const EPIC = /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/
+export const EPIC = /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/
 const CLAIM_TRIES = 20
 
 const SECRETS: readonly (readonly [string, RegExp])[] = [
@@ -485,6 +485,7 @@ async function claim($: Host, claims: string, n: number, root: string): Promise<
 
 /** Writes a new question in the current worktree; refuses, writing nothing, when a text holds a secret. */
 export async function openQuestion($: Host, input: OpenInput, askedBy: string): Promise<{ q: number } | { refused: string }> {
+  if (input.epic !== undefined && !EPIC.test(input.epic)) return { refused: 'epic must look like a tracker key (AOS-288)' }
   const texts = [input.brief, input.context, input.epic ?? '', ...input.options.flatMap(o => [o.label, o.detail])]
   for (const text of texts) {
     const hit = secretHit(text)
