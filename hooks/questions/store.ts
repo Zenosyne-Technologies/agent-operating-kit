@@ -35,7 +35,11 @@ export type OpenInput = {
 }
 
 export const QUESTIONS_DIR = '.marvin/questions'
-const FILE = /^Q([1-9][0-9]*)\.md$/
+// At most six digits: a number stays a safe integer below MAX_Q.
+const FILE = /^Q([1-9][0-9]{0,5})\.md$/
+const CLAIM = /^Q([1-9][0-9]{0,5})$/
+const MAX_Q = 999999
+const CLAIM_DIR = 'marvin-questions'
 const FP_KEY = 'questions.fpKey'
 const STATUSES = ['open', 'gate', 'answered'] as const
 const EPIC = /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/
@@ -56,6 +60,13 @@ export const secretHit = (text: string): string | null => SECRETS.find(([, re]) 
 // ── git and the worktrees ────────────────────────────────────────────────────
 
 const isAbsolute = (p: string) => p.startsWith('/') || p.startsWith('\\\\') || /^[A-Za-z]:[\\/]/.test(p)
+const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
+
+/** A question number from a name match: a safe integer from 1 to MAX_Q, else null. */
+const numberIn = (m: RegExpExecArray | null): number | null => {
+  const n = m ? Number(m[1]) : Number.NaN
+  return Number.isSafeInteger(n) && n >= 1 && n <= MAX_Q ? n : null
+}
 
 function git($: Host, args: string[], cwd?: string) {
   return $.process.run(['git', ...args], cwd === undefined ? undefined : { cwd })
@@ -68,16 +79,29 @@ async function currentRoot($: Host): Promise<string> {
   return root
 }
 
+/** `git rev-parse <flag>` run in the root, a relative answer resolved against it; null when git fails. */
+async function gitPath($: Host, flag: string, root: string): Promise<string | null> {
+  const r = await git($, ['rev-parse', flag], root)
+  const p = r.stdout.trim()
+  if (r.exitCode !== 0 || p === '') return null
+  return isAbsolute(p) ? p : `${root}/${p}`
+}
+
+/**
+ * The fleet marker, read as `mh_fleet_role` in scripts/lib/marvin-hook-lib.sh reads it:
+ * `<git-dir>/marvin-fleet`, never followed when a symlink, its first 4 KiB, CR dropped;
+ * `role=` and `epic=` start the line with no whitespace around `=`, the first match wins,
+ * and a child's epic must look like a tracker key or there is none.
+ */
 async function fleet($: Host, root: string): Promise<{ role: 'master' | 'child' | ''; epic?: string }> {
-  const r = await git($, ['rev-parse', '--git-dir'], root)
-  const gd = r.stdout.trim()
-  if (r.exitCode !== 0 || gd === '') return { role: '' }
-  const marker = `${isAbsolute(gd) ? gd : `${root}/${gd}`}/marvin-fleet`
+  const gd = await gitPath($, '--git-dir', root)
+  if (gd === null) return { role: '' }
+  const marker = `${gd}/marvin-fleet`
   const stat = await $.fs.stat(marker).catch(() => undefined)
   if (stat === undefined || stat.isLink || stat.kind !== 'file') return { role: '' }
   const body = await $.fs.read(marker).catch(() => '')
-  // The hook library's parse: first 4 KiB, CR dropped, `role=`/`epic=` at the line start.
-  const lines = (typeof body === 'string' ? body : '').slice(0, 4096).replace(/\r/g, '').split('\n')
+  const head = new TextDecoder().decode(new TextEncoder().encode(typeof body === 'string' ? body : '').slice(0, 4096))
+  const lines = head.replace(/\r/g, '').split('\n')
   const value = (key: string) => lines.find(l => l.startsWith(`${key}=`))?.slice(key.length + 1)
   const role = value('role')
   if (role === 'master') return { role }
@@ -113,33 +137,73 @@ export async function worktrees($: Host): Promise<string[]> {
 const folder = (worktree: string) => `${worktree}/${QUESTIONS_DIR}`
 const fileOf = (worktree: string, q: number) => `${folder(worktree)}/Q${q}.md`
 
+/**
+ * The worktree's questions folder and where it really is, when `.marvin` and
+ * `.marvin/questions` are each a real directory (no link) landing exactly at
+ * `<the worktree's real path>/…`, or are not there yet; null otherwise, so no
+ * read, write or delete follows a link out of the worktree.
+ */
+async function safeFolder($: Host, worktree: string): Promise<{ dir: string; real: string } | null> {
+  const root = await $.fs.stat(worktree, { resolve: true }).catch(() => undefined)
+  if (root?.realPath === undefined || root.kind !== 'dir') return null
+  const realRoot = norm(root.realPath)
+  const found = { dir: folder(worktree), real: `${realRoot}/${QUESTIONS_DIR}` }
+  for (const rel of ['.marvin', QUESTIONS_DIR]) {
+    const s = await $.fs.stat(`${worktree}/${rel}`, { resolve: true }).catch(() => undefined)
+    if (s === undefined) return found
+    if (s.isLink || s.kind !== 'dir' || s.realPath === undefined || norm(s.realPath) !== `${realRoot}/${rel}`) return null
+  }
+  return found
+}
+
 async function numbersIn($: Host, worktree: string): Promise<number[]> {
-  const entries = await $.fs.list(folder(worktree)).catch(() => [])
+  const safe = await safeFolder($, worktree)
+  const entries = safe === null ? [] : await $.fs.list(safe.dir).catch(() => [])
   return entries.flatMap(e => {
-    const m = e.kind === 'file' ? FILE.exec(e.name) : null
-    return m ? [Number(m[1])] : []
+    const n = e.kind === 'file' ? numberIn(FILE.exec(e.name)) : null
+    return n === null ? [] : [n]
   })
 }
 
-/** One past the highest number in any worktree's folder and in HEAD. */
-async function nextNumber($: Host, root: string): Promise<number> {
+/**
+ * The project's number claims: `<git common dir>/marvin-questions/Q<n>`, one
+ * folder every worktree of the repository shares, never committed. A number is
+ * claimed there before its file is written, and a claimed number is never reused.
+ */
+async function claimFolder($: Host, root: string): Promise<string> {
+  const common = await gitPath($, '--git-common-dir', root)
+  if (common === null) throw new Error('git has no common dir here')
+  const dir = `${common}/${CLAIM_DIR}`
+  const s = await $.fs.stat(dir).catch(() => undefined)
+  if (s !== undefined && (s.isLink || s.kind !== 'dir')) throw new Error(`${CLAIM_DIR} in the git dir is not a plain folder`)
+  return dir
+}
+
+/** One past the highest number claimed, in any worktree's folder, or in HEAD. */
+async function nextNumber($: Host, root: string, claims: string): Promise<number> {
   const seen = (await Promise.all((await allWorktrees($, root)).map(w => numbersIn($, w)))).flat()
+  for (const e of await $.fs.list(claims).catch(() => [])) {
+    const n = e.kind === 'file' ? numberIn(CLAIM.exec(e.name)) : null
+    if (n !== null) seen.push(n)
+  }
   const head = await git($, ['ls-tree', '--name-only', 'HEAD', `${QUESTIONS_DIR}/`], root)
   if (head.exitCode === 0) {
     for (const line of head.stdout.split(/\r?\n/)) {
-      const m = FILE.exec(line.slice(line.lastIndexOf('/') + 1))
-      if (m) seen.push(Number(m[1]))
+      const n = numberIn(FILE.exec(line.slice(line.lastIndexOf('/') + 1)))
+      if (n !== null) seen.push(n)
     }
   }
   return Math.max(0, ...seen) + 1
 }
 
-async function locate($: Host, q: number): Promise<{ worktree: string; path: string } | null> {
-  if (!Number.isSafeInteger(q) || q < 1) return null
+async function locate($: Host, q: number): Promise<{ worktree: string; path: string; real: string } | null> {
+  if (!Number.isSafeInteger(q) || q < 1 || q > MAX_Q) return null
   for (const worktree of await worktrees($)) {
-    const path = fileOf(worktree, q)
+    const safe = await safeFolder($, worktree)
+    if (safe === null) continue
+    const path = `${safe.dir}/Q${q}.md`
     const stat = await $.fs.stat(path).catch(() => undefined)
-    if (stat !== undefined && stat.kind === 'file' && !stat.isLink) return { worktree, path }
+    if (stat !== undefined && stat.kind === 'file' && !stat.isLink) return { worktree, path, real: `${safe.real}/Q${q}.md` }
   }
   return null
 }
@@ -367,11 +431,12 @@ export async function listQuestions($: Host): Promise<Question[]> {
   }
 }
 
-/** The question file's whole text, or null when no role-scoped worktree holds it. */
-export async function readQuestionText($: Host, q: number): Promise<string | null> {
+/** The question file's whole text and whether its fingerprint holds, or null when no role-scoped worktree holds it. */
+export async function readQuestionFile($: Host, q: number): Promise<{ text: string; trusted: boolean } | null> {
   const at = await locate($, q)
   const text = at === null ? undefined : await $.fs.read(at.path).catch(() => undefined)
-  return typeof text === 'string' ? text : null
+  if (typeof text !== 'string') return null
+  return { text, trusted: (await toQuestion($, text, at!.worktree, q)).trusted }
 }
 
 export async function readQuestion($: Host, q: number): Promise<Question | null> {
@@ -381,19 +446,20 @@ export async function readQuestion($: Host, q: number): Promise<Question | null>
 }
 
 /**
- * Claims `Q<n>.md` for the text, false when another writer holds the name.
+ * Claims number n project-wide, false when another session holds it.
  *
- * `$.fs.write` is not exclusive, so the text goes to a temporary file in the
- * folder and `ln` hard-links it to the name: a link fails when the name exists,
- * atomically, so two sessions racing for one number cannot both win. Where `ln`
- * cannot start, the claim falls back to an existence check and a plain write.
+ * `$.fs.write` is not exclusive, so a temporary file in the shared claim folder
+ * is hard-linked to `Q<n>` with `ln`: a link fails when the name exists,
+ * atomically, so two sessions in any two worktrees cannot both win one number.
+ * Where `ln` cannot start, the claim falls back to an existence check and a
+ * plain write, which is not atomic.
  */
-async function claim($: Host, root: string, n: number, text: string): Promise<boolean> {
-  const target = fileOf(root, n)
+async function claim($: Host, claims: string, n: number, root: string): Promise<boolean> {
+  const target = `${claims}/Q${n}`
   if (await $.fs.exists(target)) return false
   const nonce = hex(crypto.getRandomValues(new Uint8Array(6)))
-  const tmp = `${folder(root)}/.Q${n}.${nonce}.tmp`
-  await $.fs.write(tmp, text)
+  const tmp = `${claims}/.Q${n}.${nonce}.tmp`
+  await $.fs.write(tmp, `${root}\n`)
   let linked: Awaited<ReturnType<Host['process']['run']>> | undefined
   try {
     linked = await $.process.run(['ln', '--', tmp, target])
@@ -403,12 +469,12 @@ async function claim($: Host, root: string, n: number, text: string): Promise<bo
   await $.process.run(['rm', '-f', '--', tmp]).catch(() => undefined)
   if (linked === undefined) {
     if (await $.fs.exists(target)) return false
-    await $.fs.write(target, text)
+    await $.fs.write(target, `${root}\n`)
     return true
   }
   if (linked.exitCode === 0) return true
   if (await $.fs.exists(target)) return false
-  throw new Error(`could not write ${QUESTIONS_DIR}/Q${n}.md: ${linked.stderr.trim()}`)
+  throw new Error(`could not claim question ${n}: ${linked.stderr.trim()}`)
 }
 
 /** Writes a new question in the current worktree; refuses, writing nothing, when a text holds a secret. */
@@ -419,6 +485,10 @@ export async function openQuestion($: Host, input: OpenInput, askedBy: string): 
     if (hit !== null) return { refused: hit }
   }
   const root = await currentRoot($)
+  if ((await safeFolder($, root)) === null) {
+    throw new Error(`${QUESTIONS_DIR} is a link or lies outside the worktree; nothing was written`)
+  }
+  const claims = await claimFolder($, root)
   const role = await fleet($, root)
   const epic = input.epic ?? (role.role === 'child' ? role.epic : undefined)
   const base = {
@@ -432,21 +502,34 @@ export async function openQuestion($: Host, input: OpenInput, askedBy: string): 
   }
   let tried = 0
   for (let attempt = 0; attempt < CLAIM_TRIES; attempt++) {
-    const q = Math.max(await nextNumber($, root), tried + 1)
-    if (await claim($, root, q, await signed($, { q, ...base }, input.context))) return { q }
+    const q = Math.max(await nextNumber($, root, claims), tried + 1)
+    if (q > MAX_Q) break
     tried = q
+    if (!(await claim($, claims, q, root))) continue
+    // A file left by an older claim-less writer keeps its number; the claim is spent.
+    if (await $.fs.exists(fileOf(root, q))) continue
+    await $.fs.write(fileOf(root, q), await signed($, { q, ...base }, input.context))
+    return { q }
   }
   throw new Error(`no free question number after ${CLAIM_TRIES} tries`)
 }
 
-/** Records the person's answer and re-signs; a gate or an unsigned file is left untouched. */
-export async function markAnswered($: Host, q: number, text: string): Promise<'ok' | 'gone' | 'gate' | 'untrusted'> {
+/**
+ * Records the person's answer and re-signs. A gate or an unsigned file is left
+ * untouched, and so is every file when the answer holds a secret ('refused').
+ */
+export async function markAnswered(
+  $: Host,
+  q: number,
+  text: string,
+): Promise<'ok' | 'gone' | 'gate' | 'untrusted' | 'refused'> {
   const at = await locate($, q)
   const raw = at === null ? undefined : await $.fs.read(at.path).catch(() => undefined)
   if (typeof raw !== 'string') return 'gone'
   const question = await toQuestion($, raw, at!.worktree, q)
   if (question.status === 'gate') return 'gate'
   if (!question.trusted) return 'untrusted'
+  if (secretHit(text) !== null) return 'refused'
   const { fp: _fp, context, worktree: _w, trusted: _t, ...fields } = question
   const next = { ...fields, status: 'answered' as const, answered: text, answeredAt: await minute($) }
   await $.fs.write(at!.path, await signed($, next, context))
@@ -457,10 +540,15 @@ export async function markAnswered($: Host, q: number, text: string): Promise<'o
  * Deletes a resolved question: a tracked file as a staged `git rm` that rides
  * the next commit (`-f`, since an answer written after `git add` leaves the
  * index differing from both HEAD and the file), an untracked one with `rm`.
+ * The file must still be a plain file where its folder really is.
  */
 export async function resolveQuestion($: Host, q: number): Promise<'ok' | 'gone'> {
   const at = await locate($, q)
   if (at === null) return 'gone'
+  const stat = await $.fs.stat(at.path, { resolve: true }).catch(() => undefined)
+  if (stat === undefined || stat.isLink || stat.kind !== 'file' || norm(stat.realPath ?? '') !== at.real) {
+    throw new Error(`Q${q}.md is not a plain file inside the worktree; nothing was removed`)
+  }
   const rel = `${QUESTIONS_DIR}/Q${q}.md`
   const isTracked = (await git($, ['ls-files', '--error-unmatch', '--', rel], at.worktree)).exitCode === 0
   const r = isTracked ? await git($, ['rm', '-q', '-f', '--', rel], at.worktree) : await $.process.run(['rm', '--', at.path])

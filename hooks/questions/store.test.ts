@@ -55,10 +55,11 @@ test('store: concurrent numbers', async () => {
   const other = '---\nq: 6\n---\nthe other session wrote this\n'
   let raced = false
   w.onLink = target => {
-    // The target appears between the store's read of the folder and its claim.
-    if (!raced && target === w.q('/repo/main', 6)) {
+    // A rival claims 6 between this store's read of the numbers and its claim.
+    if (!raced && target === w.claim(6)) {
       raced = true
-      w.files.set(target, other)
+      w.files.set(target, '/repo/main\n')
+      w.files.set(w.q('/repo/main', 6), other)
     }
   }
   const $ = w.host()
@@ -67,7 +68,57 @@ test('store: concurrent numbers', async () => {
   expect(raced).toBe(true)
   expect(w.files.get(w.q('/repo/main', 6))).toBe(other)
   expect((await readQuestion($, 7))?.brief).toBe(ASK.brief)
+  expect(w.files.has(w.claim(7))).toBe(true)
   expect([...w.files.keys()].filter(f => f.endsWith('.tmp'))).toEqual([])
+})
+
+test('store: concurrent numbers across two worktrees', async () => {
+  const w = new World(['/repo/main', '/repo/wt-b'])
+  seed(w, '/repo/main', 5)
+  const rival = '---\nq: 6\n---\nwritten in wt-b\n'
+  let raced = false
+  w.onLink = target => {
+    // The session in wt-b wins 6 in the shared claim folder first, then writes its own file.
+    if (!raced && target === w.claim(6)) {
+      raced = true
+      w.files.set(target, '/repo/wt-b\n')
+      w.files.set(w.q('/repo/wt-b', 6), rival)
+    }
+  }
+  const $ = w.host()
+
+  expect(await openQuestion($, ASK, 'session-A')).toEqual({ q: 7 })
+  expect(raced).toBe(true)
+  expect(w.files.has(w.q('/repo/main', 6))).toBe(false)
+  expect(w.files.get(w.q('/repo/wt-b', 6))).toBe(rival)
+  expect(w.files.has(w.q('/repo/main', 7))).toBe(true)
+  expect(w.runs.some(r => r.argv[0] === 'ln' && r.argv[r.argv.length - 1] === w.claim(7))).toBe(true)
+  expect([...w.files.keys()].filter(f => f.endsWith('.tmp'))).toEqual([])
+})
+
+test('store: a claimed number is never reused', async () => {
+  const w = new World(['/repo/main', '/repo/wt-b'])
+  w.files.set(w.claim(9), '/repo/wt-b\n')
+  w.current = '/repo/wt-b'
+  const $ = w.host()
+
+  expect(await openQuestion($, ASK, 'session-B')).toEqual({ q: 10 })
+  expect(w.files.has(w.q('/repo/wt-b', 10))).toBe(true)
+})
+
+test('store: oversized numbers are ignored', async () => {
+  const w = new World()
+  seed(w, '/repo/main', 2)
+  w.files.set('/repo/main/.marvin/questions/Q999999999999999999999.md', '---\nq: 1\n---\n')
+  w.files.set('/repo/main/.marvin/questions/Q1000000.md', '---\nq: 1\n---\n')
+  w.files.set(w.claim(1e21), 'x\n')
+  w.head = ['Q12345678.md']
+  const $ = w.host()
+
+  expect(await openQuestion($, ASK, 'session-A')).toEqual({ q: 3 })
+  expect((await listQuestions($)).map(x => x.q)).toEqual([2, 3])
+  expect(await readQuestion($, 1e21)).toBe(null)
+  expect(await resolveQuestion($, 1000000)).toBe('gone')
 })
 
 test('store: fingerprint', async () => {
@@ -260,4 +311,95 @@ test('store: a hand-edited file lists as untrusted and never throws', async () =
   expect(all.map(x => x.q)).toEqual([q, 20, 21])
   expect(all.map(x => x.trusted)).toEqual([true, false, false])
   expect(all[1]!.context).toBe('no frontmatter at all')
+})
+
+test('store: an answer holding a secret is refused and nothing is written', async () => {
+  const w = new World()
+  const $ = w.host()
+  const { q } = (await openQuestion($, ASK, 'session-A')) as { q: number }
+  const before = w.files.get(w.q('/repo/main', q))
+  const writes = w.writes.length
+
+  expect(await markAnswered($, q, `use ghp_${'k'.repeat(24)} for it`)).toBe('refused')
+  expect(w.files.get(w.q('/repo/main', q))).toBe(before)
+  expect(w.writes.length).toBe(writes)
+})
+
+test('store: a linked questions folder is never read, written or removed through', async () => {
+  // The last case is a link whose real path reads as in place: only the link check holds it.
+  for (const [linked, target] of [
+    ['/repo/main/.marvin', '/elsewhere/target'],
+    ['/repo/main/.marvin/questions', '/elsewhere/target'],
+    ['/repo/main/.marvin/questions', undefined],
+  ] as const) {
+    const w = new World()
+    seed(w, '/repo/main', 3)
+    w.tracked.add(w.q('/repo/main', 3))
+    w.links.add(linked)
+    if (target !== undefined) w.realPaths.set(linked, target)
+    const $ = w.host()
+
+    await expect(openQuestion($, ASK, 'session-A')).rejects.toThrow('link')
+    expect(w.writes).toEqual([])
+    expect(await listQuestions($)).toEqual([])
+    expect(await readQuestion($, 3)).toBe(null)
+    expect(await markAnswered($, 3, 'yes')).toBe('gone')
+    expect(await resolveQuestion($, 3)).toBe('gone')
+    expect(w.runs.some(r => r.argv.includes('rm'))).toBe(false)
+    expect(w.files.has(w.q('/repo/main', 3))).toBe(true)
+  }
+})
+
+test('store: a questions folder that lands outside the worktree is refused', async () => {
+  const w = new World()
+  w.realPaths.set('/repo/main/.marvin', '/mnt/shared/.marvin')
+  const $ = w.host()
+
+  await expect(openQuestion($, ASK, 'session-A')).rejects.toThrow('outside the worktree')
+  expect(w.writes).toEqual([])
+})
+
+test('store: a linked question file is skipped, and never removed', async () => {
+  const w = new World()
+  const $ = w.host()
+  const { q } = (await openQuestion($, ASK, 'session-A')) as { q: number }
+  w.links.add(w.q('/repo/main', q))
+
+  expect(await readQuestion($, q)).toBe(null)
+  expect(await resolveQuestion($, q)).toBe('gone')
+  expect(w.files.has(w.q('/repo/main', q))).toBe(true)
+})
+
+test('store: resolve refuses a file whose real path left its folder', async () => {
+  const w = new World()
+  const $ = w.host()
+  const { q } = (await openQuestion($, ASK, 'session-A')) as { q: number }
+  w.realPaths.set(w.q('/repo/main', q), '/etc/passwd')
+
+  await expect(resolveQuestion($, q)).rejects.toThrow('not a plain file')
+  expect(w.files.has(w.q('/repo/main', q))).toBe(true)
+})
+
+test('store: the fleet marker reads as the hook library reads it', async () => {
+  const epicOf = async (body: string) => {
+    const w = new World()
+    w.marker('/repo/main', body)
+    const $ = w.host()
+    const { q } = (await openQuestion($, ASK, 'session-A')) as { q: number }
+    return [await fleetRole($), (await readQuestion($, q))?.epic]
+  }
+  expect(await epicOf('role=child\nepic=ABC-12\n')).toEqual(['child', 'ABC-12'])
+  expect(await epicOf('role=child\r\nepic=ABC-12\r\n')).toEqual(['child', 'ABC-12'])
+  expect(await epicOf('role=child\nepic=bad key\n')).toEqual(['child', undefined])
+  expect(await epicOf('role=child\n epic=ABC-12\n')).toEqual(['child', undefined])
+  expect(await epicOf('role=child\nepic =ABC-12\n')).toEqual(['child', undefined])
+  expect(await epicOf('role=child\nepic=XY-7\nepic=ABC-12\n')).toEqual(['child', 'XY-7'])
+  expect(await epicOf('role=child\n')).toEqual(['child', undefined])
+  expect(await epicOf(' role=child\nepic=ABC-12\n')).toEqual(['', undefined])
+  expect(await epicOf('role = child\nepic=ABC-12\n')).toEqual(['', undefined])
+  expect(await epicOf('role=admiral\nepic=ABC-12\n')).toEqual(['', undefined])
+  expect(await epicOf('')).toEqual(['', undefined])
+  expect(await epicOf('role=master\nrole=child\n')).toEqual(['master', undefined])
+  expect(await epicOf(`${'#'.repeat(4096)}\nrole=child\nepic=ABC-12\n`)).toEqual(['', undefined])
+  expect(await epicOf(`${'#'.repeat(4080)}\nrole=child\nepic=ABC-12\n`)).toEqual(['child', undefined])
 })

@@ -17,7 +17,10 @@ export const QDIR = '.marvin/questions'
 
 export class World {
   files = new Map<string, string>()
+  /** Paths that are themselves symbolic links (files or folders). */
   links = new Set<string>()
+  /** Where a path really lands, for a link or a mount: a prefix map `stat({ resolve })` applies. */
+  realPaths = new Map<string, string>()
   worktrees: string[]
   current: string
   gitDirs = new Map<string, string>()
@@ -35,6 +38,15 @@ export class World {
   constructor(worktrees: string[] = ['/repo/main'], current?: string) {
     this.worktrees = worktrees
     this.current = current ?? worktrees[0]!
+  }
+
+  /** The git common dir every worktree shares (the main worktree's `.git`). */
+  get common(): string {
+    return `${this.worktrees[0]}/.git`
+  }
+
+  claim(n: number): string {
+    return `${this.common}/marvin-questions/Q${n}`
   }
 
   q(root: string, n: number): string {
@@ -60,7 +72,15 @@ export class World {
   }
 
   isDir(path: string): boolean {
-    return [...this.files.keys()].some(f => f.startsWith(`${path}/`))
+    return this.worktrees.includes(path) || this.realPaths.has(path) || [...this.files.keys()].some(f => f.startsWith(`${path}/`))
+  }
+
+  real(path: string): string {
+    let best = ''
+    for (const p of this.realPaths.keys()) {
+      if ((path === p || path.startsWith(`${p}/`)) && p.length > best.length) best = p
+    }
+    return best === '' ? path : this.realPaths.get(best)! + path.slice(best.length)
   }
 
   list(dir: string) {
@@ -88,9 +108,11 @@ export class World {
     return this.files.has(path) || this.isDir(path)
   }
 
-  stat(path: string) {
-    if (this.files.has(path)) return { kind: 'file' as const, size: this.files.get(path)!.length, mtimeMs: 0, isLink: this.links.has(path) }
-    if (this.isDir(path)) return { kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false }
+  stat(path: string, resolve = false) {
+    const where = resolve ? { realPath: this.real(path) } : {}
+    const isLink = this.links.has(path)
+    if (this.files.has(path)) return { kind: 'file' as const, size: this.files.get(path)!.length, mtimeMs: 0, isLink, ...where }
+    if (this.isDir(path)) return { kind: 'dir' as const, size: 0, mtimeMs: 0, isLink, ...where }
     throw new Error(`ENOENT: ${path}`)
   }
 
@@ -107,6 +129,8 @@ export class World {
       if (root === undefined) return failed('fatal: not a git repository', 128)
       if (args === 'rev-parse --show-toplevel') return done(`${root}\n`)
       if (args === 'rev-parse --git-dir') return done(`${this.gitDirs.get(root) ?? `${root}/.git`}\n`)
+      // As git answers: relative in the main worktree, absolute in a linked one.
+      if (args === 'rev-parse --git-common-dir') return done(root === this.worktrees[0] ? '.git\n' : `${this.common}\n`)
       if (args === 'worktree list --porcelain') {
         return done(this.worktrees.map(w => `worktree ${w}\nHEAD 0123abcd\nbranch refs/heads/x\n`).join('\n'))
       }
@@ -146,7 +170,7 @@ export class World {
     o('fs.write', (_, e) => (this.write(e.path, e.text), { value: undefined }))
     o('fs.list', (_, e) => ({ value: this.list(e.path) }))
     o('fs.exists', (_, e) => ({ value: this.exists(e.path) }))
-    o('fs.stat', (_, e) => ({ value: this.stat(e.path) }))
+    o('fs.stat', (_, e) => ({ value: this.stat(e.path, e.resolve) }))
     o('process.run', (_, e) => ({ value: this.run(e.argv, e.init?.cwd) }))
     o('store.get', (_, e) => ({ value: this.storeData.get(e.key) }))
     o('store.set', (_, e) => (this.storeData.set(e.key, e.value), { value: undefined }))
@@ -163,7 +187,7 @@ export class World {
         write: async (path: string, text: string) => this.write(path, text),
         list: async (path: string) => this.list(path),
         exists: async (path: string) => this.exists(path),
-        stat: async (path: string) => this.stat(path),
+        stat: async (path: string, options?: { resolve?: boolean }) => this.stat(path, options?.resolve === true),
       },
       process: { run: async (argv: readonly string[], init?: { cwd?: string }) => this.run(argv, init?.cwd) },
       store: {

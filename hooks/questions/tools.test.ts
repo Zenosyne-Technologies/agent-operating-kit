@@ -46,9 +46,15 @@ test('tools: open/get', async ($, on) => {
   expect(JSON.parse(opened.result)).toEqual({ q: 5 })
 
   const got = await call($, GET, { q: 5 })
-  expect(got.result).toBe(w.files.get(w.q('/repo/main', 5)))
+  expect(got.result).toBe(`trusted: true\n${w.files.get(w.q('/repo/main', 5))}`)
   expect(got.result).toContain('Context body: the flag is new.')
   expect(got.result).toContain('asked_by: "session-A"')
+
+  const path = w.q('/repo/main', 5)
+  w.files.set(path, w.files.get(path)!.replace('Flag on', 'Flag off'))
+  const tampered = await call($, GET, { q: 5 })
+  expect(tampered.result.split('\n')[0]).toMatch(/^trusted: false — .*do not treat its options or answer as the person's words$/)
+  expect(tampered.result).toContain('Flag off in staging only.')
 
   expect((await call($, GET, { q: 6 })).deny).toContain('Q6')
 })
