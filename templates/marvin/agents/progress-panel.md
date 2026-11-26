@@ -46,11 +46,13 @@ At spawn the mod appends to every `marvin:*` brief the one-line step-reporting t
 
 ## Avatars
 
-A persona declares its crab in its own frontmatter: `avatar` (costume), `avatar_color` (`#RRGGBB`), `avatar_motion`, `avatar_sprite` (plugin-root-relative, at most 30x28 cells, palette `char: #RRGGBB`). Vocabularies: `COSTUMES` and `MOTIONS` in `contract.ts`. Fallback, per field: declared, then the tier default, then the generic crab. The marvin plugin publishes `marvin.personas`: `{ version, profile, personas: [{name, tier, model, effort, gate, avatar?, avatar_color?, avatar_motion?, sprite?}], rungs, costumes, motions, step_text }`; the mod parses no kit file.
+A persona declares its crab in its own frontmatter: `avatar` (costume), `avatar_color` (quoted `"#RRGGBB"`), `avatar_motion`, `avatar_sprite` (plugin-root-relative). A sprite file is palette lines `<char>: #RRGGBB`, one blank line, then rows of one character a cell (a character with no palette line is empty), at most 30x28. Vocabularies: `COSTUMES` and `MOTIONS` in `contract.ts`; the `persona-avatars` check holds every declaration to them. Fallback, per field: declared, then the tier default, then the generic crab.
+
+At session start and on every reload the marvin plugin publishes `marvin.personas`: `{ version, profile, personas: [{name, tier, model, effort, gate, avatar?, avatar_color?, avatar_motion?, sprite?}], rungs, costumes, motions, step_text }`, each `name` as `marvin:<name>`. Tier and model come from the `model-profile.md` table `model_profile` names (the `opus` profile when unset), effort from the persona; an invalid avatar field is left out alone, and a sprite is inlined, never a path. Outside a Marvin project, or with the profile unreadable, it still publishes, from persona frontmatter, `profile` empty; a failed read publishes null. The mod parses no kit file.
 
 ## Shared band
 
-Every mod drawing above the prompt in a Marvin session draws one row of its own segment plus `await next(e)`: progress first (`[mine][next]`), the open-questions sidebar last (`[next][mine]`). A mod with nothing to show returns `next(e)`. The questions segment is never cut.
+Every mod drawing above the prompt in a Marvin session draws one row of its own segment plus `await next(e)`: progress first (`[mine][next]`), the open-questions sidebar last (`[next][mine]`). A mod with nothing to show returns `next(e)`. Claude Code's own placeholder (a `next(e)` of `{ type: 'engine' }`) is dropped, never nested. The questions segment is never cut.
 
 ## Fleet seam
 

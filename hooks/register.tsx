@@ -8,7 +8,9 @@ import { registerQuestionTools } from './questions/tools'
 
 // Marvin's hooks module, named under `modules` beside the command hooks.
 // The Questions sidebar: the one session.start hook (tools, marker, command,
-// first list), the model's four tools, the write guard, the pane and the band.
+// first list, and the persona registry `marvin.personas` for the optional
+// marvin-progress mod), the model's four tools, the write guard, the pane and
+// the band.
 export const register: Register = (on, options) => {
   registerQuestionsStart(on)
   registerQuestionTools(on)

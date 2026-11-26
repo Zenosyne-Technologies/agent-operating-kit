@@ -400,7 +400,8 @@ done
 # ── 27. progress-contract: the progress-panel contract has one machine-readable owner (hooks/progress/contract.ts)
 # and one prose owner (progress-panel.md). PERSONAS must equal the agents/*.md `name:` set, each persona's GATE_OF
 # value must appear as the same `| marvin:<name> | <gate> |` row of the markdown table (null = `none`), and every
-# table row must be in contract.ts (AOS-276).
+# table row must be in contract.ts (AOS-276). The state contract (types/index.d.ts, which imports nothing) declares
+# `Gate` and `Tier` byte-identical to contract.ts's (AOS-278).
 pc=hooks/progress/contract.ts; pm=templates/marvin/agents/progress-panel.md; pcf=""
 if [ ! -f "$pc" ] || [ ! -f "$pm" ]; then pcf="missing $pc or $pm"; else
   cp_names=$(sed -n '/^export const PERSONAS/,/^]/p' "$pc" | grep -oE "'marvin:[a-z-]+'" | tr -d "'" | sort)
@@ -408,11 +409,74 @@ if [ ! -f "$pc" ] || [ ! -f "$pm" ]; then pcf="missing $pc or $pm"; else
   [ -n "$cp_names" ] && [ "$cp_names" = "$ag_names" ] || pcf="$pcf PERSONAS differs from agents/*.md names;"
   gate_rows=$(sed -n '/^export const GATE_OF/,/^}/p' "$pc" | sed -nE "s/^ *'(marvin:[a-z-]+)': *(null|'[a-z-]+'),?.*/\1 \2/p" | tr -d "'" | sed 's/ null$/ none/' | sort)
   md_rows=$(sed -nE 's/^\| (marvin:[a-z-]+) \| ([a-z-]+) \|$/\1 \2/p' "$pm" | sort)
+  for ty in Gate Tier; do
+    l=$(grep -E "^export type $ty = " "$pc"); [ -n "$l" ] && grep -qxF -- "$l" types/index.d.ts || pcf="$pcf types/index.d.ts does not declare $ty as $pc does;"
+  done
   [ -n "$gate_rows" ] && [ "$gate_rows" = "$md_rows" ] || pcf="$pcf GATE_OF differs from progress-panel.md table (contract-only: $(comm -23 <(printf '%s\n' "$gate_rows") <(printf '%s\n' "$md_rows") | tr '\n' ',') table-only: $(comm -13 <(printf '%s\n' "$gate_rows") <(printf '%s\n' "$md_rows") | tr '\n' ','));"
 fi
 [ -z "$pcf" ] && pass progress-contract || fail progress-contract "${pcf# }"
 
-# ── 28. docs-site: the GitHub Pages site in docs/ is exactly what site/ builds to (AOS-299) — no stale,
+# ── 28. persona-avatars: every avatar key a persona declares is one marvin's module would publish (AOS-278):
+# `avatar` in contract.ts COSTUMES, `avatar_motion` in MOTIONS, `avatar_color` a quoted "#RRGGBB" (unquoted, YAML
+# reads the `#` as a comment), `avatar_sprite` a plugin-root-relative file (no `..`, not absolute, no link out of
+# the root) of `<char>: #RRGGBB` palette lines, a blank line, then 1-28 rows of 1-30 cells. Declaring nothing is
+# allowed. The frontmatter is read as hooks/progress/registry.ts reads it.
+pav=$(python3 -I - "$pc" <<'PY' 2>&1
+import glob, os, re, sys
+src = open(sys.argv[1], encoding="utf-8").read()
+def vocab(name):
+    m = re.search(r"^export const %s\b[^=]*=\s*\[(.*?)\]" % name, src, re.M | re.S)
+    return re.findall(r"'([a-z-]+)'", m.group(1)) if m else []
+costumes, motions = vocab("COSTUMES"), vocab("MOTIONS")
+out = [] if costumes and motions else ["cannot read COSTUMES/MOTIONS from " + sys.argv[1]]
+root = os.path.realpath(".")
+HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
+def scalar(raw):
+    s = raw.strip()
+    m = re.match(r'^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$', s)
+    if m: return re.sub(r"\\(.)", r"\1", m.group(1))
+    m = re.match(r"^'((?:[^']|'')*)'\s*(?:#.*)?$", s)
+    if m: return m.group(1).replace("''", "'")
+    return "" if s.startswith("#") else re.sub(r"\s+#.*$", "", s).strip()
+def sprite(rel):
+    if rel == "" or rel[0] in "/\\" or re.match(r"^[A-Za-z]:", rel) or ".." in re.split(r"[\\/]", rel):
+        return "must be plugin-root-relative, without .."
+    path = os.path.join(root, rel)
+    if not os.path.isfile(path): return "does not exist"
+    real = os.path.realpath(path)
+    if not real.startswith(root + os.sep): return "lands outside the plugin root"
+    if os.path.getsize(real) > 8192: return "is over 8192 bytes"
+    ls = open(real, encoding="utf-8").read().replace("\r\n", "\n").split("\n")
+    while ls and ls[-1] == "": ls.pop()
+    if "" not in ls or ls.index("") < 1: return "needs palette lines, a blank line, then the rows"
+    b, keys = ls.index(""), set()
+    for p in ls[:b]:
+        m = re.match(r"^(\S): (#[0-9A-Fa-f]{6})$", p)
+        if not m or m.group(1) in keys: return "palette line %r is not `<char>: #RRGGBB`" % p
+        keys.add(m.group(1))
+    rows = ls[b + 1:]
+    if not 1 <= len(rows) <= 28: return "has %d rows (1-28)" % len(rows)
+    if any(not 1 <= len(r) <= 30 for r in rows): return "has a row empty or wider than 30"
+    return None
+for f in sorted(glob.glob("agents/*.md")):
+    lines, fm = open(f, encoding="utf-8").read().split("\n"), {}
+    if not lines or lines[0].strip() != "---": continue
+    for line in lines[1:]:
+        if line.strip() == "---": break
+        m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*):(?:\s(.*))?$", line)
+        if m and m.group(1) not in fm: fm[m.group(1)] = scalar(m.group(2) or "")
+    if "avatar" in fm and fm["avatar"] not in costumes: out.append("%s: avatar %r not in COSTUMES" % (f, fm["avatar"]))
+    if "avatar_motion" in fm and fm["avatar_motion"] not in motions: out.append("%s: avatar_motion %r not in MOTIONS" % (f, fm["avatar_motion"]))
+    if "avatar_color" in fm and not HEX.match(fm["avatar_color"]): out.append('%s: avatar_color %r is not a quoted "#RRGGBB"' % (f, fm["avatar_color"]))
+    if "avatar_sprite" in fm:
+        err = sprite(fm["avatar_sprite"])
+        if err: out.append("%s: avatar_sprite %r %s" % (f, fm["avatar_sprite"], err))
+print("; ".join(out))
+PY
+)
+[ -z "$pav" ] && pass persona-avatars || fail persona-avatars "$pav"
+
+# ── 29. docs-site: the GitHub Pages site in docs/ is exactly what site/ builds to (AOS-299) — no stale,
 # missing or orphan output. Fix by running `bash scripts/build-docs.sh` and committing docs/.
 ds=$(bash scripts/build-docs.sh --check 2>&1) && pass docs-site || fail docs-site "$(printf '%s' "$ds" | tr '\n' ' ')"
 

@@ -360,7 +360,7 @@ test('pane: a worktree that is not a master lists without groups', async ($, on)
   await ui.unmount()
 })
 
-test('band: N=2 draws its row after the others, and a click opens the pane', async ($, on) => {
+test('band: N=2 draws its row after the others in one row, and a click opens the pane', async ($, on) => {
   const boot = harness(on)
   on('ui.render', ($: any, e: any) => {
     const { Text } = $.ui.resolve(e)
@@ -377,6 +377,8 @@ test('band: N=2 draws its row after the others, and a click opens the pane', asy
     const shown = await texts(ui)
     expect(shown).toContain('❓ 2 open questions')
     expect(shown.indexOf("another plugin's row")).toBeLessThan(shown.indexOf('❓ 2 open questions'))
+    // One row, the other plugin's part first: `[next(e)][mine]`.
+    expect(await ui.drawn()).toMatchObject({ type: 'Box', props: { flexDirection: 'row' } })
     await ui.press({ key: 'questions-band' })
     expect(h.opened).toEqual([ID])
     await ui.unmount()
@@ -405,6 +407,88 @@ test('band: N=0 draws nothing of its own and passes next(e) through', async ($, 
     await boot($, w)
     const ui = await $.ui.mount({ ...BAND, surface })
     expect(await texts(ui)).toEqual(['beneath'])
+    await ui.unmount()
+  }
+})
+
+// A stand-in for the progress mod's band hook: its segment first, then what is beneath (`[mine][next]`), dropping
+// Claude Code's own placeholder as upstream does. Seated above marvin (`prepend`) or below it (`append`).
+const progressStub = (tier: 'prepend' | 'append') => ({
+  name: 'progress-stub',
+  tier,
+  register(on: any) {
+    on('ui.render', { component: 'AbovePrompt' }, async ($: any, e: any, next: any) => {
+      const { Box, Text } = $.ui.resolve(e)
+      const drawn = await next(e)
+      const beneath = drawn && typeof drawn === 'object' && drawn.type !== 'engine' ? drawn : null
+      return (
+        <Box flexDirection="row">
+          <Text>P-SEG</Text>
+          {beneath}
+        </Box>
+      )
+    })
+  },
+})
+
+/** Every Box in the drawn tree that stacks its children (a second line). */
+const columns = (node: any): number =>
+  node === null || typeof node !== 'object'
+    ? 0
+    : (node.type === 'Box' && node.props?.flexDirection === 'column' ? 1 : 0) + (node.children ?? []).reduce((n: number, c: unknown) => n + columns(c), 0)
+
+/** The drawn tree's leaves in order: each Text's text and each Button's label. */
+const leaves = (node: any): string[] =>
+  node === null || typeof node !== 'object'
+    ? []
+    : node.type === 'Button'
+      ? [String(node.props?.label ?? '')]
+      : node.type === 'Text'
+        ? [(node.children ?? []).filter((c: unknown) => typeof c === 'string').join('')]
+        : (node.children ?? []).flatMap(leaves)
+
+for (const tier of ['prepend', 'append'] as const) {
+  test(`band: shared order (progress ${tier === 'prepend' ? 'above' : 'below'} marvin)`, { plugins: [progressStub(tier)] }, async ($, on) => {
+    const boot = harness(on)
+    // Claude Code's own band node, as the live engine answers beneath every plugin.
+    on('ui.render', () => ({ type: 'engine', ref: 0 }))
+    for (const surface of BAND_SURFACES) {
+      const w = new World([MAIN])
+      await seed(w, ASK('One?'), ASK('Two?'))
+      await boot($, w)
+      const ui = await $.ui.mount({ ...BAND, surface })
+      const tree = await ui.drawn()
+      expect(tree).toMatchObject({ type: 'Box', props: { flexDirection: 'row' } })
+      expect(columns(tree)).toBe(0)
+      expect(JSON.stringify(tree)).not.toContain('"engine"')
+      expect(leaves(tree)).toEqual(['P-SEG', '❓ 2 open questions'])
+      await ui.unmount()
+
+      // N = 0: marvin hands next(e) on unchanged, so only the progress segment is drawn, as with no sidebar at all.
+      const empty = new World([MAIN])
+      await boot($, empty)
+      const none = await $.ui.mount({ ...BAND, surface })
+      const bare = await none.drawn()
+      expect(bare).toMatchObject({ type: 'Box', props: { flexDirection: 'row' } })
+      expect(leaves(bare)).toEqual(['P-SEG'])
+      expect(await none.find({ key: 'questions-band' })).toBeUndefined()
+      await none.unmount()
+    }
+  })
+}
+
+test('band: alone above the engine node, it draws its one row and drops the node', async ($, on) => {
+  const boot = harness(on)
+  on('ui.render', () => ({ type: 'engine', ref: 0 }))
+  for (const surface of BAND_SURFACES) {
+    const w = new World([MAIN])
+    await seed(w, ASK('One?'))
+    await boot($, w)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const tree = await ui.drawn()
+    expect(tree).toMatchObject({ type: 'Box', props: { flexDirection: 'row' } })
+    expect(JSON.stringify(tree)).not.toContain('"engine"')
+    expect(leaves(tree)).toEqual(['❓ 1 open question'])
     await ui.unmount()
   }
 })

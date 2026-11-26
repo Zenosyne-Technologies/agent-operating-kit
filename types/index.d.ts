@@ -1,5 +1,6 @@
 // Marvin's contract: the one place the plugin's own state types are written.
-// The Questions sidebar keeps its session state under `marvin`.
+// The Questions sidebar keeps its session state under `marvin`, and the persona
+// registry (`marvin.personas`) is the value the optional marvin-progress mod reads.
 
 /** One question as the pane and the band list it: no context body (expanding reads the file). */
 export type QuestionsRow = {
@@ -23,6 +24,39 @@ export type QuestionsExpanded = {
   trusted: boolean
 }
 
+/** A persona's lifecycle gate; declared as in hooks/progress/contract.ts (this file imports nothing). */
+export type Gate = 'build' | 'validate-completion' | 'validate-security' | 'validate-visual' | 'document'
+
+/** A persona's tier; declared as in hooks/progress/contract.ts. */
+export type Tier = 'orchestrator' | 'heavy' | 'small' | 'micro' | 'ladder' | 'frontier' | 'other'
+
+/** A persona's custom art, inlined: rows of single-character cells and each painted character's colour. */
+export type MarvinSprite = { rows: string[]; palette: Record<string, string> }
+
+/** One `marvin:*` persona: tier, model and effort from the active model profile; declared avatar fields only when valid. */
+export type MarvinPersona = {
+  name: string
+  tier: Tier
+  model: string
+  effort: string
+  gate: Gate | null
+  avatar?: string
+  avatar_color?: string
+  avatar_motion?: string
+  sprite?: MarvinSprite
+}
+
+/** The persona registry marvin's module publishes at session start (`profile` empty when no profile table was read). */
+export type MarvinPersonas = {
+  version: string
+  profile: string
+  personas: MarvinPersona[]
+  rungs: string[]
+  costumes: string[]
+  motions: string[]
+  step_text: string
+}
+
 declare module 'claude-code' {
   interface PluginState {
     marvin: {
@@ -32,6 +66,8 @@ declare module 'claude-code' {
       'questions.draft': Shaped<{ q: number; text: string } | null>
       /** The pane's last word on an answer (sent, already resolved, refused, not delivered). */
       'questions.notice': Shaped<{ q: number; text: string; tone: 'ok' | 'warn' } | null>
+      /** The persona registry, written by marvin's module only; null when it could not be read. */
+      personas: MarvinPersonas | null
     }
   }
 }
