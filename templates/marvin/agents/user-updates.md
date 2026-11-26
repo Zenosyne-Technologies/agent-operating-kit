@@ -51,8 +51,8 @@ This is a short list at the end of the message. It is the ONLY part that repeats
 
 - merge AOS-12
 
-**Open questions** (where the `mcp__marvin__questions_*` tools exist, `questions.md`: the one line below, omitted when N = 0)
+Where the `mcp__marvin__questions_*` tools exist (`questions.md`), the *Open questions* list becomes this one line, omitted when N = 0:
 
 ❓ 2 open questions — see the Questions sidebar
 
-Without those tools the heading keeps its list, ending `(questions sidebar unavailable)`. Leave a heading out when empty. A message that changes nothing the user cares about is not sent. U2 exempts only that line's leading ❓ (any other emoji still fails), and U4 counts the line as the tail.
+Without those tools the **Open questions** heading keeps its list, ending `(questions sidebar unavailable)`. Leave a heading out when empty. A message that changes nothing the user cares about is not sent. U2 exempts only that line's leading ❓ (any other emoji still fails), and U4 counts the line as the tail.
