@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { register } from './register'
 
-test('the hooks module registers the question tools and serves each one', () => {
+test('the hooks module registers the question tools, the pane and the band', () => {
   const hooked: { event: unknown; matcher: unknown }[] = []
   const on = (event: unknown, matcher: unknown) => {
     hooked.push({ event, matcher: typeof matcher === 'function' ? undefined : matcher })
@@ -18,4 +18,10 @@ test('the hooks module registers the question tools and serves each one', () => 
     { tool: 'mcp__marvin__questions_resolve' },
     { tool: ['Write', 'Edit', 'MultiEdit', 'Bash'] },
   ])
+  expect(hooked.filter(h => h.event === 'ui.render').map(h => h.matcher)).toEqual([
+    { component: 'Pane', requestId: 'marvin-questions' },
+    { component: 'AbovePrompt' },
+  ])
+  expect(hooked.filter(h => h.event === 'command.run').map(h => h.matcher)).toEqual([{ command: 'questions' }])
+  expect(hooked.filter(h => h.event === 'turn.complete')).toHaveLength(1)
 })

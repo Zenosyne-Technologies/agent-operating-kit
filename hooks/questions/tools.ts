@@ -1,10 +1,9 @@
 // Marvin's four question tools, `mcp__marvin__questions_<name>`: registered at
-// session start with their schemas in the prompt (not behind ToolSearch), each
-// served by a `tool.call` hook over the store. The cascade guide the descriptions
+// session start (start.ts) with their schemas in the prompt (not behind
+// ToolSearch), each served by a `tool.call` hook over the store. The cascade guide the descriptions
 // name, questions.md, says when the model opens, reads and resolves a question.
-import type { On, ToolSpec } from 'claude-code'
+import type { EngineInterface, On, ToolSpec } from 'claude-code'
 
-import { writeSessionMarker } from './route'
 import { EPIC, listQuestions, openQuestion, readQuestionFile, resolveQuestion, type OpenInput, type Option } from './store'
 
 const GUIDE = '.marvin/agents/questions.md'
@@ -107,13 +106,12 @@ const failure = (tool: string, error: unknown) => ({
   deny: `${tool} failed: ${error instanceof Error ? error.message : String(error)}`,
 })
 
-export const registerQuestionTools = (on: On): void => {
-  on('session.start', async ($, e, next) => {
-    for (const spec of SPECS) await $.tool.register(spec)
-    await writeSessionMarker($)
-    return next(e)
-  })
+/** Registers the four tools; called from the plugin's one session.start hook (start.ts). */
+export async function registerToolSpecs($: Pick<EngineInterface, 'tool'>): Promise<void> {
+  for (const spec of SPECS) await $.tool.register(spec)
+}
 
+export const registerQuestionTools = (on: On): void => {
   on('tool.call', { tool: 'mcp__marvin__questions_open' }, async ($, e) => {
     const input = openInput(e)
     if (typeof input === 'string') return { deny: `questions_open refused: ${input}.` }

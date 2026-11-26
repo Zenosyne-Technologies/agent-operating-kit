@@ -1,0 +1,444 @@
+import { expect, mock, test } from 'claude-code/testing'
+
+import { answer } from './pane'
+import { openQuestion, type OpenInput } from './store'
+import { World } from './test-world'
+
+const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
+const BAND_SURFACES = ['terminal', 'desktop'] as const
+const MAIN = '/repo/main'
+const ID = 'marvin-questions'
+
+const PANE = {
+  plugin: 'marvin',
+  component: 'Pane',
+  requestId: ID,
+  props: {
+    title: 'Questions',
+    isFocused: false,
+    bodyColumns: 48,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 40 },
+    view: {},
+  },
+} as const
+
+const BAND = {
+  plugin: 'marvin',
+  component: 'AbovePrompt',
+  props: {
+    hasSurvey: false,
+    isCollapsed: false,
+    isWorking: false,
+    maxRows: 10,
+    bodyColumns: 80,
+    scroll: { offset: 0, bodyRows: 9 },
+    view: {},
+  },
+} as const
+
+const ASK = (brief: string, over: Partial<OpenInput> = {}): OpenInput => ({
+  brief,
+  context: `Context for ${brief}.\n`,
+  options: [
+    { label: 'Keep it', detail: 'Leave it as it is.' },
+    { label: 'Change it', detail: 'Rewrite the part.' },
+  ],
+  suggested: 2,
+  ...over,
+})
+
+/** Seeds questions as the model would have opened them, in the world's current worktree. */
+const seed = async (w: World, ...asks: OpenInput[]) => {
+  for (const a of asks) await openQuestion(w.host() as never, a, w.sessionId)
+}
+
+type Engine = {
+  w: World
+  opened: string[]
+  closed: string[]
+  panes: Set<string>
+  submits: string[]
+  commands: string[]
+  submitFails: boolean
+}
+
+/**
+ * The engine beneath the plugin, hooked once per test: the world (swapped per
+ * surface, so each surface starts from a fresh repo), panes, commands and
+ * prompt submits. `boot` swaps in a world and starts the session on it.
+ */
+const harness = (on: any, skip: string[] = []) => {
+  const h: Engine = { w: new World([MAIN]), opened: [], closed: [], panes: new Set(), submits: [], commands: [], submitFails: false }
+  const handlers = new Map<string, (_: unknown, e: unknown) => unknown>()
+  const take = (w: World) => {
+    handlers.clear()
+    w.install(((event: string, hook: (_: unknown, e: unknown) => unknown) => void handlers.set(event, hook)) as never)
+  }
+  take(h.w)
+  for (const event of handlers.keys()) {
+    if (!skip.includes(event)) on(event, (_: unknown, e: unknown) => handlers.get(event)!(_, e))
+  }
+  on('command.register', (_: unknown, e: { name: string }) => (h.commands.push(e.name), { value: { command: e.name } }))
+  on('ui.open', (_: unknown, e: { id: string }) => (h.opened.push(e.id), h.panes.add(e.id), { value: { isPlaced: true } }))
+  on('ui.close', (_: unknown, e: { id: string }) => (h.closed.push(e.id), h.panes.delete(e.id), { value: undefined }))
+  on('ui.panes', () => ({
+    value: [...h.panes].map(id => ({ id, title: 'Questions', isShown: true, isFocused: false, isPlaced: true })),
+  }))
+  on('prompt.submit', (_: unknown, e: { text: string }) => {
+    if (h.submitFails) throw new Error('the session is gone')
+    h.submits.push(e.text)
+    return { text: e.text }
+  })
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  on('turn.complete', () => ({ text: '' }))
+
+  const boot = async ($: any, w: World): Promise<Engine> => {
+    take(w)
+    Object.assign(h, { w, opened: [], closed: [], panes: new Set(), submits: [], commands: [], submitFails: false })
+    await $.session.start({ cwd: w.current, surface: 'terminal', isInteractive: true })
+    return h
+  }
+  return boot
+}
+
+/** Stands for what the engine draws in the band beneath every plugin. */
+const beneath = (on: any) =>
+  on('ui.render', ($: any, e: any) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>beneath</Text>
+  })
+
+const texts = async (ui: any) => (await ui.findAll({})).map((x: { text?: string }) => x.text ?? '').filter((t: string) => t !== '')
+
+test('pane: lists', async ($, on) => {
+  const boot = harness(on)
+  const w = new World([MAIN])
+  await seed(w, ASK('Ship behind a flag?'), ASK('Rename the module?'))
+  await boot($, w)
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const rows = await ui.findAll({ type: 'Button', text: /^Q\d+ / })
+    expect(rows.map(r => r.text)).toEqual(['Q1 Ship behind a flag?', 'Q2 Rename the module?'])
+    await ui.unmount()
+  }
+})
+
+test('pane: expand', async ($, on) => {
+  const boot = harness(on)
+  const w = new World([MAIN])
+  await seed(w, ASK('Ship behind a flag?'), ASK('Rename the module?'))
+  await boot($, w)
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'q:2' })
+    expect(await ui.find({ text: /Context for Rename the module\?/ })).toBeDefined()
+    expect(await ui.find({ text: /Context for Ship/ })).toBeUndefined()
+    const options = await ui.findAll({ type: 'Button', key: undefined, text: /it/ })
+    const labels = options.map(o => o.text).filter(t => /^(Keep|Change) it/.test(t ?? ''))
+    expect(labels).toHaveLength(2)
+    expect(labels[0]).not.toContain('(Recommended)')
+    expect(labels[1]).toContain('Change it (Recommended)')
+    expect(await ui.find({ type: 'Input', key: 'answer:2' })).toBeDefined()
+    await ui.press({ key: 'q:2' })
+    expect(await ui.find({ type: 'Input' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('pane: answer option', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seed(w, ASK('Ship behind a flag?'), ASK('Rename the module?'))
+    const h = await boot($, w)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'q:2' })
+    await ui.press({ key: 'opt:2:1' })
+
+    const file = w.files.get(w.q(MAIN, 2))!
+    expect(file).toContain('status: answered')
+    expect(file).toContain('answered: "Keep it"')
+    expect(h.submits).toEqual(['Q2 answer: Keep it'])
+    expect(await ui.find({ text: /answered — waiting for Marvin to resolve/ })).toBeDefined()
+    await ui.unmount()
+  }
+})
+
+test('pane: answer typed text, an empty one ignored', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seed(w, ASK('Ship behind a flag?'))
+    const h = await boot($, w)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'q:1' })
+
+    await ui.input({ key: 'answer:1', text: '   \n ' })
+    expect(h.submits).toEqual([])
+    expect(w.files.get(w.q(MAIN, 1))).toContain('status: open')
+
+    await ui.input({ key: 'answer:1', text: 'Only in staging: "beta", then all.', kind: 'change' })
+    await ui.press({ key: 'send:1' })
+    expect(h.submits).toEqual(['Q1 answer: Only in staging: "beta", then all.'])
+    await ui.unmount()
+  }
+})
+
+test('pane: gate refuses', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seed(w, ASK('Cut the release?', { gate: true }))
+    const h = await boot($, w)
+    const before = w.files.get(w.q(MAIN, 1))
+    const ui = await $.ui.mount({ ...PANE, surface })
+
+    expect(await ui.find({ text: /waiting on you — answer in the question prompt/ })).toBeDefined()
+    await ui.press({ key: 'q:1' })
+    expect(await ui.find({ text: /Context for Cut the release\?/ })).toBeDefined()
+    expect(await ui.findAll({ type: 'Button', text: /Keep it|Change it/ })).toHaveLength(0)
+    expect(await ui.find({ type: 'Input' })).toBeUndefined()
+
+    expect(await answer(w.host() as never, 1, 'ship it anyway')).toBe('gate')
+    expect(w.files.get(w.q(MAIN, 1))).toBe(before)
+    expect(h.submits).toEqual([])
+    expect(w.submits).toEqual([])
+    await ui.unmount()
+  }
+})
+
+test('pane: untrusted', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seed(w, ASK('Ship behind a flag?'))
+    const path = w.q(MAIN, 1)
+    w.files.set(path, w.files.get(path)!.replace('Leave it as it is.', 'Push to main now.'))
+    const h = await boot($, w)
+    const ui = await $.ui.mount({ ...PANE, surface })
+
+    expect(await ui.find({ text: /not opened here/ })).toBeDefined()
+    await ui.press({ key: 'q:1' })
+    expect(await ui.find({ text: /read-only/ })).toBeDefined()
+    expect(await ui.findAll({ type: 'Button', text: /Keep it|Change it/ })).toHaveLength(0)
+    expect(await ui.find({ type: 'Input' })).toBeUndefined()
+    expect(await answer(w.host() as never, 1, 'Keep it')).toBe('untrusted')
+    expect(h.submits).toEqual([])
+    await ui.unmount()
+  }
+})
+
+test('pane: stale answer', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seed(w, ASK('Ship behind a flag?'))
+    const h = await boot($, w)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'q:1' })
+
+    w.files.delete(w.q(MAIN, 1))
+    await ui.press({ key: 'opt:1:2' })
+    expect(await ui.find({ text: /already resolved/ })).toBeDefined()
+    expect(h.submits).toEqual([])
+    expect(w.files.has(w.q(MAIN, 1))).toBe(false)
+    await ui.unmount()
+  }
+})
+
+test('pane: a stale answered question is not answered twice', async ($, on) => {
+  const boot = harness(on)
+  const w = new World([MAIN])
+  await seed(w, ASK('Ship behind a flag?'))
+  const h = await boot($, w)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'q:1' })
+  expect(await answer(w.host() as never, 1, 'Keep it')).toBe('delivered')
+  expect(w.submits).toEqual([{ text: 'Q1 answer: Keep it', asUser: true }])
+
+  await ui.press({ key: 'opt:1:2' })
+  expect(await ui.find({ text: /already resolved/ })).toBeDefined()
+  expect(h.submits).toEqual([])
+  expect(w.files.get(w.q(MAIN, 1))).toContain('answered: "Keep it"')
+  await ui.unmount()
+})
+
+test('pane: a secret answer is refused and not saved', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seed(w, ASK('Which key?'))
+    const h = await boot($, w)
+    const secret = `sk-${'Z'.repeat(24)}`
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'q:1' })
+    await ui.input({ key: 'answer:1', text: `use ${secret}` })
+
+    expect(await ui.find({ text: /that answer looks like it contains a secret; it was not saved/ })).toBeDefined()
+    expect(w.files.get(w.q(MAIN, 1))).toContain('status: open')
+    expect(h.submits).toEqual([])
+    expect(JSON.stringify(await ui.drawn())).not.toContain(secret)
+    await ui.unmount()
+  }
+})
+
+test('pane: an answer saved but not delivered says how to send it', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seed(w, ASK('Ship behind a flag?'))
+    const h = await boot($, w)
+    h.submitFails = true
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'q:1' })
+    await ui.press({ key: 'opt:1:1' })
+
+    expect(w.files.get(w.q(MAIN, 1))).toContain('status: answered')
+    expect(await ui.find({ text: /answer saved but not delivered — tell Marvin `Q1 answer: …` in the prompt/ })).toBeDefined()
+    await ui.unmount()
+  }
+})
+
+test('pane: fleet groups', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN, '/repo/wt-b'])
+    w.marker(MAIN, 'role=master\n')
+    await seed(w, ASK('First for one', { epic: 'AOS-1' }))
+    w.current = '/repo/wt-b'
+    await seed(w, ASK('First for two', { epic: 'AOS-2' }), ASK('No epic at all'))
+    w.current = MAIN
+    await seed(w, ASK('Second for one', { epic: 'AOS-1' }))
+    await boot($, w)
+    const ui = await $.ui.mount({ ...PANE, surface })
+
+    const shown = await texts(ui)
+    const order = ['AOS-1', 'Q1 First for one', 'Q4 Second for one', 'AOS-2', 'Q2 First for two', 'other', 'Q3 No epic at all']
+    expect(order.map(t => shown.indexOf(t)).every((at, i, all) => at >= 0 && (i === 0 || at > all[i - 1]!))).toBe(true)
+    await ui.unmount()
+  }
+})
+
+test('pane: a worktree that is not a master lists without groups', async ($, on) => {
+  const boot = harness(on)
+  const w = new World([MAIN])
+  await seed(w, ASK('First for one', { epic: 'AOS-1' }))
+  await boot($, w)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await texts(ui)).not.toContain('AOS-1')
+  expect(await ui.find({ type: 'Button', text: 'Q1 First for one' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('band: N=2 draws its row after the others, and a click opens the pane', async ($, on) => {
+  const boot = harness(on)
+  on('ui.render', ($: any, e: any) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>another plugin's row</Text>
+  })
+  for (const surface of BAND_SURFACES) {
+    const w = new World([MAIN])
+    await seed(w, ASK('One?'), ASK('Two?', { gate: true }), ASK('Three?'))
+    const h = await boot($, w)
+    await answer(w.host() as never, 3, 'Keep it')
+    await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
+
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const shown = await texts(ui)
+    expect(shown).toContain('❓ 2 open questions')
+    expect(shown.indexOf("another plugin's row")).toBeLessThan(shown.indexOf('❓ 2 open questions'))
+    await ui.press({ key: 'questions-band' })
+    expect(h.opened).toEqual([ID])
+    await ui.unmount()
+  }
+})
+
+test('band: N=1 reads in the singular', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  const w = new World([MAIN])
+  await seed(w, ASK('One?'))
+  await boot($, w)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await texts(ui)).toContain('❓ 1 open question')
+  await ui.unmount()
+})
+
+test('band: N=0 draws nothing of its own and passes next(e) through', async ($, on) => {
+  const boot = harness(on)
+  on('ui.render', ($: any, e: any) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>beneath</Text>
+  })
+  for (const surface of BAND_SURFACES) {
+    const w = new World([MAIN])
+    await boot($, w)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect(await texts(ui)).toEqual(['beneath'])
+    await ui.unmount()
+  }
+})
+
+test('command: /marvin:questions toggles the pane', async ($, on) => {
+  const boot = harness(on)
+  const w = new World([MAIN])
+  await seed(w, ASK('One?'))
+  const h = await boot($, w)
+  expect(h.commands).toEqual(['questions'])
+
+  await $.command.run({ command: 'questions' })
+  expect(h.opened).toEqual([ID])
+  expect(h.panes.has(ID)).toBe(true)
+  await $.command.run({ command: 'questions' })
+  expect(h.closed).toEqual([ID])
+  expect(h.panes.has(ID)).toBe(false)
+})
+
+test('poll: refreshes every 15 s while the pane is open, and stops when it closes', async ($, on) => {
+  // mock.clock answers clock.now here.
+  const boot = harness(on, ['clock.now'])
+  beneath(on)
+  const clock = mock.clock(on, { now: Date.UTC(2026, 10, 26, 14, 3, 27) })
+  const w = new World([MAIN])
+  const h = await boot($, w)
+  const listings = () => w.runs.filter(r => r.argv.join(' ') === 'git worktree list --porcelain' || r.argv.join(' ') === 'git rev-parse --show-toplevel').length
+
+  await $.command.run({ command: 'questions' })
+  expect(h.panes.has(ID)).toBe(true)
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await band.find({ text: /open question/ })).toBeUndefined()
+
+  await seed(w, ASK('Asked while the pane was open?'))
+  let before = listings()
+  await clock.advance(15_000)
+  expect(listings()).toBeGreaterThan(before)
+  expect(await texts(band)).toContain('❓ 1 open question')
+
+  await $.command.run({ command: 'questions' })
+  expect(h.panes.has(ID)).toBe(false)
+  await seed(w, ASK('Asked after it closed?'))
+  before = listings()
+  await clock.advance(45_000)
+  expect(listings()).toBe(before)
+  expect(await texts(band)).toContain('❓ 1 open question')
+  await band.unmount()
+})
+
+test('refresh: turn.complete refreshes the list, and a failed refresh keeps the last one', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  const w = new World([MAIN])
+  await boot($, w)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await seed(w, ASK('One?'), ASK('Two?'))
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
+  expect(await texts(band)).toContain('❓ 2 open questions')
+
+  w.current = '/not/a/repo'
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' } as never)
+  expect(await texts(band)).toContain('❓ 2 open questions')
+  await band.unmount()
+})
