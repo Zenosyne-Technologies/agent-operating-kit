@@ -5,8 +5,16 @@ The screenshots for `docs/images/marvin-progress/` must come from a real session
 ## Launch
 
 ```
-LAUNCH: <filled in by the build session>
+# A workspace-trust prompt appears once per folder: approve it yourself in each terminal.
+# Terminal 1, the child with an open question (the master shows it as ❓1):
+cd <demo-child> && claude --plugin-dir <marvin build> --plugin-dir <marvin-progress build> --model haiku
+# Terminal 2, the second child (ask it a question with AskUserQuestion for the ⚑ row):
+cd <demo-child2> && claude --plugin-dir <marvin build> --plugin-dir <marvin-progress build> --model haiku
+# Terminal 3, the fleet master, started last:
+cd <demo-master> && claude --plugin-dir <marvin build> --plugin-dir <marvin-progress build> --model haiku
 ```
+
+The build session's hand-over note gives the exact folders.
 
 The session needs a scratch Marvin project (a fleet master with at least two children for the last shot), the marvin plugin's build and the `marvin-progress` plugin loaded. The `captions.md` here stays empty until the PNGs exist.
 
