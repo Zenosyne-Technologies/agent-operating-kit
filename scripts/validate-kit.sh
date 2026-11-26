@@ -386,7 +386,22 @@ mk=$(grep -rnoiE 'marketplace add +zenosyne-technologies/[A-Za-z0-9._-]+' skills
   | grep -vE ':marketplace add +Zenosyne-Technologies/emprove-marketplace$' | tr '\n' ' ')
 [ -z "$mk" ] && pass marketplace || fail marketplace "marketplace add must name Zenosyne-Technologies/emprove-marketplace: ${mk% }"
 
-# ── 26. docs-site: the GitHub Pages site in docs/ is exactly what site/ builds to (AOS-299) — no stale,
+# ── 26. progress-contract: the progress-panel contract has one machine-readable owner (hooks/progress/contract.ts)
+# and one prose owner (progress-panel.md). PERSONAS must equal the agents/*.md `name:` set, each persona's GATE_OF
+# value must appear as the same `| marvin:<name> | <gate> |` row of the markdown table (null = `none`), and every
+# table row must be in contract.ts (AOS-276).
+pc=hooks/progress/contract.ts; pm=templates/marvin/agents/progress-panel.md; pcf=""
+if [ ! -f "$pc" ] || [ ! -f "$pm" ]; then pcf="missing $pc or $pm"; else
+  cp_names=$(sed -n '/^export const PERSONAS/,/^]/p' "$pc" | grep -oE "'marvin:[a-z-]+'" | tr -d "'" | sort)
+  ag_names=$(sed -n 's/^name: *//p' agents/*.md | sed 's/^/marvin:/' | sort)
+  [ -n "$cp_names" ] && [ "$cp_names" = "$ag_names" ] || pcf="$pcf PERSONAS differs from agents/*.md names;"
+  gate_rows=$(sed -n '/^export const GATE_OF/,/^}/p' "$pc" | sed -nE "s/^ *'(marvin:[a-z-]+)': *(null|'[a-z-]+'),?.*/\1 \2/p" | tr -d "'" | sed 's/ null$/ none/' | sort)
+  md_rows=$(sed -nE 's/^\| (marvin:[a-z-]+) \| ([a-z-]+) \|$/\1 \2/p' "$pm" | sort)
+  [ -n "$gate_rows" ] && [ "$gate_rows" = "$md_rows" ] || pcf="$pcf GATE_OF differs from progress-panel.md table (contract-only: $(comm -23 <(printf '%s\n' "$gate_rows") <(printf '%s\n' "$md_rows") | tr '\n' ',') table-only: $(comm -13 <(printf '%s\n' "$gate_rows") <(printf '%s\n' "$md_rows") | tr '\n' ','));"
+fi
+[ -z "$pcf" ] && pass progress-contract || fail progress-contract "${pcf# }"
+
+# ── 27. docs-site: the GitHub Pages site in docs/ is exactly what site/ builds to (AOS-299) — no stale,
 # missing or orphan output. Fix by running `bash scripts/build-docs.sh` and committing docs/.
 ds=$(bash scripts/build-docs.sh --check 2>&1) && pass docs-site || fail docs-site "$(printf '%s' "$ds" | tr '\n' ' ')"
 

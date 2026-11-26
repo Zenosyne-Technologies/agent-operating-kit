@@ -46,6 +46,7 @@ Keep context lean: load a reference ONLY when performing that activity, and cite
 - Bound by a DO NOT — about to do something destructive, out-of-scope or irreversible → `.marvin/agents/guardrails.md` (the four dispositions, the escalation chain, the generic baseline + your persona's rows)
 - Any task touching auth, input boundaries, data exposure, secrets, or dependencies → `.marvin/agents/security.md`
 - An open question for the user (the Questions sidebar), a `Q<n> answer:` message, or a consent gate to mirror → `.marvin/agents/questions.md`
+- The optional live progress panel (marvin-progress mod) → .marvin/agents/progress-panel.md
 - Titling this session (`<state> <identity>`, the live state prefix, a fleet's sidebar group) → `.marvin/agents/session-names.md`
 
 ## Standing rules
