@@ -77,11 +77,10 @@
 </div>
 </div>
 <ul>
-<li>The master drafts the program plan and commits it on <code>develop</code> once you approve.</li>
-<li>The plan holds order, dependencies, leases, merge order and the decision log. The tracker stays the live state.</li>
+<li>The master drafts the program plan (order, leases, merge order, decision log) and commits it on <code>develop</code> once you approve. The tracker stays the live state.</li>
 <li>Each epic leases areas. Two epics whose leases overlap never run at once.</li>
 <li>Each child works in a locked worktree on its epic branch.</li>
-<li>The master merges finished epics into <code>develop</code>. A lease is released at merge, and the next epic starts.</li>
+<li>The master merges finished epics into <code>develop</code> in plan order, releasing each lease.</li>
 <li>At most <a href="../settings.html#fleet_max_children"><code>fleet_max_children</code></a> children at once (default 3). A child never starts children.</li>
 <li>After <a href="../settings.html#fleet_max_compactions"><code>fleet_max_compactions</code></a> compactions (default 3), a successor resumes in the same worktree.</li>
 <li>A host that cannot start children prints one resume prompt per epic: a manual fleet.</li>

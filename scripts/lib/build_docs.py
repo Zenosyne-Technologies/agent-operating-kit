@@ -1187,7 +1187,7 @@ def gen_reference(root: Path) -> dict[str, tuple[str, str]]:
     groups = [("Rules cascade", "cascade", [by_rel[r] for r in order]),
               ("Other guides", "other", sorted((g for g in guides if "/" not in g["rel"] and g["rel"] not in order), key=lambda g: g["rel"])),
               ("Codex lanes", "codex-lanes", sorted((g for g in guides if "/" in g["rel"]), key=lambda g: g["rel"]))]
-    parts = ['<h1>Reference</h1>\n<p class="lede">Every guide install copies to <code>.marvin/agents/</code>, one line each. '
+    parts = ['<h1>Guides</h1>\n<p class="lede">Every guide install copies to <code>.marvin/agents/</code>, one line each. '
              'The rules cascade comes in the order the kit core points an agent at it; each name opens the guide on GitHub.</p>\n']
     for title, gid, items in groups:
         if not items:
@@ -1199,7 +1199,7 @@ def gen_reference(root: Path) -> dict[str, tuple[str, str]]:
                         f'<td>{_inl(_one_line(g["summary"], src), src)}</td></tr>')
         parts.append(f'<h2 id="group-{gid}">{title}</h2>\n<table class="oneline-table">\n<thead><tr><th>Guide</th><th>What it covers</th></tr></thead>\n<tbody>\n'
                      + "\n".join(rows) + "\n</tbody>\n</table>\n")
-    return {"reference.html": ("Reference", "".join(parts))}
+    return {"reference.html": ("Guides", "".join(parts))}
 
 
 GENERATORS["reference"] = gen_reference

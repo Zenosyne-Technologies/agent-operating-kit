@@ -234,9 +234,25 @@ marvinReady(function initInspector() {
     box.appendChild(v);
     cols.appendChild(box);
   }
-  function select(id) {
-    var p = persona(id);
-    if (!p) { return; }
+  var opener = null;
+  insp.hidden = true;
+  function mark(id) {
+    Array.prototype.forEach.call(document.querySelectorAll("main [data-p]"), function (el) {
+      var on = el.getAttribute("data-p") === id;
+      el.classList.toggle("sel", on);
+      if (el.tagName.toLowerCase() === "button" || el.getAttribute("role") === "button") { el.setAttribute("aria-pressed", on ? "true" : "false"); }
+    });
+  }
+  function close() {
+    if (insp.hidden) { return; }
+    insp.hidden = true;
+    insp.textContent = "";
+    insp.removeAttribute("data-current");
+    mark(null);
+    if (opener && opener.focus) { opener.focus(); }
+    opener = null;
+  }
+  function fill(id, p) {
     var n = own(NOTES, id) ? NOTES[id] : {};
     var head = make("div", "ih");
     head.appendChild(make("span", "dot"));
@@ -251,25 +267,47 @@ marvinReady(function initInspector() {
     var link = make("a", "v mono", n.rules ? ".marvin/agents/" + n.rules + ".md" : ".marvin/CLAUDE.marvin.md and its guides");
     link.href = root + "reference.html" + (n.rules ? "#" + n.rules : "");
     field(cols, "Rules", "", link);
-    insp.setAttribute("data-tier", p.tier);
+    var body = make("div", "ib");
+    body.appendChild(head);
+    body.appendChild(cols);
+    var x = make("button", "x", "\u00d7");
+    x.type = "button";
+    x.setAttribute("aria-label", "Close persona details");
+    x.addEventListener("click", close);
     insp.textContent = "";
-    insp.appendChild(head);
-    insp.appendChild(cols);
-    Array.prototype.forEach.call(document.querySelectorAll("main [data-p]"), function (el) {
-      var on = el.getAttribute("data-p") === id;
-      el.classList.toggle("sel", on);
-      if (el.tagName.toLowerCase() === "button" || el.getAttribute("role") === "button") { el.setAttribute("aria-pressed", on ? "true" : "false"); }
-    });
+    insp.appendChild(x);
+    insp.appendChild(body);
   }
+  /* The panel opens on a selection and closes on its button, on Esc, or on selecting the open persona again; focus
+     stays on the node that opened it, and returns there on close. It is unhidden first and filled a tick later, so
+     the aria-live region announces the persona. */
+  function select(id, el) {
+    var p = persona(id);
+    if (!p) { return; }
+    if (!insp.hidden && insp.getAttribute("data-current") === id) { opener = el || opener; close(); return; }
+    opener = el || null;
+    insp.setAttribute("data-tier", p.tier);
+    insp.setAttribute("data-current", id);
+    mark(id);
+    if (insp.hidden) {
+      insp.hidden = false;
+      window.setTimeout(function () { if (insp.getAttribute("data-current") === id) { fill(id, p); } }, 30);
+    } else {
+      fill(id, p);
+    }
+  }
+  mark(null);
   document.addEventListener("click", function (e) {
     var el = e.target.closest ? e.target.closest("main [data-p]") : null;
-    if (el) { select(el.getAttribute("data-p")); }
+    if (el) { select(el.getAttribute("data-p"), el); }
   });
   document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" || e.key === "Esc") {
+      if (!insp.hidden) { e.preventDefault(); close(); }
+      return;
+    }
     if (e.key !== "Enter" && e.key !== " ") { return; }
     var el = e.target.closest ? e.target.closest('svg [data-p][role="button"]') : null;
-    if (el) { e.preventDefault(); select(el.getAttribute("data-p")); }
+    if (el) { e.preventDefault(); select(el.getAttribute("data-p"), el); }
   });
-  var first = document.querySelector("main [data-p]");
-  if (first) { select(first.getAttribute("data-p")); }
 });

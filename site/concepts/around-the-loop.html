@@ -13,8 +13,8 @@
 <article class="card"><h3>Handbooks</h3><p>Each documented task grows three wikis, one per audience.</p><div class="cs"><button type="button" class="chip" data-p="documenter" data-tier="small"><span class="dot"></span><span class="cn">documenter</span><span class="cm"><span class="tier">small</span><span data-fill="model" data-sep></span></span></button></div><p class="cite">Guide: <a href="../reference.html#handbooks"><code>handbooks.md</code></a></p></article>
 <article class="card"><h3>Tracker filing</h3><p>One guide files issues. One versioned registry holds the labels and the sizing rubric.</p><div class="cs"><button type="button" class="chip" data-p="ponytail" data-tier="micro"><span class="dot"></span><span class="cn">ponytail</span><span class="cm"><span class="tier">micro</span> · tracker calls</span></button></div><p class="cite">Guide: <a href="../reference.html#ticket-filing"><code>ticket-filing.md</code></a> · <a href="../reference.html#label-syntax"><code>label-syntax.md</code></a></p></article>
 <article class="card"><h3>Session budget</h3><p>Context size ends a session, never a task count: a 70 / 80 / 90 % ladder, then a handoff.</p><div class="cs"><button type="button" class="chip" data-p="marvin" data-tier="orch"><span class="dot"></span><span class="cn">marvin</span><span class="cm"><span class="tier">orchestrator</span><span data-fill="model" data-sep></span></span></button></div><p class="cite">Guide: <a href="../reference.html#session-budget"><code>session-budget.md</code></a></p></article>
-<article class="card"><h3>Kit core in force</h3><p>The core rules ride every turn, so compaction never thins them. Without mods, the <a href="../start.html#session-start">SessionStart hook</a> restores them.</p><div class="cs"><button type="button" class="chip" data-p="marvin" data-tier="orch"><span class="dot"></span><span class="cn">marvin</span><span class="cm"><span class="tier">orchestrator</span><span data-fill="model" data-sep></span></span></button></div><p class="cite">Guide: <a href="../reference.html#session-budget"><code>session-budget.md</code></a></p></article>
-<article class="card"><h3>Worktrees</h3><p>Agents build in their own worktrees. Finished ones are swept with a safe-to-delete line.</p><p class="cite">Guide: <a href="../reference.html#worktrees"><code>worktrees.md</code></a></p></article>
+<article class="card"><h3>Kit core in force</h3><p>The core rules ride every turn, so compaction never thins them. Without mods, the <a href="../start/hooks.html#session-start">SessionStart hook</a> restores them.</p><div class="cs"><button type="button" class="chip" data-p="marvin" data-tier="orch"><span class="dot"></span><span class="cn">marvin</span><span class="cm"><span class="tier">orchestrator</span><span data-fill="model" data-sep></span></span></button></div><p class="cite">Guide: <a href="../reference.html#session-budget"><code>session-budget.md</code></a></p></article>
+<article class="card"><h3>Worktrees</h3><p>Agents build in their own worktrees and hand back a safe-to-delete line. Finished ones Marvin marked are swept.</p><p class="cite">Guide: <a href="../reference.html#worktrees"><code>worktrees.md</code></a></p></article>
 <article class="card"><h3>Guardrails</h3><p>One DO NOT framework binds every agent, with an escalation chain up to you.</p><p class="cite">Guide: <a href="../reference.html#guardrails"><code>guardrails.md</code></a></p></article>
 <article class="card"><h3>Docker tidying</h3><p>Every Docker resource carries four labels, so throwaways are removed on time.</p><p class="cite">Guide: <a href="../reference.html#tidying"><code>tidying.md</code></a></p></article>
 <article class="card"><h3>Cost and telemetry</h3><p>With the telemetry plugin, spend feeds the cost signal and reports. Without it: n/a, never $0.</p><p class="cite">Guide: <a href="../reference.html#token-economics"><code>token-economics.md</code></a></p></article>
@@ -65,8 +65,10 @@
 
 <h2 id="codex-lanes">Codex lanes</h2>
 <p>Each Codex lane runs on its own model and effort, separate from the Claude tiers (<a href="../reference.html#codex"><code>codex.md</code></a>).</p>
+<div class="table-scroll">
 <!-- table: codex -->
-<aside class="diagram insp" id="insp" aria-live="polite" aria-label="Persona details">
+</div>
+<aside class="diagram insp" id="insp" aria-live="polite" aria-label="Persona details" hidden>
 <p class="hint">Select any persona to see its model, job and limits.</p>
 </aside>
 <!-- data: profiles -->

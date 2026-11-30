@@ -16,9 +16,9 @@
 <table>
 <thead><tr><th></th><th>Existing code</th><th>Empty repo</th></tr></thead>
 <tbody>
-<tr><td>Project facts</td><td>Read from the code</td><td>Four questions: users, size, app type, stack</td></tr>
-<tr><td>No stack in mind</td><td>n/a</td><td>A few popular stacks, each with its reason</td></tr>
-<tr><td>Answers land in</td><td>n/a</td><td><code>.marvin/PROJECT-INFO.md</code>: <code>audience</code>, <code>project_size</code>, <code>app_type</code>, <code>stack</code></td></tr>
+<tr><td>Project facts</td><td>Read from the code</td><td>Five questions: what you're building, users, size, app type, stack</td></tr>
+<tr><td>No stack in mind</td><td>n/a</td><td>Four stack options, each with its reason, or let Marvin choose</td></tr>
+<tr><td>Answers land in</td><td>n/a</td><td><code>.marvin/PROJECT-INFO.md</code>: <code>brief</code>, <code>audience</code>, <code>project_size</code>, <code>app_type</code>, <code>stack</code></td></tr>
 <tr><td>Scaffolding</td><td>Skipped</td><td>Optional: "Milestone 0: scaffolding and installing project dependencies"</td></tr>
 </tbody>
 </table>
@@ -38,5 +38,5 @@
 <ul>
 <li>At start, a hook compares your install's version with the plugin's and says when to upgrade (<a href="hooks.html#session-start">Hooks</a>).</li>
 <li>Marvin reads its own <code>MEMORY.md</code> and writes findings there before compaction can lose them.</li>
-<li>It keeps sessions short: at the 400k / 700k budgets it writes a handoff and suggests <code>/compact</code> or a fresh session.</li>
+<li>Context size ends a session, never a task count. Past 400k it plans smaller; past 700k it winds down and writes a handoff.</li>
 </ul>

@@ -324,6 +324,10 @@ a.card:focus-visible { outline: 2px solid var(--em-green); outline-offset: 2px; 
   .settings-table td, .oneline-table td { display: block; width: auto !important; padding: 0; border: 0; }
   .settings-table td:nth-child(3) { grid-column: 1 / -1; }
   .settings-table td:first-child { overflow-wrap: normal; }
+  .release-index thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .release-index tr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--em-line); }
+  .release-index td { display: block; padding: 0; border: 0; }
+  .release-index td:nth-child(3) { grid-column: 1 / -1; }
 }
 
 .release-block {
@@ -423,6 +427,7 @@ a.card:focus-visible { outline: 2px solid var(--em-green); outline-offset: 2px; 
 .diagram > svg { display: block; width: 100%; height: auto; }
 .diagram--wide > svg { min-width: 1100px; }
 .diagram--plain { padding: 0; background: none; border: 0; border-radius: 0; overflow: visible; }
+.diagram code { white-space: nowrap; }
 
 .tier-legend {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin: 20px 0; padding: 12px 16px;
@@ -433,6 +438,9 @@ a.card:focus-visible { outline: 2px solid var(--em-green); outline-offset: 2px; 
 .tier-legend .sep { flex-basis: 100%; height: 0; }
 .tier-legend table { flex: 1 1 100%; margin: 0; }
 .tier-legend td [data-tier] { color: var(--em-text); }
+.tier-legend th, .tier-legend td { padding-inline: 8px; overflow-wrap: normal; }
+.tier-legend td [data-tier] { white-space: nowrap; }
+@media (max-width: 599.98px) { .tier-legend { padding: 10px; } }
 
 .dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--tc, var(--em-white-48)); }
 
@@ -445,7 +453,7 @@ a.card:focus-visible { outline: 2px solid var(--em-green); outline-offset: 2px; 
   transition: box-shadow var(--em-dur) var(--em-ease), background-color var(--em-dur) var(--em-ease);
 }
 .chip .dot { grid-row: 1 / span 2; }
-.chip .cn { font-family: var(--em-mono); font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
+.chip .cn { font-family: var(--em-mono); font-size: 12px; font-weight: 500; white-space: nowrap; }
 .chip .cm { font-size: 11.5px; line-height: 1.25; color: var(--em-text-2); }
 .chip .tier { font-family: var(--em-mono); font-size: 10.5px; font-weight: 500; text-transform: uppercase; letter-spacing: .08em; color: var(--tc, var(--em-text-2)); }
 .chip:hover { box-shadow: 0 0 0 1px var(--tc, var(--em-green-40)), 0 0 16px rgba(0, 255, 87, .10); }
@@ -498,14 +506,23 @@ a.card:focus-visible { outline: 2px solid var(--em-green); outline-offset: 2px; 
 .legend-arrow { display: block; flex: none; }
 .tier-legend .lg--fail { color: var(--em-red); }
 
-/* the inspector: sticks to the bottom of the viewport while its page scrolls; the scroll padding keeps a focused node clear of it */
-html:has(.diagram.insp) { scroll-padding-bottom: calc(46vh + 16px); }
+/* the inspector: hidden until a persona is selected, then it sticks to the bottom of the viewport (a third of it at
+   most) until closed with its button or Esc; while it is open, the scroll padding keeps a focused node clear of it */
+html:has(.diagram.insp:not([hidden])) { scroll-padding-bottom: calc(min(33vh, 300px) + 16px); }
+.diagram.insp[hidden] { display: none; }
 .diagram.insp {
-  position: sticky; bottom: 0; z-index: 5; margin: 40px 0 0; padding: 12px 16px 14px; overflow: auto; max-height: 46vh;
-  background: var(--em-surface-2); border-color: var(--em-green-20);
+  position: sticky; bottom: 0; z-index: 5; display: flex; flex-direction: column; margin: 40px 0 0; padding: 10px 14px 12px; overflow: hidden; max-height: min(33vh, 300px);
+  background: var(--em-surface-2); border-color: var(--em-green-20); box-shadow: 0 -8px 24px rgba(0, 0, 0, .35);
 }
 .insp .hint { margin: 0; }
-.insp .ih { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 8px; }
+.insp .ib { min-height: 0; overflow: auto; }
+.insp .ih { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 8px; padding-right: 36px; }
+.insp .x {
+  position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; cursor: pointer;
+  font: 500 18px/1 var(--em-mono); color: var(--em-text-2); background: none; border: 1px solid var(--em-line); border-radius: var(--em-radius);
+}
+.insp .x:hover { color: var(--em-text); background: var(--em-white-06); }
+.insp .x:focus-visible { outline: 2px solid var(--em-green); outline-offset: 1px; }
 .insp .ih .dot { width: 11px; height: 11px; }
 .insp .in { font-family: var(--em-mono); font-size: 15px; font-weight: 500; color: var(--em-text); }
 .insp .pill {
@@ -517,7 +534,8 @@ html:has(.diagram.insp) { scroll-padding-bottom: calc(46vh + 16px); }
 .insp .cols > div { min-width: 0; }
 .insp .k { display: block; font-family: var(--em-mono); font-size: 10.5px; font-weight: 500; text-transform: uppercase; letter-spacing: .08em; color: var(--em-white-72); }
 .insp .v { display: block; font-size: 13.5px; line-height: 1.4; color: var(--em-text-2); }
-.insp a.v { color: var(--em-text); font-size: 12.5px; }
+.insp a.v { color: var(--em-text); font-size: 12.5px; white-space: nowrap; }
+.insp .cols > div:last-child { grid-column: 1 / -1; }
 
 /* size lanes */
 .lanes { display: grid; gap: 10px; }
@@ -537,20 +555,33 @@ html:has(.diagram.insp) { scroll-padding-bottom: calc(46vh + 16px); }
 .st .row2 { display: flex; flex-wrap: wrap; gap: 6px; }
 .ar { align-self: center; padding-top: 14px; font-family: var(--em-mono); font-size: 16px; color: var(--em-white-48); }
 
-/* the escalation staircase: five rungs rise left to right; the max gate, red-topped, spans the row beneath them */
-.stair { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+/* the escalation staircase: five rungs climb from bottom left to top right, each one grid column further right and one
+   row higher, so every persona name fits on one line; the max gate, red-topped, spans the row beneath them. Below
+   761px the rungs stack top to bottom in climbing order, each indented a little further. */
+.stair { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; container: stair / inline-size; }
 .rung {
-  flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px;
+  min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "cap cap" "chip p" "chip note";
+  align-items: center; gap: 4px 12px; padding: 10px 12px;
   background: var(--em-surface-1); border: 1px solid var(--em-line); border-top: 3px solid var(--tc, var(--em-white-24)); border-radius: var(--em-radius);
 }
+.rung > .cap { grid-area: cap; }
+.rung > .chip { grid-area: chip; align-self: center; }
+.rung > p { grid-area: p; align-self: end; }
+.rung > .note { grid-area: note; align-self: start; }
 .rung p { margin: 0; font-size: 13px; line-height: 1.38; color: var(--em-text-2); }
-.rung .chip { align-self: flex-start; }
-.rung .note { margin-top: auto; font-size: 12px; color: var(--em-white-72); }
-.rung.h1 { min-height: 210px; } .rung.h2 { min-height: 245px; } .rung.h3 { min-height: 280px; }
-.rung.h4 { min-height: 315px; } .rung.h5 { min-height: 350px; }
-.rung.gate { flex-basis: 100%; min-height: 0; border-top-color: var(--em-red); }
+.rung .note { font-size: 12px; color: var(--em-white-72); }
+.rung.h1 { grid-column: 1 / span 4; grid-row: 5; } .rung.h2 { grid-column: 2 / span 4; grid-row: 4; }
+.rung.h3 { grid-column: 3 / span 4; grid-row: 3; } .rung.h4 { grid-column: 4 / span 4; grid-row: 2; }
+.rung.h5 { grid-column: 5 / span 4; grid-row: 1; }
+.rung.gate { grid-column: 1 / -1; grid-row: 6; display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin-top: 4px; border-top-color: var(--em-red); }
+/* a narrow staircase (a narrow column beside the tree) stacks each rung's chip above its text */
+@container stair (max-width: 700px) {
+  .rung:not(.gate) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "cap" "chip" "p" "note"; justify-items: start; }
+}
 .rung .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; }
 .opt-card { display: grid; gap: 6px; padding: 8px; border: 1px dashed var(--em-white-24); border-radius: var(--em-radius); }
+.opt-card .chip { justify-self: start; }
+.opt-card p { margin: 0; }
 .stop {
   margin: 12px 0 0; padding: 12px 16px; font-size: 14px; color: var(--em-text-2);
   background: var(--em-surface-1); border: 1px solid var(--em-red); border-radius: var(--em-radius-card);
@@ -573,10 +604,11 @@ html:has(.diagram.insp) { scroll-padding-bottom: calc(46vh + 16px); }
 
 @media (max-width: 760px) {
   .lane { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .stair { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
-  .stair .rung { flex: 0 0 auto; min-height: 0; }
-  .diagram.insp { padding: 10px 12px; max-height: 30vh; }
-  html:has(.diagram.insp) { scroll-padding-bottom: calc(30vh + 16px); }
+  .stair { grid-template-columns: minmax(0, 1fr); }
+  .stair .rung { grid-column: 1; grid-row: auto; grid-template-columns: minmax(0, 1fr); grid-template-areas: "cap" "chip" "p" "note"; justify-items: start; }
+  .rung.h2 { margin-left: 10px; } .rung.h3 { margin-left: 20px; } .rung.h4 { margin-left: 30px; } .rung.h5 { margin-left: 40px; }
+  .diagram.insp { padding: 8px 12px 10px; max-height: 30vh; }
+  html:has(.diagram.insp:not([hidden])) { scroll-padding-bottom: calc(30vh + 16px); }
   .insp .ih { margin-bottom: 4px; }
   .insp .in { font-size: 14px; }
   .insp .cols { grid-template-columns: minmax(0, 1fr); gap: 6px; }

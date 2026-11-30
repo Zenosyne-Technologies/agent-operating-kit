@@ -1549,7 +1549,7 @@ OUT=$(cat "$ROOT/docs/concepts/lifecycle.html" 2>/dev/null); has 'aria-current="
 OUT=$(cat "$ROOT/docs/releases/index.html" 2>/dev/null); lacks '<ul class="tree__headings">'
 OUT=$(cat "$ROOT/docs/settings.html" 2>/dev/null); has 'aria-current="page">Settings</a><ul class="tree__headings"><li><a href="#behaviour">Behaviour</a></li><li><a href="#install">Set at install</a></li></ul>'
 OUT=$(cat "$ROOT/docs/skills.html" 2>/dev/null); has 'aria-current="page">Skills &amp; commands</a><ul class="tree__headings"><li><a href="#group-skills">Skills</a></li><li><a href="#group-commands">Commands</a></li></ul>'
-OUT=$(cat "$ROOT/docs/reference.html" 2>/dev/null); has 'aria-current="page">Reference</a><ul class="tree__headings"><li><a href="#group-cascade">Rules cascade</a></li>'
+OUT=$(cat "$ROOT/docs/reference.html" 2>/dev/null); has 'aria-current="page">Guides</a><ul class="tree__headings"><li><a href="#group-cascade">Rules cascade</a></li>'
 OUT=$(cat "$ROOT/docs/index.html" 2>/dev/null); has '<a href="index.html" aria-current="page">Home</a>'
 python3 - "$ROOT" <<'PY2' && ok "every built page carries the tree: one current entry (itself), no top nav, Releases capped at the index and five" || bad "a built page's tree is wrong"
 import json, re, sys, pathlib, posixpath
