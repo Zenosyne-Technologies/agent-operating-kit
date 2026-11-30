@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { questionsLast } from './band'
 import { answer } from './pane'
 import { listQuestions, listQuestionsStrict, openQuestion, type OpenInput } from './store'
 import { World } from './test-world'
@@ -108,6 +109,11 @@ const beneath = (on: any) =>
     const { Text } = $.ui.resolve(e)
     return <Text>beneath</Text>
   })
+
+/** Runs `/marvin-questions` as the person would. `CommandRunInput` gained required fields in
+ * Claude Code 2.1.330 (`args`, `origin`, `presentation`) that the test kit fills; the input is
+ * spelled loosely so it type-checks on every engine. */
+const runCommand = ($: any) => $.command.run({ command: 'marvin-questions' } as never)
 
 const texts = async (ui: any) => (await ui.findAll({})).map((x: { text?: string }) => x.text ?? '').filter((t: string) => t !== '')
 
@@ -383,6 +389,14 @@ test('band: N=2 draws its row after the others, and a click opens the pane', asy
   }
 })
 
+test('band: the row order moves only this plugin\'s rows last, the rest kept as they came', () => {
+  const rows = [{ plugin: 'marvin', n: 1 }, { plugin: 'progress', n: 2 }, { plugin: 'other', n: 3 }]
+  expect(questionsLast(rows, 'marvin').map(r => r.n)).toEqual([2, 3, 1])
+  expect(questionsLast([{ plugin: 'progress' }, { plugin: 'marvin' }], 'marvin').map(r => r.plugin)).toEqual(['progress', 'marvin'])
+  expect(questionsLast([{ plugin: 'progress' }], 'marvin')).toEqual([{ plugin: 'progress' }])
+  expect(questionsLast([], 'marvin')).toEqual([])
+})
+
 test('band: N=1 reads in the singular', async ($, on) => {
   const boot = harness(on)
   beneath(on)
@@ -416,10 +430,10 @@ test('command: /marvin-questions toggles the pane', async ($, on) => {
   const h = await boot($, w)
   expect(h.commands).toEqual(['marvin-questions'])
 
-  await $.command.run({ command: 'marvin-questions' })
+  await runCommand($)
   expect(h.opened).toEqual([ID])
   expect(h.panes.has(ID)).toBe(true)
-  await $.command.run({ command: 'marvin-questions' })
+  await runCommand($)
   expect(h.closed).toEqual([ID])
   expect(h.panes.has(ID)).toBe(false)
 })
@@ -433,7 +447,7 @@ test('poll: refreshes every 15 s while the pane is open, and stops when it close
   const h = await boot($, w)
   const listings = () => w.runs.filter(r => r.argv.join(' ') === 'git worktree list --porcelain' || r.argv.join(' ') === 'git rev-parse --show-toplevel').length
 
-  await $.command.run({ command: 'marvin-questions' })
+  await runCommand($)
   expect(h.panes.has(ID)).toBe(true)
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await band.find({ text: /open question/ })).toBeUndefined()
@@ -444,7 +458,7 @@ test('poll: refreshes every 15 s while the pane is open, and stops when it close
   expect(listings()).toBeGreaterThan(before)
   expect(await texts(band)).toContain('❓ 1 open question')
 
-  await $.command.run({ command: 'marvin-questions' })
+  await runCommand($)
   expect(h.panes.has(ID)).toBe(false)
   await seed(w, ASK('Asked after it closed?'))
   before = listings()
