@@ -322,6 +322,20 @@ lw "$A" "$S/AOS-1/$REP" 'two\n'
 run "$SYNC" --subagent-stop "$(printf '{"cwd":"%s","agent_type":"marvin:developer","hook_event_name":"SubagentStop","agent_transcript_path":"%s"}' "$A" "$T")"
 holds "$RUNS/$S/AOS-1/$REP" one; if ls "$RUNS/$S/AOS-1" | grep -q '^\.carried-'; then bad "a carried ledger without an agent id"; else ok "no carried ledger without an agent id"; fi
 
+hd "runs-sync: step text inert — the mod's appended STEP_TEXT changes nothing about the carried paths"
+STEP=$(sed -n "/^export const STEP_TEXT =/{n;s/^ *'//;s/'\$//;p;}" "$SCRIPT_DIR/../hooks/progress/contract.ts")
+case "$STEP" in "Progress reporting:"*) ok "STEP_TEXT read from hooks/progress/contract.ts" ;; *) bad "STEP_TEXT not found in contract.ts: $STEP" ;; esac
+fx_STEP() {  # fx_STEP <script> [with] — the SA1 brief, optionally with the step text appended; reports what was carried
+  fresh; lw "$A" "$S/AOS-1/$REP" 'report\n'
+  if [ "${2:-}" = with ]; then brief "Write your run report to .marvin/runs/$S/AOS-1/$REP and stop.\n\n$STEP"; else brief "Write your run report to .marvin/runs/$S/AOS-1/$REP and stop."; fi
+  sa "$1" "$A" "$T"
+  OUT="$OUT dst:$(cat "$RUNS/$S/AOS-1/$REP" 2>/dev/null) carried:$(cat "$RUNS/$S/AOS-1/.carried-$AID" 2>/dev/null)"
+}
+fx_STEP "$SYNC"; base="$OUT"; assert_rc 0; fx_STEP "$SYNC" with
+if [ "$OUT" = "$base" ]; then ok "same carried paths with the step text appended: $OUT"; else bad "differs — without: $base — with: $OUT"; fi
+holds "$RUNS/$S/AOS-1/$REP" report; holds "$RUNS/$S/AOS-1/.carried-$AID" "$S/AOS-1/$REP"
+fresh; lw "$A" "$S/AOS-1/$REP" 'x\n'; brief "Nothing named here.\n\n$STEP"; sa "$SYNC" "$A" "$T"; silent_ok; gone "$RUNS/$S/AOS-1/$REP"   # the step text names no run path
+
 hd "ST1 --stop: an orchestrator ledger appended with >> (no Write/Edit, no PostToolUse) is carried into its EXISTING project key folder"
 fx_ST1 "$SYNC"; assert_rc 0; assert_only " same:yes"
 printf '| 2 |\n' >> "$W/.marvin/runs/$S/AOS-1/ledger.md"; st "$SYNC" "$W"; silent_ok; same "$W/.marvin/runs/$S/AOS-1/ledger.md" "$RUNS/$S/AOS-1/ledger.md"

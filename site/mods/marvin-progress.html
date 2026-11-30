@@ -1,0 +1,38 @@
+<p class="eyebrow">Mods</p>
+<h1>Progress panel</h1>
+<p class="lede">See a Marvin session work. A one-line band above the prompt shows where the milestone stands and which gate the active task is at. An agents pane lists every sub-agent that is running, with its model, steps, context, cost and time. It is an optional companion plugin: Marvin works the same without it.</p>
+
+<h2 id="what">What it is</h2>
+<p><code>marvin-progress</code> is a separate plugin that needs Marvin installed. It reads what Marvin already dispatches, so the orchestrator spends no tokens on it beyond a rare plan-level call. It adds two tools (<code>progress</code> and <code>step</code>), two panes and two commands. The kit side of the seam is one file, <a href="../reference.html#progress-panel"><code>progress-panel.md</code></a>. Where the plugin is absent, nothing happens and nothing warns.</p>
+<p>Install it from the emprove marketplace, then restart Claude Code, because mods load at session start:</p>
+<pre><code>claude plugin install marvin-progress@emprove</code></pre>
+<p>The install and upgrade skills offer it, and let you carry on without it.</p>
+
+<h2 id="band">The band</h2>
+<p>A band above the prompt, beside the <a href="questions-sidebar.html">questions sidebar</a>: progress first, <code>❓ N</code> last, in one shared row, or, on a Claude Code that gives each mod a row of its own, as the row kept above the <code>❓</code> row. It reads milestone and epic, a bar of tasks accepted out of planned, the active task's key and the gate it stands at, and the crew count. Click the crew count to open the agents pane. Click the <code>❓</code> segment to open the questions pane. Each mod draws only its own segment, so the order holds whichever mod loads first: one row where the two share it, progress's row above the <code>❓</code> row where each has its own. When space runs short, the questions segment is never cut: the epic title goes first, then the milestone, then the bar's label. With no open questions the band shows only the progress row.</p>
+
+<h2 id="agents">The agents pane</h2>
+<p><code>/marvin-agents</code> opens and closes the pane. It has three sections: <em>Running</em>, <em>Planned</em> (tasks announced but not yet started, with the <code>model · effort</code> their tier will use) and <em>Done</em>, which you can collapse. Inside each section the rows group under their issue key, with a gate strip such as <code>build ✓ › completion ✓ › security ● › document ○</code>.</p>
+<p>A row shows the persona, its crab, <code>model · effort</code>, the rung and attempt, a step bar (or the context fill when the agent reports no steps), tokens, estimated cost and time. A validator's verdict comes from the <code>VERDICT:</code> line its final message carries: a pass ticks the gate, a fail bounces the task back to build, and a visual review's notes draw as advisory. Gate and round come from the runs Marvin dispatches, so no one has to report them.</p>
+
+<h2 id="avatars">Persona avatars</h2>
+<p>Each persona is its own crab, and the persona declares how it looks in its own definition file: a costume, an accent colour and a motion, with optional custom pixel art. A new persona sets its avatar in the kit, with no change to the mod. Anything missing or invalid falls back one field at a time: the persona's declaration, then its tier's default, then the generic crab.</p>
+
+<h2 id="steps">Step reporting</h2>
+<p>When Marvin dispatches a <code>marvin:*</code> sub-agent, the mod appends one line to its brief asking it to report progress through the <code>step</code> tool. Step calls are progress only and never part of the agent's final message, and the appended line carries nothing the kit's own hooks act on.</p>
+
+<h2 id="fleet">The Fleet pane</h2>
+<p>In a <a href="../concepts/fleet.html">fleet</a>, the master gets a second pane, <code>marvin-fleet</code>, opened by itself and toggled with <code>/marvin-fleet</code>. It shows one row per child epic: key and title, a progress bar, the active task and gate, its running crew, context fill, estimated spend and state. A child that is blocked on a prompt for you shows <code>⚑ waiting for you</code> with its question line, and sorts first. A child's open questions show as <code>❓n</code>, and pressing it opens the questions pane, which stays the place you answer. A row expands into that child's agents, read-only.</p>
+<p>Each session's mod writes a small status file inside its own git directory, which is never committed. The master reads those files and marks a child <em>stale</em> when its file is more than three minutes old, or <em>no data</em> when the child has no mod. The tracker board stays the record and the doorbells stay the trigger; the pane is a live view on top, and nothing from a child's file reaches the master's model.</p>
+
+<h2 id="pricing">Pricing</h2>
+<p>Costs in the pane are live estimates, never report figures. When the token-telemetry plugin's pricing table is readable, the mod uses its rates and labels each cost with the date those rates took effect. Otherwise it uses a small built-in table and labels costs "est. (built-in rates)". Reports still take their figures from token-telemetry, as <a href="../reference.html#token-economics"><code>token-economics.md</code></a> describes.</p>
+
+<h2 id="fallback">Where it is absent</h2>
+<ul>
+<li><strong>Plugin not installed:</strong> the kit is unchanged, the orchestrator never sees the <code>progress</code> tool, and the questions band shows alone.</li>
+<li><strong>Not a Marvin project:</strong> a generic sub-agent panel, and no band until something calls <code>progress</code>.</li>
+<li><strong>Orchestrator never calls <code>progress</code>:</strong> the band shows the active key and gate from dispatches, without titles or the planned list.</li>
+<li><strong>Fleet with the mod in the master only:</strong> children show "no data", and the board and doorbells work as before.</li>
+</ul>
+<p>Like the questions sidebar, it works where the plugin's mods load: Claude Code sessions in the terminal and in the desktop app (features that call out to a process, such as telemetry pricing, are backed by the CLI).</p>

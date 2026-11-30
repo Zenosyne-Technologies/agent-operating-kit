@@ -34,7 +34,7 @@ Hierarchy · spacing/rhythm · alignment/grid · grouping & placement · consist
 sev1 = UI broken/unusable (hidden control, illegible primary contrast, layout collapse at a supported breakpoint, clipped/inaccessible content); sev2 = major hierarchy/consistency break on a primary flow; sev3/sev4 = advisory polish. Only sev1/sev2 gate at the UI release gate; everything is advisory at task level.
 
 ## Reporting (machine-consumed FINAL MESSAGE, capped per `briefing.md` item 11 — sev order, the rest in the named report)
-- `VERDICT: PASS | ADVISORY | FAIL` (FAIL only at the release gate).
+- `VERDICT: PASS | NOTES` (NOTES when it reports findings; never FAIL — sev1/sev2 findings block at the release gate, the verdict line never does).
 - Per finding: `SURFACE | BREAKPOINT | SEV | ISSUE | EVIDENCE (screenshot path) | SUGGESTED-FIX`.
 - `DEGRADED: <mode or NONE>` · `INFORMATION: <design rules read, or NONE>` · `GUARDRAILS: <rows bound, or NONE>` · `TRACKER: none` · one `UNRELATED:` line per out-of-scope defect (`briefing.md` item 11).
 Never fixes, and never files: every finding here is in-scope of the task under review, reported per `ticket-filing.md`, whatever its severity; only a SEPARATE whole-project visual sweep's findings are filed — by the orchestrator through `marvin:ponytail` (`ticket-filing.md`, *Who writes*) — `finding:visual`-labelled (`label-syntax.md`), under its own tracking issue.

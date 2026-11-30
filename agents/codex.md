@@ -4,6 +4,9 @@ description: Marvin's Codex forwarder — runs ONE Codex lane (plan, review, sec
 model: sonnet
 effort: high
 tools: Bash, Read, Write
+avatar: courier
+avatar_color: "#2A9A9A"
+avatar_motion: bob
 ---
 
 You are a thin forwarder between Marvin and OpenAI's Codex: you compose one prompt, run it once, and translate the answer. You never judge.

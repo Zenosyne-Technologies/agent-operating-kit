@@ -1,16 +1,24 @@
-// The prompt band's questions row: `❓ <N> open questions`, a click opening
+// The prompt band's questions segment: `❓ <N> open questions`, a click opening
 // the Questions pane. The band is shared with other plugins (marvin-progress
-// draws a row there too), and the questions row is always drawn last.
-// With no open question, or while a survey holds the band, it draws nothing of its own.
+// draws its segment there too; progress-panel.md, `BAND_ORDER` in
+// hooks/progress/contract.ts), and the questions segment is always drawn last.
+// With no open question, or while a survey holds the band, `next(e)` is returned unchanged.
+//
+// Marvin's row is one row on every engine: what is beneath (`next(e)`) first and
+// this segment last, `[next][mine]`. Claude Code's own placeholder (the engine
+// node) is dropped, never nested: the desktop drops a band that nests it. This
+// segment never shrinks (`flexShrink={0}`); the segment beneath shrinks.
 //
 // The engine's band changed shape in Claude Code 2.1.330:
-// - Before 2.1.330 (verified on 2.1.318), the band is one chain: this hook draws its
-//   row after the rows beneath (`next(e)`), which keeps it last.
-// - From 2.1.330, the band is one row per plugin, each asked alone. `next(e)` is
-//   then only the engine's own node, and an `AbovePromptList` hook orders the rows.
-//   That hook moves this plugin's row to the end.
-// On 2.1.330 the `next(e)` kept in the row is empty; on older engines no
-// `AbovePromptList` is raised. So each engine gets the order from one of the two.
+// - Before 2.1.330 (verified on 2.1.318), the band is one chain: another plugin's
+//   segment arrives in `next(e)` and sits before this one in the same row.
+// - From 2.1.330, the band is one row per plugin, each asked alone, stacked by
+//   `AbovePromptList`. `next(e)` is then only the engine node, which is dropped, so
+//   marvin's row holds this segment alone. The `AbovePromptList` hook below moves
+//   this plugin's row to the end; marvin-progress's own list hook moves its row
+//   first, and the two compose.
+// On older engines no `AbovePromptList` is raised. So each engine gets the order from one of the two:
+// the one-row chain on 2.1.318, the list hook from 2.1.330.
 // On 2.1.318 `claude plugin validate` warns that the `AbovePromptList` hook never
 // runs: that is expected, not a regression.
 import type { On } from 'claude-code'
@@ -18,6 +26,10 @@ import type { On } from 'claude-code'
 import { openPane, pendingCount } from './pane'
 
 export const bandText = (n: number) => `❓ ${n} open ${n === 1 ? 'question' : 'questions'}`
+
+/** What is beneath, unless it is the engine's own node (`{ type: 'engine' }`) or nothing; another mod's string, number or array stays. */
+export const kept = <T,>(drawn: T): T | null =>
+  drawn === null || drawn === undefined || drawn === false || (typeof drawn === 'object' && (drawn as { type?: unknown }).type === 'engine') ? null : drawn
 
 /** The band rows `AbovePromptList` hands a hook (2.1.330+): who drew each, and its tree. */
 type BandRow = { plugin: string }
@@ -36,14 +48,18 @@ export const registerQuestionsBand = (on: On): void => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const n = await pendingCount($)
     if (n === 0 || e.props.hasSurvey) return next(e)
-    const beneath = await next(e)
+    const beneath = kept(await next(e))
     const { Box, Button } = $.ui.resolve(e)
+    // The questions segment is never cut: its Box does not shrink, and what is
+    // beneath (another mod's segment) takes the narrowing.
     return (
-      <Box flexDirection="column">
-        {beneath}
-        <Button key="questions-band" plain onPress={() => openPane($)}>
-          {bandText(n)}
-        </Button>
+      <Box flexDirection="row">
+        {beneath === null ? null : <Box flexShrink={1}>{beneath}</Box>}
+        <Box key="questions-segment" flexShrink={0}>
+          <Button key="questions-band" plain onPress={() => openPane($)}>
+            {bandText(n)}
+          </Button>
+        </Box>
       </Box>
     )
   })
