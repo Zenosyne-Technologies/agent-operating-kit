@@ -28,6 +28,7 @@ The setup half only. The rules are the installed guides — `.marvin/agents/flee
    Otherwise `fleet.md` *Starting a child*, in its order:
    - The worktree by `worktrees.md`'s recipe (*Where*), named `<EPIC-KEY>-<slug>` (`<slug>`: a short kebab-case form of the epic title), on branch `feature/<EPIC-KEY>-<slug>` from `develop`, then at once `git worktree lock --reason "marvin-fleet:<EPIC-KEY>" <worktree>`.
    - The child marker: `printf 'role=child\nepic=%s\n' '<EPIC-KEY>' > "$(git -C <worktree> rev-parse --git-dir)/marvin-fleet"`.
+   - The child's title and handle per `session-names.md` (`#1`; a successor `#<gen+1>`), and before the first child the sidebar group `Fleet · <milestone>` (host sidebar-group tools, e.g. the Claude Code desktop app's `create_group` and `move_sessions`; set titles with `set_session_title`): created once, reused by name, skipped silently where unsupported.
    - The start brief (`fleet.md` *Starting a child* item 3) — session-capable: start the child with its folder set to that worktree's resolved path (`pwd -P`); manual fleet: print it as one resume prompt per epic for the architect to open there.
 8. **Post the first board** in `fleet.md`'s columns (*Doorbells and the board*), then **Next** / **Open questions** (`user-updates.md`); Spend per `token-economics.md`, absent without telemetry. From here this session runs as the master under `.marvin/agents/fleet.md`.
 

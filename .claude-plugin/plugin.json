@@ -5,5 +5,6 @@
   "author": {
     "name": "Emprove Services Kft. (Emprove)"
   },
-  "license": "LicenseRef-PolyForm-Noncommercial-1.0.0"
+  "license": "LicenseRef-PolyForm-Noncommercial-1.0.0",
+  "types": "./types/index.d.ts"
 }
