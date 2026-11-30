@@ -3,11 +3,13 @@
 // Branches, in order: the asking session; a fleet master relaying for its
 // epic's child; a successor session in the question's worktree; the current
 // session as an orphan. Text is passed through unchanged.
-import type { EngineInterface } from 'claude-code'
 
 import { currentRoot, EPIC, fleetRole, gitPath, type Host, type Question } from './store'
 
-export type RouteHost = Host & Pick<EngineInterface, 'prompt'>
+/** The host routing needs: the store's nouns, plus a `prompt.submit` that takes the text to send.
+ * Written structurally, not as `Pick<EngineInterface, 'prompt'>`: the prompt noun grew in Claude Code
+ * 2.1.330, and asking only for this keeps a test's fake host valid on every engine. */
+export type RouteHost = Host & { prompt: { submit: (input: { text: string; asUser?: true }) => Promise<unknown> } }
 export type Route = 'current' | 'relay' | 'successor' | 'orphan'
 
 const MARKER = 'marvin-session'

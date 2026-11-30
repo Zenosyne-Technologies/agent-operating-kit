@@ -253,7 +253,8 @@ test('guard: a call that never mentions the folder spawns no git', async ($, on)
     { tool: 'Edit', file_path: `${WT}/src/a.ts`, old_string: 'a', new_string: 'b' },
     { tool: 'Bash', command: 'git status && rm -rf build' },
   ]) {
-    expect((await $.tool.call(call)).deny).toBeUndefined()
+    // A loose array of different tools' inputs: each engine types `$.tool.call` per tool.
+    expect((await $.tool.call(call as never)).deny).toBeUndefined()
   }
   expect(reached).toEqual(['Write', 'Edit', 'Bash'])
   expect(w.runs).toEqual([])

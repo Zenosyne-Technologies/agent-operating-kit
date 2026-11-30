@@ -70,7 +70,7 @@ The site is built from `site/` into `docs/` by `scripts/build-docs.sh`; see [Con
 
 **The docs site is built, not hand-edited.** Its sources live in `site/`, with the page registry in `site/pages.json`; the Releases, Settings, Skills & commands and Reference pages are generated from the repo itself. Edit the source, run `bash scripts/build-docs.sh` and commit `docs/` with the change. `bash scripts/build-docs.sh --check` (validate-kit `docs-site`) fails on any stale, missing or orphan output. Screenshots follow `docs/images/README.md`.
 
-Every PR must pass the static release gate and the twenty test suites, plus the two mod gates (`claude plugin validate .`, `claude plugin test .`). CI runs them all on every push to `main`, `develop` and `release/**`, and on every pull request; the mod gates run in their own `mod` job, which is advisory (`continue-on-error`) until its first green run:
+Every PR must pass the static release gate and the twenty test suites, plus the two mod gates (`claude plugin validate .`, `claude plugin test .`). CI runs them all on every push to `main`, `develop` and `release/**`, and on every pull request; the mod gates run in their own `mod` job, blocking on Claude Code 2.1.318 and 2.1.330 (pinned), plus a non-blocking `latest` canary:
 
 ```
 bash scripts/validate-kit.sh
@@ -132,7 +132,7 @@ scripts/test-docker-sweep.sh         fixture suite for the Docker sweep against 
 hooks/user-update-rules.txt          the user-update rules block, defined once — printed by the SessionStart hook, embedded by the output style
 hooks/style-plugins.txt              registry of plugins that inject a competing output style (install/upgrade offer to disable them per user)
 hooks/register.tsx                   the marvin hooks module (named under `modules` in the hook registration); registers the kit core section and the Questions sidebar's parts (its session.start hook also publishes the persona registry)
-hooks/register.test.ts               test that the module hooks the question tools, run by `claude plugin test .` (CI job `mod`, non-blocking until its first green run)
+hooks/register.test.ts               test that the module hooks the question tools, run by `claude plugin test .` (CI job `mod`, on Claude Code 2.1.318 and 2.1.330)
 hooks/kitcore.ts                     the kit core in force every turn: a `prompt.compose` hook appends `<session root>/.marvin/CLAUDE.marvin.md` as one `session` system-prompt section (`marvin:kit-core`; the session's worktree, not the main checkout; regular file inside that root, ≤32 KB, cached by mtime; none on a `bare` or `teammate` render, kept on an SDK host's `sdk-preset`), and `classic.SessionStart` marks the SessionStart hook's input, only when that section will be there, so its fallback stays quiet
 hooks/kitcore.test.ts                kit-core suite through the engine: present, absent, session root over the main checkout, oversized, symlink out of the root, not a file, mtime cache, failure isolation, bare/teammate/sdk-preset renders, the SessionStart mark only with the section
 hooks/questions/store.ts             the question store: `.marvin/questions/Q<n>.md` files (project-wide numbers claimed atomically in `<git common dir>/marvin-questions/`, never committed; HMAC fingerprint; secret refusal; no read, write or delete through a link; fleet-scoped listing)
