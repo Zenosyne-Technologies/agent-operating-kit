@@ -2,6 +2,18 @@
 
 What changed in each Marvin release, newest first, in fixed categories — Action needed is what you must do after upgrading. Ask Marvin "what's new" (`/marvin:whats-new`) for the changes between your project's version and the latest. Full release notes: `docs/release-notes/`.
 
+## [0.45.1] — 2026-11-30
+
+### Fixed
+- The Questions sidebar's prompt-band row (`❓ <N> open questions`) is drawn last again on Claude Code 2.1.330 and later. The band became one row per plugin there, and the mod now orders it with an `AbovePromptList` hook. Claude Code 2.1.318 is unchanged.
+- The mod's tests type-check on Claude Code 2.1.330: answer routing asks only for `prompt.submit`, and the test call sites are spelled for both engines.
+
+### Changed
+- Factory: the CI `mod` job is pinned to Claude Code 2.1.318 and 2.1.330 and blocks. A non-blocking `latest` leg is a canary for the next engine change.
+
+### Action needed
+- Update the plugin and start a new session. Nothing to run in the project.
+
 ## [0.45.0] — 2026-11-30
 
 ### Added
