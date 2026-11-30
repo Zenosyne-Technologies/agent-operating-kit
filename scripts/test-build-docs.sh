@@ -5,6 +5,9 @@
 # file:line; a YAML header never leaks into a page; every real release note, upgrade note and the CHANGELOG renders;
 # CRLF input renders byte-identically.
 # AOS-306 adds the concept pages: tier marking, the inspector's data, the old-anchor redirect, the sidebar's in-page headings.
+# AOS-335 replaces the top nav and the per-section sidebar with one contents tree on every page (groups in TREE order,
+# the current page expanded to its h2s, Releases capped at the newest five) and condenses Settings, Skills & commands and
+# Reference to one line per item (_one_line, _setting_line; nothing left is a BuildError).
 # AOS-307 adds Home (links, the 30-second map, the wireframe grid), Getting started, the slim README (its anchors,
 # suite list and counts), rules 8/10/11 naming the site in CLAUDE.md and AGENTS.md, and the widened marketplace scan.
 # AOS-305 adds the rule-11 galleries (docs/images/<feature>/captions.md -> a See it in Claude Code section, inline shot markers) and the Mods page.
@@ -306,20 +309,29 @@ JSON
   for f in .DS_Store Thumbs.db desktop.ini ._index.html assets/.DS_Store images/.DS_Store images/demo/.DS_Store images/demo/._x.png images/demo/Thumbs.db; do [ "$(cat "$d/docs/$f" 2>/dev/null)" = junk ] || return 1; done
   [ ! -e "$d/docs/assets/._site.css" ]
 }
-# fx_unreachable: a registered page nothing links to (not in the nav, not in a sidebar section, not linked from a body)
-# fails the build naming it; linking it from Home makes it reachable.
+# fx_unreachable: the tree lists every page but those past a capped group's limit (Releases: its first page and five more).
+# A sixth release page nothing else links to fails the build naming it; linking it from Home makes it reachable.
 fx_unreachable() {
-  local d="$WORK/fx-unreach"; mkrepo "$d"; printf '<h1>Other</h1>\n' > "$d/site/other.html"
+  local d="$WORK/fx-unreach" i; mkrepo "$d"; mkdir -p "$d/site/rel"; printf '<h1>All</h1>\n' > "$d/site/rel/index.html"
+  for i in 1 2 3 4 5 6; do printf '<h1>R%s</h1>\n' "$i" > "$d/site/rel/r$i.html"; done
   cat > "$d/site/pages.json" <<'JSON'
 [
   {"path": "index.html", "title": "Home", "section": "home", "order": 0, "source": "hand"},
   {"path": "concepts/x.html", "title": "Concept X", "section": "concepts", "order": 1, "source": "hand"},
-  {"path": "other.html", "title": "Other", "section": "home", "order": 5, "source": "hand"}
+  {"path": "rel/index.html", "title": "Releases", "section": "releases", "order": 0, "source": "hand"},
+  {"path": "rel/r1.html", "title": "R1", "section": "releases", "order": 1, "source": "hand"},
+  {"path": "rel/r2.html", "title": "R2", "section": "releases", "order": 2, "source": "hand"},
+  {"path": "rel/r3.html", "title": "R3", "section": "releases", "order": 3, "source": "hand"},
+  {"path": "rel/r4.html", "title": "R4", "section": "releases", "order": 4, "source": "hand"},
+  {"path": "rel/r5.html", "title": "R5", "section": "releases", "order": 5, "source": "hand"},
+  {"path": "rel/r6.html", "title": "R6", "section": "releases", "order": 6, "source": "hand"}
 ]
 JSON
-  OUT=$(python3 "$MOD" --root "$d" 2>&1); [ "$?" = 2 ] && printf '%s' "$OUT" | grep -Fq 'other.html: no other page links to it' || return 1
-  printf '<h1>Home</h1>\n<p><a href="other.html#top">other</a></p>\n' > "$d/site/index.html"
-  sbuild "$d"
+  OUT=$(python3 "$MOD" --root "$d" 2>&1); [ "$?" = 2 ] && printf '%s' "$OUT" | grep -Fq 'rel/r6.html: no other page links to it' || return 1
+  printf '%s' "$OUT" | grep -Fq 'releases: first page + 5' || return 1
+  printf '<h1>Home</h1>\n<p><a href="rel/r6.html#top">r6</a></p>\n' > "$d/site/index.html"
+  sbuild "$d" || return 1
+  grep -Fq '<a href="../rel/r6.html" aria-current="page">R6</a>' "$d/docs/rel/r6.html" && ! grep -Fq 'r6.html' "$d/docs/rel/r1.html"
 }
 # regfail <name> <pages.json text> <message>: the registry exits 2 with that message (each schema guard has its own).
 regfail() {
@@ -351,11 +363,42 @@ OUT=$(cat "$R/docs/concepts/x.html"); has 'href="../assets/site.css"'; has 'src=
 if grep -rqE '(href|src)="/' "$R/docs"; then bad "a root-absolute href/src in the output"; else ok "no root-absolute href/src anywhere"; fi
 fx_abs_link && ok "a root-absolute link in a source is a BuildError (exit 2)" || bad "fx_abs_link"
 
-hd "build: nav active"
-OUT=$(cat "$R/docs/index.html"); has '<a href="index.html" aria-current="page">Home</a>'; has '<a href="concepts/x.html">Concepts</a>'; lacks 'Settings'
-OUT=$(cat "$R/docs/concepts/x.html"); has '<a href="../concepts/x.html" aria-current="page">Concepts</a>'; has '<a href="../index.html">Home</a>'
-has '<aside class="sidebar">'; has '<li><a href="../concepts/x.html" aria-current="page">Concept X</a></li>'
-OUT=$(cat "$R/docs/index.html"); lacks '<aside'
+hd "build: contents tree on every page"
+OUT=$(cat "$R/docs/index.html")
+has $'<aside class="sidebar">\n<details class="toc">\n<summary>Contents</summary>\n<nav aria-label="Contents">\n<ul class="tree">'
+has '<li class="tree__section is-current"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="index.html" aria-current="page">Home</a></li></ul></li>'
+has '<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="concepts/x.html">Concept X</a></li></ul></li>'
+lacks '<details class="toc" open'; lacks 'top-nav'; lacks 'Settings'; lacks 'aria-label="Primary"'
+has '<a class="brand" href="index.html">Marvin</a>'; has '<a class="gh-link" href="https://github.com/Zenosyne-Technologies/agent-operating-kit">GitHub</a>'
+OUT=$(cat "$R/docs/concepts/x.html")
+has '<li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li></ul></li>'
+has '<li class="tree__section is-current"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/x.html" aria-current="page">Concept X</a></li></ul></li>'
+fx_tree_groups() {   # every section, in TREE order under its label; Home and Getting started share Start; index pages renamed
+  local d="$WORK/fx-tree" s; mkrepo "$d"; mkdir -p "$d/site/mods" "$d/site/releases"
+  for s in start.html mods/index.html mods/m.html releases/index.html ref.html; do printf '<h1>P</h1>\n' > "$d/site/$s"; done
+  cat > "$d/site/pages.json" <<'JSON'
+[
+  {"path": "releases/index.html", "title": "Releases", "section": "releases", "order": 0, "source": "hand"},
+  {"path": "mods/m.html", "title": "Mod M", "section": "mods", "order": 5, "source": "hand"},
+  {"path": "mods/index.html", "title": "Mods", "section": "mods", "order": 0, "source": "hand"},
+  {"path": "ref.html", "title": "Ref", "section": "reference", "order": 0, "source": "hand"},
+  {"path": "concepts/x.html", "title": "Concept X", "section": "concepts", "order": 1, "source": "hand"},
+  {"path": "start.html", "title": "Getting started", "section": "start", "order": 0, "source": "hand"},
+  {"path": "index.html", "title": "Home", "section": "home", "order": 0, "source": "hand"}
+]
+JSON
+  sbuild "$d" || return 1
+  local got; got=$(grep -o 'tree__label">[^<]*\|<a href="[^"#]*"[^>]*>[^<]*' "$d/docs/mods/m.html" | sed 's/.*>//' | tr '\n' '|')
+  [ "$got" = "Start|Home|Getting started|Concepts|Concept X|Reference|Ref|Mods|Overview|Mod M|Releases|All releases|" ] || { echo "$got"; return 1; }
+  grep -c 'aria-current="page"' "$d/docs/mods/m.html" | grep -qx 1
+}
+fx_tree_groups && ok "groups in TREE order with their labels, pages in page order, one current page, index pages renamed" || bad "fx_tree_groups"
+python3 - "$MOD" <<'PY2' && ok "TREE covers every registry section exactly once, in SECTIONS order" || bad "TREE and SECTIONS drifted"
+import sys, importlib.util as u
+s = u.spec_from_file_location("bd", sys.argv[1]); m = u.module_from_spec(s); sys.modules["bd"] = m; s.loader.exec_module(m)
+flat = [sec for _label, secs in m.TREE for sec in secs]
+assert flat == list(m.SECTIONS), (flat, m.SECTIONS)
+PY2
 
 hd "build: deterministic"
 cp -R "$R/docs" "$WORK/r1-first"; sbuild "$R"
@@ -634,6 +677,24 @@ fx_binary_asset && ok "woff2 bytes survive the build and a CR-only drift reports
 hd "theme: site.js scroll-spy"
 JS="$ROOT/site/assets/site.js"
 OUT=$(cat "$JS"); has 'IntersectionObserver'; has 'function initScrollSpy'; has '.sidebar'
+has 'function initToc'; has 'window.matchMedia("(min-width: 900px)")'; has 'toc.open = wide.matches'
+python3 - "$CSS" <<'PY2' && ok "tree CSS: a sticky column from 900px (toggle hidden), a closed Contents toggle below it, Emprove tokens only" || bad "tree CSS"
+import re, sys
+css = open(sys.argv[1], encoding="utf-8").read()
+def block(q):
+    i = css.index(q); j = css.index("{", i); d = 0
+    for k in range(j, len(css)):
+        d += {"{": 1, "}": -1}.get(css[k], 0)
+        if d == 0: return css[j:k]
+wide, narrow = block("@media (min-width: 900px)"), block("@media (max-width: 899.98px)")
+assert re.search(r"\.toc\[open\] > summary \{ display: none", wide) and "::details-content" in wide, "wide: toggle not hidden"
+assert re.search(r"\.toc > summary \{[^}]*display: flex", narrow), "narrow: no toggle"
+assert re.search(r"\.toc \{ position: static", narrow), "narrow: tree still sticky"
+assert re.search(r"\.toc \{ position: sticky", css) and re.search(r"\.toc nav \{[^}]*overflow-y: auto", css), "wide: not a sticky, self-scrolling column"
+tree = "".join(re.findall(r"\.tree[^{]*\{([^}]*)\}", css))
+assert not re.search(r"#[0-9A-Fa-f]{3,8}\b|rgba?\(", tree), "a raw colour in a tree rule (use the Emprove tokens)"
+assert "max-width: 70ch" in css, "body measure"
+PY2
 if grep -Eq '\b(import|require)\b|https?:' "$JS"; then bad "site.js pulls a dependency or a URL"; else ok "site.js is dependency-free"; fi
 
 hd "site: the real repo is fresh and hand sources name no model"
@@ -735,9 +796,19 @@ printf '%s' "$OUT" | grep '0.42.0' | grep -q 'badge--action' && ok "Action neede
 printf '%s' "$OUT" | grep '0.30.0' | grep -q 'badge--action' && bad "badge on 'None' action" || ok "no badge when Action needed starts with None"
 printf '%s' "$OUT" | grep '0.10.0' | grep -q 'badge--action' && bad "badge with no Action needed section" || ok "no badge without an Action needed section"
 fx_release_nav() { python3 "$MOD" --root "$R6" >/dev/null 2>&1; local f; f=$(grep -o 'releases/[^"]*' "$R6/docs/index.html" | head -1); [ "$f" = "releases/index.html" ]; }
-fx_release_nav && ok "the top-nav Releases item links the index (first page of the section)" || bad "nav does not reach releases/index.html"
-OUT=$(grep -o '<aside.*' "$R6/docs/releases/v0.42.0.html" | tr '<' '\n' | grep -o '>v[0-9.]*$' | tr '\n' ' ')
-[ "$OUT" = ">v0.42.0 >v0.30.0 >v0.26.1 >v0.10.0 >v0.9.0 " ] && ok "sidebar lists versions newest first, short labels" || bad "sidebar: $OUT"
+fx_release_nav && ok "the tree's Releases group opens with the index (first page of the section)" || bad "tree does not reach releases/index.html"
+# tree_rel <page>: the Releases group's entry labels, space-separated
+tree_rel() { sed -n '/<aside/,/<\/aside>/p' "$1" | grep -o 'Releases</span>.*' | grep -o '<a href="[^"#]*"[^>]*>[^<]*</a>' | sed 's/<\/a>$//; s/.*>//' | tr '\n' ' '; }
+OUT=$(tree_rel "$R6/docs/releases/v0.42.0.html")
+[ "$OUT" = "All releases v0.42.0 v0.30.0 v0.26.1 v0.10.0 v0.9.0 " ] && ok "tree: All releases, then versions newest first, short labels" || bad "tree: $OUT"
+OUT=$(tree_rel "$R6/docs/releases/earlier.html"); case "$OUT" in *"Earlier releases (≤0.21.x) ") ok "earlier.html is listed only when it is the current page";; *) bad "earlier tree: $OUT";; esac
+OUT=$(tree_rel "$R6/docs/releases/v0.30.0.html"); case "$OUT" in *Earlier*) bad "earlier listed on another page";; *) ok "earlier.html is past the cap on other pages";; esac
+R6c="$WORK/r6c"; mkrel "$R6c"; printf '# Upgrade to v0.27.0\n\nx\n' > "$R6c/upgrades/v0.27.0.md"; rel "$R6c"
+OUT=$(tree_rel "$R6c/docs/releases/v0.42.0.html")
+[ "$OUT" = "All releases v0.42.0 v0.30.0 v0.27.0 v0.26.1 v0.10.0 " ] && ok "six versions: the tree shows the newest five" || bad "capped tree: $OUT"
+OUT=$(tree_rel "$R6c/docs/releases/v0.9.0.html")
+[ "$OUT" = "All releases v0.42.0 v0.30.0 v0.27.0 v0.26.1 v0.10.0 v0.9.0 " ] && ok "an older release adds itself to the tree" || bad "older release tree: $OUT"
+grep -Fq 'href="../releases/v0.9.0.html" aria-current="page">v0.9.0</a>' "$R6c/docs/releases/v0.9.0.html" && ok "the older release is the current entry" || bad "older release not marked current"
 
 hd "releases: links"
 OUT=$(page "$R6" v0.42.0.html)
@@ -883,13 +954,18 @@ G="$WORK/g1"; mkgen "$G"; OUT=$(python3 "$MOD" --root "$G" 2>&1); RC=$?; rc 0
 OUT=$(gpage "$G" settings.html)
 has '<h2 id="behaviour">Behaviour</h2>'; has '<h2 id="install">Set at install</h2>'
 n=$(printf '%s' "$OUT" | grep -n -e 'id="behaviour"' -e 'id="install"' | cut -d: -f1 | tr '\n' ' '); set -- $n; [ "$1" -lt "$2" ] && ok "Behaviour comes first" || bad "group order ($n)"
-has '<tr id="update_gate"><td><code>update_gate</code></td><td><code>advise</code></td>'
-has 'href="reference.html#fleet"'; has 'href="reference.html#codex-review"'; has 'href="reference.html#security"'
+has '<tr id="update_gate"><td><code>update_gate</code></td><td><code>advise</code></td><td>Sets the update check (<code>advise</code> | <code>block</code>).</td></tr>'
+has '<tr id="ticket_lint"><td><code>ticket_lint</code></td><td><code>block</code></td><td>Sets the label check.</td></tr>'
+has '<th>Key</th><th>Default</th><th>What it does</th>'
+has 'href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/PROJECT-INFO.md"'
+lacks 'reference.html#'; lacks '.marvin/agents/'; lacks 'security.md'
 has '<tr id="project"><td><code>project</code></td><td>set at install</td><td>The name.</td></tr>'
 has '<tr id="model_profile">'
 printf '%s' "$OUT" | grep 'id="fleet_max_children"' | grep -q 'badge badge--optional">optional' && ok "commented key carries the optional badge" || bad "no optional badge"
+printf '%s' "$OUT" | grep 'id="fleet_max_children"' | grep -Fq '<td>An optional override.</td>' && ok "a 'is X' clause reads as X, one sentence" || bad "fleet_max_children line"
 printf '%s' "$OUT" | grep 'id="ticket_lint"' | grep -q 'optional' && bad "badge on a plain key" || ok "no badge on a plain key"
 printf '%s' "$OUT" | grep 'id="update_gate"' | grep -q 'fleet_max' && bad "update_gate row carries another key's clause" || ok "a shared bullet is cut to the clause naming the key"
+n=$(printf '%s' "$OUT" | grep -c '<tr id='); [ "$n" = 6 ] && ok "one row per key (6)" || bad "row count $n"
 printf '%s' "$OUT" | grep 'id="fleet_max_children"' | grep -q '<code>3</code>' && ok "optional key shows the template value" || bad "optional default"
 lacks 'a comment, not a key'; lacks '<tr id="Optional"'
 OUT=$(python3 "$MOD" --root "$G" --check 2>&1); RC=$?; rc 0
@@ -947,6 +1023,49 @@ fx_table_row_width() {
   local d="$WORK/fx-tw"; mkgen "$d"; sed -i.bak 's/^| micro | Mod Four | 1M | `low` | `D` | none |/| micro | Mod Four | 1M | `low` | `D` | none | extra |/' "$d/templates/marvin/agents/model-profile.md"
   OUT=$(python3 "$MOD" --root "$d" 2>&1); [ "$?" = 2 ] && printf '%s' "$OUT" | grep -Fq 'table row has'
 }
+fx_one_line_empty() {   # a bullet that is only its key and a guide reference leaves nothing to show: fail loud, never an empty cell
+  local d="$WORK/fx-ol"; mkgen "$d"; sed -i.bak 's/^- `ticket_lint` sets the label check.*/- `ticket_lint` — `.marvin\/agents\/fleet.md`/' "$d/templates/marvin/PROJECT-INFO.md"
+  OUT=$(python3 "$MOD" --root "$d" 2>&1); [ "$?" = 2 ] && printf '%s' "$OUT" | grep -Fq 'PROJECT-INFO.md: `ticket_lint`: nothing is left' || return 1
+  mkgen "$d"; printf -- '---\ndescription: "[](x.html)"\n---\n' > "$d/commands/blank.md"
+  OUT=$(python3 "$MOD" --root "$d" 2>&1); [ "$?" = 2 ] && printf '%s' "$OUT" | grep -Fq 'commands/blank.md: nothing is left'
+}
+hd "one line: the shortening rules"
+python3 - "$MOD" <<'PY2' && ok "first sentence, links and emphasis dropped, a long sentence cut at its first standalone dash clause, never mid-word" || bad "_one_line rules"
+import sys, importlib.util as u
+s = u.spec_from_file_location("bd", sys.argv[1]); m = u.module_from_spec(s); sys.modules["bd"] = m; s.loader.exec_module(m)
+L = lambda x: m._one_line(x, "t")
+cases = {
+    "One thing. Two things.": "One thing.",
+    "Shipped in v0.21.0. Next one": "Shipped in v0.21.0.",
+    "e.g. lower case goes on. End": "E.g. lower case goes on.",
+    "Keeps `a. B` code whole. Next": "Keeps `a. B` code whole.",
+    "Keeps (a. B) parens whole. Next": "Keeps (a. B) parens whole.",
+    "See [the page](x.html) and *this*": "See the page and this.",
+    "no full stop at all": "No full stop at all.",
+    "Alpha beta gamma delta — and then many words that go on and on and on past the word limit here": "Alpha beta gamma delta.",
+    "Do it — the rest of a long sentence that goes on and on and on and on well past the limit": "Do it — the rest of a long sentence that goes on and on and on and on well past the limit.",
+    "Make the page from the template, or — if it exists — check it against all of the repo facts and fix": "Make the page from the template.",
+    "Short head — tail": "Short head — tail.",
+}
+for k, v in cases.items():
+    assert L(k) == v, (k, L(k), v)
+S = m._setting_line
+sc = [
+    ("a", "`a` (`x` | `y`), `b` (`z`) and `c` (`w`) set the thing — `.marvin/agents/t.md`", "Sets the thing (`x` | `y`)."),
+    ("c", "`a` (`x` | `y`), `b` (`z`) and `c` (`w`) set the thing — `.marvin/agents/t.md`", "Sets the thing (`w`)."),
+    ("k", "`k` sets the check (`p` | `q`; absent = `p`) — `.marvin/agents/k.md`", "Sets the check (`p` | `q`)."),
+    ("k", "`k` sets the check (`p` | `q`, `.marvin/agents/k.md` *Enforcement*)", "Sets the check (`p` | `q`)."),
+    ("f", "`f` (1–9) and `g` (0–9) are optional overrides for `.marvin/agents/fleet.md` / `fleet-child.md`", "Optional overrides for fleet (1–9)."),
+]
+for key, clause, want in sc:
+    assert S(key, clause, "t") == want, (key, S(key, clause, "t"), want)
+for bad in ("", "   ", "[](x.html)", "— —"):
+    try: L(bad)
+    except m.BuildError as e: assert "nothing is left" in str(e)
+    else: raise AssertionError(f"no BuildError for {bad!r}")
+PY2
+fx_one_line_empty && ok "a description that shortens to nothing exits 2 naming its file and key" || bad "fx_one_line_empty"
+
 hd "settings and profile parsers: structural errors"
 fx_pi_frontmatter_missing && ok "PROJECT-INFO without frontmatter exits 2" || bad "fx_pi_frontmatter_missing"
 fx_pi_frontmatter_unterminated && ok "unterminated PROJECT-INFO frontmatter exits 2" || bad "fx_pi_frontmatter_unterminated"
@@ -956,22 +1075,24 @@ fx_table_row_width && ok "a profile table row with the wrong cell count exits 2"
 
 hd "skills: list"
 OUT=$(gpage "$G" skills.html)
-has '<code>/marvin:alpha</code>'; has '<code>&lt;x|y&gt; [--z]</code>'; has '<code>/marvin:beta</code>'; has 'A command.'
-n=$(printf '%s' "$OUT" | grep -o '/marvin:[a-z-]*' | tr '\n' ' '); [ "$n" = "/marvin:alpha /marvin:beta " ] && ok "sorted by name" || bad "skills order: $n"
+has '<tr id="alpha"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/skills/alpha/SKILL.md"><code>/marvin:alpha</code></a></td><td>Does alpha.</td></tr>'
+has '<tr id="beta"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/commands/beta.md"><code>/marvin:beta</code></a></td><td>A command.</td></tr>'
+has '<h2 id="group-skills">Skills</h2>'; has '<h2 id="group-commands">Commands</h2>'; has '<th>Command</th><th>What it does</th>'
+lacks '&lt;x|y&gt;'
+n=$(printf '%s' "$OUT" | grep -o '/marvin:[a-z-]*' | tr '\n' ' '); [ "$n" = "/marvin:alpha /marvin:beta " ] && ok "skills, then commands, each sorted by name" || bad "skills order: $n"
 fx_skill_description() {
   local d="$WORK/fx-sk"; mkgen "$d"; printf -- '---\nname: nodesc\n---\n' > "$d/commands/nodesc.md"
-  OUT=$(python3 "$MOD" --root "$d" 2>&1); [ "$?" = 2 ] && printf '%s' "$OUT" | grep -Fq 'nodesc'
+  OUT=$(python3 "$MOD" --root "$d" 2>&1); [ "$?" = 2 ] && printf '%s' "$OUT" | grep -Fq 'commands/nodesc.md: frontmatter needs a `description:`'
 }
 fx_skill_description && ok "a skill with no description exits 2" || bad "fx_skill_description"
 
 hd "reference: headers"
 OUT=$(gpage "$G" reference.html)
-has '<h3 id="fleet">Guide fleet</h3>'; has '<p>Summary of <code>fleet</code>.</p>'
-has 'href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/fleet.md"'
-has '<h3 id="codex-review">Codex lane brief — review</h3>'; has '<h3 id="security">Guide security</h3>'
-has 'blob/main/templates/marvin/agents/codex/review.md"'
-has 'updated 2026-01-02'; lacks 'INSTALL_DATE'
-n=$(printf '%s' "$OUT" | grep -o '<h[23] id="[^"]*"' | sed 's/.*id="//; s/"//' | tr '\n' ' ')
+has '<tr id="fleet"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/fleet.md">Guide fleet</a></td><td>Summary of <code>fleet</code>.</td></tr>'
+has '<tr id="codex-review"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codex/review.md">Codex lane brief — review</a></td><td>Lane.</td></tr>'
+has '<tr id="security">'; has '<th>Guide</th><th>What it covers</th>'
+lacks 'INSTALL_DATE'; lacks 'updated '; lacks '<h3'
+n=$(printf '%s' "$OUT" | grep -o '<h2 id="[^"]*"\|<tr id="[^"]*"' | sed 's/.*id="//; s/"//' | tr '\n' ' ')
 [ "$n" = "group-cascade security fleet group-other model-profile-codex model-profile zed group-codex-lanes codex-review codex-security " ] && ok "cascade order, then other (alphabetical), then Codex lanes" || bad "reference order: $n"
 fx_reference_header() {
   local d="$WORK/fx-rh"; mkgen "$d"; printf -- '---\ndoc: No summary\n---\n' > "$d/templates/marvin/agents/bad.md"
@@ -1089,7 +1210,7 @@ keys=[k for k in keys if k!="optional"]
 miss=[k for k in keys if f'<tr id="{k}">' not in s]; assert not miss,miss
 ref=(r/"docs/reference.html").read_text()
 for f in (r/"templates/marvin/agents").rglob("*.md"):
-    a=f.relative_to(r/"templates/marvin/agents").as_posix()[:-3].replace("/","-"); assert f'<h3 id="{a}">' in ref,a
+    a=f.relative_to(r/"templates/marvin/agents").as_posix()[:-3].replace("/","-"); assert f'<tr id="{a}">' in ref,a
 sk=(r/"docs/skills.html").read_text()
 for d in (r/"skills").iterdir():
     if (d/"SKILL.md").is_file(): assert f"/marvin:{d.name}</code>" in sk,d.name
@@ -1201,7 +1322,8 @@ h = open(sys.argv[1], encoding="utf-8").read()
 assert "<!--" not in h.split("<main", 1)[1], "marker left behind"
 inline = '<figure class="shot" id="demo-a-inline"><a class="shot__open" href="#demo-a"><img loading="lazy" src="../images/demo/a.png" width="30" height="20" alt="First shot"></a><figcaption>First shot</figcaption></figure>'
 assert inline in h
-assert h.index("Inline:") < h.index(inline) < h.index("See it in Claude Code")
+mn = h.split("<main", 1)[1]  # the tree above main lists the page's h2s, the gallery's among them
+assert mn.index("Inline:") < mn.index(inline) < mn.index("See it in Claude Code")
 assert h.count('id="demo-a"') == 1 and h.count('id="demo-a-inline"') == 1
 ids = re.findall(r'\sid="([^"]+)"', h)
 assert len(ids) == len(set(ids)), ids
@@ -1251,7 +1373,7 @@ cp -R "$ROOT/docs/images" "$MR/docs/images"
 python3 "$MOD" --root "$MR" >/dev/null 2>&1; [ "$?" = 0 ] && ok "the real tree builds" || bad "the real tree does not build"
 if grep -rl 'atlassian.net' "$MR/docs" "$ROOT/site" 2>/dev/null | grep -q .; then bad "atlassian.net found in the output or site/"; else ok "no output file or site source contains atlassian.net"; fi
 grep -Fq 'class="gallery"' "$MR/docs/mods/index.html" && bad "the real Mods page renders a gallery" || ok "the real Mods page renders no gallery (no feature folder yet)"
-grep -Fq 'href="../mods/index.html"' "$MR/docs/index.html" 2>/dev/null; grep -Fq 'mods/index.html' "$MR/docs/index.html" && ok "the nav links Mods" || bad "nav lacks Mods"
+grep -Fq 'href="../mods/index.html"' "$MR/docs/index.html" 2>/dev/null; grep -Fq 'mods/index.html' "$MR/docs/index.html" && ok "the tree links Mods" || bad "tree lacks Mods"
 
 # ---------------------------------------------------------------- concept pages (AOS-306)
 # The six Concepts pages are hand bodies in site/concepts/. Every tiered node in a diagram carries data-tier and a
@@ -1272,8 +1394,8 @@ for c in $CONCEPTS; do
   [ -f "$ROOT/site/concepts/$c.html" ] && ok "site/concepts/$c.html exists" || bad "site/concepts/$c.html missing"
   [ -f "$ROOT/docs/concepts/$c.html" ] && ok "docs/concepts/$c.html built" || bad "docs/concepts/$c.html not built"
 done
-OUT=$(cat "$ROOT/docs/settings.html" 2>/dev/null); has '<a href="concepts/lifecycle.html">Concepts</a>'
-OUT=$(cat "$ROOT/docs/concepts/sizing.html" 2>/dev/null); has '<a href="../concepts/lifecycle.html" aria-current="page">Concepts</a>'
+OUT=$(cat "$ROOT/docs/settings.html" 2>/dev/null); has '<span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="concepts/lifecycle.html">Lifecycle</a></li>'
+OUT=$(cat "$ROOT/docs/concepts/sizing.html" 2>/dev/null); has '<a href="../concepts/sizing.html" aria-current="page">Sizing</a><ul class="tree__headings">'
 if grep -REq 'https?://[^"]*atlassian|/Users/|/home/' "$ROOT"/site/concepts/*.html 2>/dev/null; then bad "a concept page carries a tracker link or a local path"; else ok "no tracker link or local path in site/concepts/"; fi
 
 # TIERS_PY <built page>...: every tiered node is marked and chipped, every chip is scoped, every persona's hand-marked
@@ -1403,7 +1525,7 @@ assert "location.replace(" in js
 PY
 OUT=$(sed -n '/function initOldAnchors/,/^});/p' "$JS"); has 'location.replace('; has 'rootPrefix() !== ""'; has 'index\.html'
 
-hd "sidebar: in-page headings"
+hd "tree: in-page headings"
 fx_toc() {
   local d="$WORK/fx-toc"; mkrepo "$d"
   printf '<h1>X</h1>\n<h2 id="alpha">Alpha <code>b</code> &amp; c</h2>\n<p>t</p>\n<h2 id="beta">Beta</h2>\n<h3 id="gamma">Gamma</h3>\n' > "$d/site/concepts/x.html"
@@ -1417,13 +1539,35 @@ fx_toc() {
 JSON
   sbuild "$d" || return 1
   OUT=$(cat "$d/docs/concepts/x.html")
-  printf '%s' "$OUT" | grep -Fq '<li><a href="../concepts/x.html" aria-current="page">Concept X</a><ul><li><a href="#alpha">Alpha b &amp; c</a></li><li><a href="#beta">Beta</a></li></ul></li><li><a href="../concepts/y.html">Concept Y</a></li>' || return 1
+  printf '%s' "$OUT" | grep -Fq '<li><a href="../concepts/x.html" aria-current="page">Concept X</a><ul class="tree__headings"><li><a href="#alpha">Alpha b &amp; c</a></li><li><a href="#beta">Beta</a></li></ul></li><li><a href="../concepts/y.html">Concept Y</a></li>' || return 1
   printf '%s' "$OUT" | grep -Fq 'href="#gamma"' && return 1
-  grep -Fq '<li><a href="../concepts/x.html">Concept X</a></li><li><a href="../concepts/y.html" aria-current="page">Concept Y</a><ul><li><a href="#why">Why</a></li></ul></li>' "$d/docs/concepts/y.html"
+  grep -Fq '<li><a href="../concepts/x.html">Concept X</a></li><li><a href="../concepts/y.html" aria-current="page">Concept Y</a><ul class="tree__headings"><li><a href="#why">Why</a></li></ul></li>' "$d/docs/concepts/y.html" || return 1
+  grep -Fq '<a href="../index.html">Home</a></li>' "$d/docs/concepts/y.html"
 }
-fx_toc && ok "the current concept page's h2s nest under its sidebar entry, other entries stay flat" || bad "fx_toc"
-OUT=$(cat "$ROOT/docs/concepts/lifecycle.html" 2>/dev/null); has 'aria-current="page">Lifecycle</a><ul><li><a href="#'
-OUT=$(cat "$ROOT/docs/releases/index.html" 2>/dev/null); lacks '<ul><li><a href="#'
+fx_toc && ok "the current page's h2s nest under its tree entry, other entries stay flat" || bad "fx_toc"
+OUT=$(cat "$ROOT/docs/concepts/lifecycle.html" 2>/dev/null); has 'aria-current="page">Lifecycle</a><ul class="tree__headings"><li><a href="#'
+OUT=$(cat "$ROOT/docs/releases/index.html" 2>/dev/null); lacks '<ul class="tree__headings">'
+OUT=$(cat "$ROOT/docs/settings.html" 2>/dev/null); has 'aria-current="page">Settings</a><ul class="tree__headings"><li><a href="#behaviour">Behaviour</a></li><li><a href="#install">Set at install</a></li></ul>'
+OUT=$(cat "$ROOT/docs/skills.html" 2>/dev/null); has 'aria-current="page">Skills &amp; commands</a><ul class="tree__headings"><li><a href="#group-skills">Skills</a></li><li><a href="#group-commands">Commands</a></li></ul>'
+OUT=$(cat "$ROOT/docs/reference.html" 2>/dev/null); has 'aria-current="page">Guides</a><ul class="tree__headings"><li><a href="#group-cascade">Rules cascade</a></li>'
+OUT=$(cat "$ROOT/docs/index.html" 2>/dev/null); has '<a href="index.html" aria-current="page">Home</a>'
+python3 - "$ROOT" <<'PY2' && ok "every built page carries the tree: one current entry (itself), no top nav, Releases capped at the index and five" || bad "a built page's tree is wrong"
+import json, re, sys, pathlib, posixpath
+root = pathlib.Path(sys.argv[1]); docs = root / "docs"; bad = []
+for f in sorted(docs.rglob("*.html")):
+    rel = f.relative_to(docs).as_posix()
+    if rel.split("/")[0] in ("images", "release-notes", "decisions", "superpowers"): continue
+    t = f.read_text(encoding="utf-8")
+    m = re.search(r'<aside class="sidebar">\n<details class="toc">\n<summary>Contents</summary>\n<nav aria-label="Contents">(.*?)</nav>\n</details>\n</aside>', t, re.S)
+    if not m: bad.append(f"{rel}: no tree"); continue
+    cur = re.findall(r'<a href="([^"]+)" aria-current="page">', m.group(1))
+    if len(cur) != 1 or posixpath.normpath(posixpath.join(posixpath.dirname(rel), cur[0])) != rel: bad.append(f"{rel}: current {cur}")
+    if "top-nav" in t: bad.append(f"{rel}: top nav left")
+    g = re.search(r'Releases</span><ul class="tree__pages">(.*?)</ul></li>$', m.group(1), re.M)
+    n = len(re.findall(r'<li><a href="[^"#]*releases/', g.group(1))) if g else 0
+    if not 6 <= n <= 7: bad.append(f"{rel}: {n} release entries")
+print(bad[:10]); sys.exit(1 if bad else 0)
+PY2
 
 hd "concepts: guide links resolve"
 python3 - "$ROOT" <<'PY' && ok "every Around-the-loop card cites its guide, and every ../reference.html# link on a concept page resolves" || bad "a concept page cites a missing guide anchor"
@@ -1683,6 +1827,7 @@ MUTATIONS=(
   "page-unreachable:fx_unreachable"
   "settings-bullet-wrap:fx_settings_bullet_wrap"
   "changelog-heading:fx_changelog_heading"
+  "one-line-empty:fx_one_line_empty"
 )
 mutate() {  # mutate <guard> <fixture>
   local g="$1" fx="$2" d="$WORK/mut-$1"
