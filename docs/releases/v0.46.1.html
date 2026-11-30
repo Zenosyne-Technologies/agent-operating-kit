@@ -49,7 +49,12 @@
 <li><code>upgrades/v0.46.1.md</code> and the <code>CHANGELOG.md</code> section.</li>
 <li>Gates: <code>validate-kit.sh</code> all checks, every <code>scripts/test-*.sh</code>, and <code>build-docs.sh --check</code>, run on <code>release/0.46.1</code>. The new <code>one-line-empty</code> guard is mutation-tested inside <code>test-build-docs.sh</code>. No migration script or template changed.</li>
 <li>Browser check of every page at 1280 and 375: no sideways page scroll, the tree is correct on each page, the toggle works on phones, and no diagram breaks a word mid-way.</li>
-<li><strong>Pending:</strong> live acceptance after Pages rebuilds <code>main</code>.</li>
+<li>Live acceptance, 2026-11-30, after Pages deployed <code>main</code> 0e07c85: PASS.
+<ul>
+<li>The root and all 80 pages return 200 and are byte-identical to <code>docs/</code> at 0e07c85, each with the contents tree. One page returned a transient CDN 503; it was 200 on three retries.</li>
+<li>In a browser, the tree shows Start, Concepts, Reference, Mods and Releases, and the current page is expanded to its headings.</li>
+<li><code>…/#ladder</code>, <code>#stair</code>, <code>#signals</code>, <code>#lanes</code>, <code>#around</code> and <code>#insp</code> land on their concept pages.</li>
+</ul></li>
 </ul>
 <p>This note's <code>scope:</code> was derived over <code>v0.46.0..HEAD</code> (<code>git log --no-merges</code>), <code>AOS-</code> prefixes deduplicated.</p>
 <section class="release-block release-block--upgrade">
