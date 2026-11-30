@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+import { AGENT, ISSUE } from './store'
 import { World } from './test-world'
 
 const OPEN = 'mcp__marvin__questions_open'
@@ -34,6 +35,17 @@ test('tools: the four tools are registered in the prompt, naming questions.md', 
     expect(t.isDeferred).toBe(false)
     expect(t.description).toContain('questions.md')
   }
+})
+
+test('tools: the questions_open schema patterns equal the runtime rules', async ($, on) => {
+  const w = new World()
+  await start($, w, on)
+  const props = (w.registered.find(t => t.name === 'questions_open')!.inputSchema as any).properties
+  expect(props.issue.pattern).toBe(ISSUE.source)
+  expect(props.agent.pattern).toBe(AGENT.source)
+  expect(props.agent.maxLength).toBe(40)
+  expect(new RegExp(props.issue.pattern).test('42')).toBe(true)
+  expect(new RegExp(props.issue.pattern).test('#42')).toBe(false)
 })
 
 test('tools: open/get', async ($, on) => {

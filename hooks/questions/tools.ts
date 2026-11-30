@@ -5,7 +5,10 @@
 import type { EngineInterface, On, ToolSpec } from 'claude-code'
 
 import {
+  AGENT,
+  AGENT_MAX,
   EPIC,
+  ISSUE,
   STEPS,
   listQuestions,
   openQuestion,
@@ -50,11 +53,15 @@ const SPECS: ToolSpec[] = [
         suggested: { type: 'integer', minimum: 1, maximum: 4, description: 'The suggested option, 1-based.' },
         epic: { type: 'string', description: 'The epic key it belongs to; a fleet child defaults to its own.' },
         gate: { type: 'boolean', description: GATE },
-        issue: { type: 'string', description: 'The tracker issue it comes from (AOS-337); display-only.' },
+        issue: {
+          type: 'string',
+          pattern: ISSUE.source,
+          description: 'The tracker issue it comes from: a key (AOS-337) or an issue number (42); display-only.',
+        },
         issue_title: { type: 'string', maxLength: 80, description: "That issue's title; display-only." },
         issue_url: { type: 'string', maxLength: 300, description: "That issue's https URL; display-only." },
         step: { type: 'string', enum: [...STEPS], description: 'The lifecycle step it comes from; display-only.' },
-        agent: { type: 'string', description: 'Who asks: orchestrator or marvin:<persona>; display-only.' },
+        agent: { type: 'string', maxLength: AGENT_MAX, pattern: AGENT.source, description: 'Who asks: orchestrator or marvin:<persona>; display-only.' },
         session_title: { type: 'string', maxLength: 60, description: "The session's title; display-only." },
       },
       required: ['brief', 'context', 'options', 'suggested'],

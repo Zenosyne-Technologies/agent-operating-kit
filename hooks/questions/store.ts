@@ -56,6 +56,8 @@ const CLAIM_DIR = 'marvin-questions'
 const FP_KEY = 'questions.fpKey'
 const STATUSES = ['open', 'gate', 'answered'] as const
 export const EPIC = /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/
+/** A display-only issue: a tracker key (AOS-291) or a bare issue number (GitHub: 42). `epic` routes, so it keeps EPIC. */
+export const ISSUE = /^([A-Za-z][A-Za-z0-9]*-)?[0-9]+$/
 const CLAIM_TRIES = 20
 
 const SECRETS: readonly (readonly [string, RegExp])[] = [
@@ -67,21 +69,22 @@ const SECRETS: readonly (readonly [string, RegExp])[] = [
   ['password|secret|token', /(password|secret|token)\s*[:=]\s*\S+/i],
 ]
 
-const AGENT = /^(orchestrator|marvin:[a-z0-9][a-z0-9-]*)$/
+export const AGENT = /^(orchestrator|marvin:[a-z0-9][a-z0-9-]*)$/
+export const AGENT_MAX = 40
 const URL_MAX = 300
 const ISSUE_TITLE_MAX = 80
 const SESSION_TITLE_MAX = 60
 
 /** Why an origin is refused, else null: a tracker key, an https url, a known step and agent, bounded titles. */
 export function originProblem(o: Origin): string | null {
-  if (o.issue !== undefined && !EPIC.test(o.issue)) return 'issue must look like a tracker key (AOS-288)'
+  if (o.issue !== undefined && !ISSUE.test(o.issue)) return 'issue must be a tracker key (AOS-291) or an issue number (42)'
   if (o.issueUrl !== undefined && !(o.issueUrl.length <= URL_MAX && /^https:\/\/[^\s\x00-\x1f\x7f]+$/.test(o.issueUrl))) {
     return `issue_url must be an https URL of at most ${URL_MAX} characters`
   }
   if (o.issueUrl !== undefined && /^https:\/\/[^/?#]*@/.test(o.issueUrl)) return 'issue_url must not carry userinfo (user:pass@host)'
   if (o.step !== undefined && !STEPS.includes(o.step)) return `step must be one of ${STEPS.join(', ')}`
-  if (o.agent !== undefined && !(o.agent.length <= 40 && AGENT.test(o.agent))) {
-    return 'agent must be orchestrator or marvin:<persona> (at most 40 characters)'
+  if (o.agent !== undefined && !(o.agent.length <= AGENT_MAX && AGENT.test(o.agent))) {
+    return `agent must be orchestrator or marvin:<persona> (at most ${AGENT_MAX} characters)`
   }
   if (o.issueTitle !== undefined && o.issueTitle.length > ISSUE_TITLE_MAX) return `issue_title must be at most ${ISSUE_TITLE_MAX} characters`
   if (o.sessionTitle !== undefined && o.sessionTitle.length > SESSION_TITLE_MAX) {

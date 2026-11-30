@@ -522,6 +522,8 @@ test('store: origin validation', async () => {
   const $ = w.host()
   const bad: Record<string, unknown>[] = [
     { issue: 'AOS 1' },
+    { issue: '#42' },
+    { issue: 'AOS-' },
     { issueUrl: 'javascript:alert(1)' },
     { issueUrl: 'http://x' },
     { issueUrl: 'https://' + 'a'.repeat(300) },
@@ -538,6 +540,14 @@ test('store: origin validation', async () => {
   }
   expect([...w.files.keys()].filter(f => f.endsWith('.md'))).toEqual([])
   expect(await openQuestion($, { ...ASK, agent: 'orchestrator', step: 'docs' }, 'session-A')).toEqual({ q: 1 })
+})
+
+test('store: a GitHub issue number is a valid display-only issue', async () => {
+  const w = new World()
+  const $ = w.host()
+  expect(await openQuestion($, { ...ASK, issue: '42' }, 'session-A')).toEqual({ q: 1 })
+  expect((await listQuestions($)).map(x => [x.q, x.issue, x.trusted])).toEqual([[1, '42', true]])
+  expect(await openQuestion($, { ...ASK, issue: 'AOS-291' }, 'session-A')).toEqual({ q: 2 })
 })
 
 test('store: fingerprint covers origin', async () => {
