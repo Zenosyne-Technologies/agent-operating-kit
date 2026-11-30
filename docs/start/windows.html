@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="generator" content="marvin build-docs">
+<title>Windows &amp; portability - Marvin</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="../index.html">Marvin</a>
+<a class="gh-link" href="https://github.com/Zenosyne-Technologies/agent-operating-kit">GitHub</a>
+</header>
+<div class="layout">
+<aside class="sidebar">
+<details class="toc">
+<summary>Contents</summary>
+<nav aria-label="Contents">
+<ul class="tree">
+<li class="tree__section is-current"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html" aria-current="page">Windows &amp; portability</a><ul class="tree__headings"><li><a href="#windows">On Windows</a></li><li><a href="#status">Status</a></li><li><a href="#portability">Portability</a></li></ul></li></ul></li>
+<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.46.0.html">v0.46.0</a></li><li><a href="../releases/v0.45.1.html">v0.45.1</a></li><li><a href="../releases/v0.45.0.html">v0.45.0</a></li><li><a href="../releases/v0.44.0.html">v0.44.0</a></li><li><a href="../releases/v0.43.1.html">v0.43.1</a></li></ul></li>
+</ul>
+</nav>
+</details>
+</aside>
+<main id="main">
+<p class="eyebrow">Getting started</p>
+<h1>Windows and portability</h1>
+<p class="lede">The hooks and helper scripts are bash. On Windows they run through Git Bash, from the desktop app or the CLI.</p>
+
+<h2 id="windows">On Windows</h2>
+<ol class="steps">
+<li><b>Install Git for Windows</b><p>Keep its default "Git from the command line and also from 3rd-party software" option.</p></li>
+<li><b>Keep LF line endings</b><p>Set <code>core.autocrlf=false</code>. A CRLF-mangled bash script fails. A <code>.gitattributes</code> pins <code>*.sh</code> and <code>hooks/*.json</code> to LF anyway.</p></li>
+<li><b>Install the plugin</b><p>As under <a href="../start.html#install">Install</a>.</p></li>
+</ol>
+
+<h2 id="status">Status</h2>
+<ul>
+<li>Paths like <code>C:\x\y</code>, <code>C:/x/y</code> and <code>/c/x/y</code> are meant to compare as the same path.</li>
+<li>A <code>windows-latest</code> CI job runs six test suites under Git Bash. Its first run is pending.</li>
+<li>Until that job goes green once, Windows support is untested.</li>
+</ul>
+
+<h2 id="portability">Portability</h2>
+<table class="oneline-table" aria-label="Portability">
+<thead><tr><th>Part</th><th>How it stays portable</th></tr></thead>
+<tbody>
+<tr><td>Models</td><td>Templates name tiers. Only <code>model-profile.md</code> and <code>model-profile-codex.md</code> name models (<a href="../start.html#profiles">profiles</a>).</td></tr>
+<tr><td>Other models</td><td>Unsupported. Marvin says so once when its session model differs from the profile.</td></tr>
+<tr><td>Trackers</td><td>Confined to <code>templates/pm/&lt;tracker&gt;/</code> and one coordinates line in <code>ticket-filing.md</code>.</td></tr>
+<tr><td>A new tracker</td><td>One new folder, plus entries in <code>templates/pm/INSTALL.md</code>.</td></tr>
+<tr><td>Labels</td><td>Taxonomy carries over 1:1. <code>sev1</code>..<code>sev4</code> stay canonical everywhere.</td></tr>
+<tr><td>Three-level tools</td><td><a href="pm-tools.html#virtual-milestones">Virtual milestones</a>, convertible later.</td></tr>
+<tr><td>Attribution</td><td>Your choice at install: Claude Code's default, none, or "Emprove Marvin (Claude)".</td></tr>
+</tbody>
+</table>
+
+</main>
+</div>
+<footer class="site-footer"><p>Marvin, the Agentic Operating System.</p></footer>
+<script src="../assets/site.js" defer></script>
+</body>
+</html>

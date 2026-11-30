@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="generator" content="marvin build-docs">
+<title>Hooks - Marvin</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="../index.html">Marvin</a>
+<a class="gh-link" href="https://github.com/Zenosyne-Technologies/agent-operating-kit">GitHub</a>
+</header>
+<div class="layout">
+<aside class="sidebar">
+<details class="toc">
+<summary>Contents</summary>
+<nav aria-label="Contents">
+<ul class="tree">
+<li class="tree__section is-current"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html" aria-current="page">Hooks</a><ul class="tree__headings"><li><a href="#the-hooks">The hooks</a></li><li><a href="#guarantees">What they never do</a></li><li><a href="#turn-off">Turning them off</a></li></ul></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.46.0.html">v0.46.0</a></li><li><a href="../releases/v0.45.1.html">v0.45.1</a></li><li><a href="../releases/v0.45.0.html">v0.45.0</a></li><li><a href="../releases/v0.44.0.html">v0.44.0</a></li><li><a href="../releases/v0.43.1.html">v0.43.1</a></li></ul></li>
+</ul>
+</nav>
+</details>
+</aside>
+<main id="main">
+<p class="eyebrow">Getting started</p>
+<h1>What the plugin's hooks do</h1>
+<p class="lede">They act only in a project with a real <code>.marvin/</code> directory. Everywhere else they exit silently.</p>
+
+<h2 id="the-hooks">The hooks</h2>
+<table class="oneline-table" aria-label="Plugin hooks">
+<thead><tr><th>Hook</th><th>Runs on</th><th>What it does</th></tr></thead>
+<tbody>
+<tr id="session-start"><td>Session start</td><td class="mono">SessionStart</td><td>Flags version drift; adds the kit core when no mod does; adds the update rules under another output style.</td></tr>
+<tr id="enforcement"><td>User-update gate<br><small><a href="../settings.html#update_gate"><code>update_gate</code></a>: advise | block | off</small></td><td class="mono">UserPromptSubmit, Stop</td><td>Checks Marvin's messages against the update format.</td></tr>
+<tr><td>Sub-agent rules</td><td class="mono">SubagentStart</td><td>Gives every <code>marvin:*</code> persona a constant rules block.</td></tr>
+<tr><td>Sub-agent gate</td><td class="mono">SubagentStop</td><td>Sends back, once, a final message missing a reserved line or over 25 lines.</td></tr>
+<tr><td>Brief lint</td><td class="mono">PreToolUse on Agent</td><td>Advises when a brief lacks its run-report path, FINAL MESSAGE spec or DoD.</td></tr>
+<tr><td>Context ladder<br><small><a href="../settings.html#context_window_ktokens"><code>context_window_ktokens</code></a></small></td><td class="mono">PostToolUse, UserPromptSubmit</td><td>Speaks at 70 / 80 / 90 % of the window and the 400k / 700k budgets.</td></tr>
+<tr id="worktree-sweep"><td>Worktree marker and sweep<br><small><a href="../settings.html#worktree_sweep"><code>worktree_sweep</code></a>: on | check | off</small></td><td class="mono">SubagentStop, SessionStart</td><td>Marks agent worktrees as Marvin's, then removes finished marked ones.</td></tr>
+<tr id="run-state"><td>Run-state sync</td><td class="mono">SessionStart, PostToolUse, SubagentStop, Stop</td><td>Keeps ledgers, briefs and run reports in <code>.marvin/runs/&lt;session&gt;/&lt;KEY&gt;/</code>.</td></tr>
+<tr id="docker"><td>Docker sweep</td><td class="mono">SessionStart</td><td>Removes throwaway Docker resources whose worktree is gone.</td></tr>
+<tr><td>Docker lint<br><small><a href="../settings.html#docker_lint"><code>docker_lint</code></a>: advise | off</small></td><td class="mono">PreToolUse on Bash</td><td>Advises when a Docker command lacks Marvin's labels or a project name.</td></tr>
+<tr id="ticket-lint"><td>Ticket lint<br><small><a href="../settings.html#ticket_lint"><code>ticket_lint</code></a>: advise | block | off</small></td><td class="mono">PreToolUse on tracker writes</td><td>Checks a ticket's labels against the registry before it is written.</td></tr>
+</tbody>
+</table>
+<p>Each mode key lives in <code>.marvin/PROJECT-INFO.md</code> and is listed on <a href="../settings.html">Settings</a>.</p>
+
+<h2 id="guarantees">What they never do</h2>
+<ul>
+<li>Echo message, command or ticket content.</li>
+<li>Block on a parse failure.</li>
+<li>Touch a worktree Marvin did not mark, or a running container.</li>
+<li>Write through a symlink under <code>.marvin/</code>.</li>
+</ul>
+
+<h2 id="turn-off">Turning them off</h2>
+<p>A hook with a mode key turns off with <code>off</code>. Otherwise disable the whole plugin with <code>/plugin disable marvin</code>, or all hooks with <code>"disableAllHooks": true</code>. Editing <code>hooks/hooks.json</code> in the plugin cache does not survive an update.</p>
+<p class="hint">Details: <a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/hooks/hooks.json"><code>hooks/hooks.json</code></a>, <a href="../reference.html#worktrees"><code>worktrees.md</code></a>, <a href="../reference.html#ticket-filing"><code>ticket-filing.md</code></a>, <a href="../reference.html#tidying"><code>tidying.md</code></a>.</p>
+
+</main>
+</div>
+<footer class="site-footer"><p>Marvin, the Agentic Operating System.</p></footer>
+<script src="../assets/site.js" defer></script>
+</body>
+</html>

@@ -17,12 +17,41 @@ function rootPrefix() {
   return l ? l.getAttribute("href").slice(0, -"assets/site.css".length) : "";
 }
 
-/* ---- scroll-spy (AOS-302): highlight the .sidebar link whose target heading on this page is in view.
-   Only links that point at an element of the current page (a #fragment, same path) take part; the page links the
-   build writes are left alone. The active link gets .is-active (styled in site.css). */
+/* ---- contents tree (AOS-335): every page's .sidebar holds <details class="toc">. The build writes it closed, so
+   below 900px it is a "Contents" toggle that works with no script; from 900px CSS hides the toggle and shows the
+   tree, and this opens the details too (for browsers without ::details-content) and follows the width as it
+   changes. A link inside the tree closes the toggle on a narrow screen. On a wide screen the tree scrolls inside
+   itself, so the current page's entry is scrolled into the tree's view (the page itself never moves). */
+function offsetIn(box, el) { return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop; }
+function keepVisible(box, el) {
+  if (!box || !el || box.scrollHeight <= box.clientHeight) { return; }
+  var top = offsetIn(box, el), bottom = top + el.offsetHeight;
+  if (top < box.scrollTop + 8) { box.scrollTop = Math.max(0, top - 8); } else if (bottom > box.scrollTop + box.clientHeight - 8) { box.scrollTop = bottom - box.clientHeight + 8; }
+}
+marvinReady(function initToc() {
+  var toc = document.querySelector(".sidebar details.toc");
+  if (!toc || !window.matchMedia) { return; }
+  var wide = window.matchMedia("(min-width: 900px)");
+  var sync = function () { toc.open = wide.matches; };
+  sync();
+  if (wide.addEventListener) { wide.addEventListener("change", sync); } else if (wide.addListener) { wide.addListener(sync); }
+  toc.addEventListener("click", function (e) {
+    var a = e.target.closest ? e.target.closest("a") : null;
+    if (a && !wide.matches) { toc.open = false; }
+  });
+  var nav = toc.querySelector("nav");
+  var cur = nav ? nav.querySelector('[aria-current="page"]') : null;
+  if (cur && wide.matches && nav.scrollHeight > nav.clientHeight) { nav.scrollTop = Math.max(0, offsetIn(nav, cur) - nav.clientHeight / 3); }
+});
+
+/* ---- scroll-spy (AOS-302, every page since AOS-335): highlight the .sidebar link whose target heading on this page
+   is in view. Only links that point at an element of the current page (a #fragment, same path) take part; the page
+   links the build writes are left alone. The active link gets .is-active (styled in site.css) and is kept in view
+   inside the scrolling tree. */
 marvinReady(function initScrollSpy() {
   var sidebar = document.querySelector(".sidebar");
   if (!sidebar || !("IntersectionObserver" in window)) { return; }
+  var box = sidebar.querySelector("nav");
   var here = location.pathname.replace(/index\.html$/, "");
   var links = [];
   var targets = [];
@@ -41,6 +70,7 @@ marvinReady(function initScrollSpy() {
     if (i === current) { return; }
     current = i;
     links.forEach(function (a, k) { a.classList.toggle("is-active", k === i); });
+    if (i >= 0) { keepVisible(box, links[i]); }
   }
   var io = new IntersectionObserver(function (entries) {
     entries.forEach(function (e) {
@@ -57,6 +87,10 @@ marvinReady(function initScrollSpy() {
     if (last >= 0) { mark(last); }
   }, { rootMargin: "-72px 0px -65% 0px", threshold: 0 });
   targets.forEach(function (el) { io.observe(el); });
+  // at the very bottom the last headings can never reach the band: the page end marks the last one
+  window.addEventListener("scroll", function () {
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) { mark(targets.length - 1); }
+  }, { passive: true });
 });
 
 /* ---- old-anchor redirect (AOS-306): the site root used to be one page, the "Marvin Orchestration Map". Its section
@@ -200,9 +234,25 @@ marvinReady(function initInspector() {
     box.appendChild(v);
     cols.appendChild(box);
   }
-  function select(id) {
-    var p = persona(id);
-    if (!p) { return; }
+  var opener = null;
+  insp.hidden = true;
+  function mark(id) {
+    Array.prototype.forEach.call(document.querySelectorAll("main [data-p]"), function (el) {
+      var on = el.getAttribute("data-p") === id;
+      el.classList.toggle("sel", on);
+      if (el.tagName.toLowerCase() === "button" || el.getAttribute("role") === "button") { el.setAttribute("aria-pressed", on ? "true" : "false"); }
+    });
+  }
+  function close() {
+    if (insp.hidden) { return; }
+    insp.hidden = true;
+    insp.textContent = "";
+    insp.removeAttribute("data-current");
+    mark(null);
+    if (opener && opener.focus) { opener.focus(); }
+    opener = null;
+  }
+  function fill(id, p) {
     var n = own(NOTES, id) ? NOTES[id] : {};
     var head = make("div", "ih");
     head.appendChild(make("span", "dot"));
@@ -217,25 +267,47 @@ marvinReady(function initInspector() {
     var link = make("a", "v mono", n.rules ? ".marvin/agents/" + n.rules + ".md" : ".marvin/CLAUDE.marvin.md and its guides");
     link.href = root + "reference.html" + (n.rules ? "#" + n.rules : "");
     field(cols, "Rules", "", link);
-    insp.setAttribute("data-tier", p.tier);
+    var body = make("div", "ib");
+    body.appendChild(head);
+    body.appendChild(cols);
+    var x = make("button", "x", "\u00d7");
+    x.type = "button";
+    x.setAttribute("aria-label", "Close persona details");
+    x.addEventListener("click", close);
     insp.textContent = "";
-    insp.appendChild(head);
-    insp.appendChild(cols);
-    Array.prototype.forEach.call(document.querySelectorAll("main [data-p]"), function (el) {
-      var on = el.getAttribute("data-p") === id;
-      el.classList.toggle("sel", on);
-      if (el.tagName.toLowerCase() === "button" || el.getAttribute("role") === "button") { el.setAttribute("aria-pressed", on ? "true" : "false"); }
-    });
+    insp.appendChild(x);
+    insp.appendChild(body);
   }
+  /* The panel opens on a selection and closes on its button, on Esc, or on selecting the open persona again; focus
+     stays on the node that opened it, and returns there on close. It is unhidden first and filled a tick later, so
+     the aria-live region announces the persona. */
+  function select(id, el) {
+    var p = persona(id);
+    if (!p) { return; }
+    if (!insp.hidden && insp.getAttribute("data-current") === id) { opener = el || opener; close(); return; }
+    opener = el || null;
+    insp.setAttribute("data-tier", p.tier);
+    insp.setAttribute("data-current", id);
+    mark(id);
+    if (insp.hidden) {
+      insp.hidden = false;
+      window.setTimeout(function () { if (insp.getAttribute("data-current") === id) { fill(id, p); } }, 30);
+    } else {
+      fill(id, p);
+    }
+  }
+  mark(null);
   document.addEventListener("click", function (e) {
     var el = e.target.closest ? e.target.closest("main [data-p]") : null;
-    if (el) { select(el.getAttribute("data-p")); }
+    if (el) { select(el.getAttribute("data-p"), el); }
   });
   document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" || e.key === "Esc") {
+      if (!insp.hidden) { e.preventDefault(); close(); }
+      return;
+    }
     if (e.key !== "Enter" && e.key !== " ") { return; }
     var el = e.target.closest ? e.target.closest('svg [data-p][role="button"]') : null;
-    if (el) { e.preventDefault(); select(el.getAttribute("data-p")); }
+    if (el) { e.preventDefault(); select(el.getAttribute("data-p"), el); }
   });
-  var first = document.querySelector("main [data-p]");
-  if (first) { select(first.getAttribute("data-p")); }
 });

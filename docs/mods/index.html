@@ -12,18 +12,41 @@
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="site-header">
 <a class="brand" href="../index.html">Marvin</a>
-<nav class="top-nav" aria-label="Primary"><a href="../index.html">Home</a><a href="../start.html">Getting started</a><a href="../concepts/lifecycle.html">Concepts</a><a href="../settings.html">Settings</a><a href="../skills.html">Skills &amp; commands</a><a href="../reference.html">Reference</a><a href="../mods/index.html" aria-current="page">Mods</a><a href="../releases/index.html">Releases</a></nav>
+<a class="gh-link" href="https://github.com/Zenosyne-Technologies/agent-operating-kit">GitHub</a>
 </header>
 <div class="layout">
-<aside class="sidebar"><nav aria-label="In this section"><ul><li><a href="../mods/index.html" aria-current="page">Mods</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li></ul></nav></aside>
+<aside class="sidebar">
+<details class="toc">
+<summary>Contents</summary>
+<nav aria-label="Contents">
+<ul class="tree">
+<li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html" aria-current="page">Overview</a><ul class="tree__headings"><li><a href="#shipped">Shipped mods</a></li></ul></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.46.0.html">v0.46.0</a></li><li><a href="../releases/v0.45.1.html">v0.45.1</a></li><li><a href="../releases/v0.45.0.html">v0.45.0</a></li><li><a href="../releases/v0.44.0.html">v0.44.0</a></li><li><a href="../releases/v0.43.1.html">v0.43.1</a></li></ul></li>
+</ul>
+</nav>
+</details>
+</aside>
 <main id="main">
 <h1>Mods</h1>
-<p>A mod is something you see in Claude Code beside the chat: a pane, a sidebar, a band, a status line or a toast. Marvin ships a few mods so you can follow the work without reading every line of the transcript.</p>
-<p>Two have shipped: the questions sidebar (v0.45.0) and the progress panel (v0.46.0), which is an optional companion plugin. Each mod gets its own page with screenshots from a real session, and every mod page is listed in this section's sidebar.</p>
-<ul>
-<li><a href="questions-sidebar.html"><strong>Questions sidebar</strong></a> (v0.45.0): the questions Marvin is waiting on, kept in view while it works.</li>
-<li><a href="marvin-progress.html"><strong>Progress panel</strong></a> (v0.46.0): where the current run stands, and what every sub-agent is doing.</li>
-</ul>
+<p class="lede">A mod is something you see in Claude Code beside the chat: a pane, a sidebar, a band, a status line or a toast.</p>
+
+<h2 id="shipped">Shipped mods</h2>
+<div class="card-grid">
+<a class="card" href="questions-sidebar.html">
+<h3>Questions sidebar</h3>
+<p class="cs"><span class="badge">v0.45.0</span></p>
+<p>The questions Marvin is waiting on, kept in view while it works.</p>
+</a>
+<a class="card" href="marvin-progress.html">
+<h3>Progress panel</h3>
+<p class="cs"><span class="badge">v0.46.0</span><span class="badge badge--optional">optional plugin</span></p>
+<p>Where the current run stands, and what every sub-agent is doing.</p>
+</a>
+</div>
+<p class="hint">Mods load in Claude Code, in the terminal and the desktop app. Where they don't load, Marvin keeps working in the chat.</p>
 
 </main>
 </div>

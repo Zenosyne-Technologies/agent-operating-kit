@@ -1,0 +1,28 @@
+<p class="eyebrow">Getting started</p>
+<h1>Choosing a PM tool</h1>
+<p class="lede">The kit targets four levels: milestone, epic, work item, sub-item. Every tool below gets there.</p>
+
+<h2 id="compare">Side by side</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="PM tools">
+<table>
+<thead><tr><th>Tool</th><th>Levels</th><th>Severity maps to</th><th>Set up by</th></tr></thead>
+<tbody>
+<tr><td><strong>Linear</strong></td><td>4/4 native: Project → Milestone → Issue → Sub-issue</td><td>Linear Priority</td><td>The intake brief: labels and the in-tracker guide</td></tr>
+<tr><td><strong>Jira</strong></td><td>3/4, plus virtual milestones</td><td>Jira Priority, plus JSM Impact where that field exists</td><td>The intake brief</td></tr>
+<tr><td><strong>GitHub Issues</strong></td><td>4/4 native: Milestone → parent issue → issue → task list</td><td>Nothing (no priority field)</td><td>Labels through the <code>gh</code> CLI; the guide is a pinned issue</td></tr>
+<tr><td><strong>Local</strong></td><td>4/4 via files: milestone file → epic issue → issue file → checkbox</td><td>Nothing; labels live in frontmatter</td><td>Markdown files in the repo. No service, no auth.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="virtual-milestones">Virtual milestones</h2>
+<p>A tool with three levels gets a <code>milestone:&lt;slug&gt;</code> label on every epic. The milestone lives only in that label, so it converts losslessly. For Jira, <code>convert-milestones-brief.md</code> is ready the moment the connector can create releases.</p>
+
+<h2 id="the-check">The reachability check</h2>
+<p>The tool is <strong>your choice, never inferred</strong>, even when only one tracker is connected. The install checks it before installing anything for it. If the check fails, you are told plainly and choose:</p>
+<div class="card-grid">
+<div class="card"><h3>Pick another tool</h3><p>Answer the question again.</p></div>
+<div class="card"><h3>Connect it, install later</h3><p>Set up the connector, then rerun the install.</p></div>
+<div class="card"><h3>Fall back to Local</h3><p>Adopt the external tool later with an upgrade and an intake re-run.</p></div>
+</div>
+<p class="hint">The fallback is never silent. Details: <a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/pm/INSTALL.md"><code>templates/pm/INSTALL.md</code></a>.</p>
