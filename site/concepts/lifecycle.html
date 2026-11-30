@@ -1,6 +1,8 @@
 <p class="eyebrow">Concepts</p>
 <h1>The task lifecycle</h1>
-<p class="lede">Every tracker task runs one loop. Marvin plans, briefs and sequences. Specialised personas build, check and document, each pinned to a model tier. A task needs a verifiable definition of done (DoD) before it can enter build: builders work to it, and validators try to falsify it.</p>
+<p class="lede">Every tracker task runs one loop, gated at each step, and each persona in it runs on one model tier.</p>
+
+<h2 id="loop">The loop</h2>
 <div class="tier-legend" role="group" aria-label="Legend">
 <span data-tier="orch"><span class="dot"></span>Orchestrator</span>
 <span data-tier="heavy"><span class="dot"></span>Heavy worker</span>
@@ -12,9 +14,6 @@
 <span class="lg"><svg class="legend-arrow" width="38" height="10" aria-hidden="true"><path d="M1 5H30" stroke="currentColor" stroke-width="1.4" stroke-dasharray="4 3" fill="none" opacity=".7"/><path d="M28 1L36 5L28 9z" fill="currentColor" opacity=".7"/></svg>Conditional and advisory</span>
 <span class="lg lg--fail"><svg class="legend-arrow" width="38" height="10" aria-hidden="true"><path d="M1 5H30" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M28 1L36 5L28 9z" fill="currentColor"/></svg>Fail loop</span>
 </div>
-
-<h2 id="loop">The loop</h2>
-<p>Each arrow is a gate: the next stage starts only after this one passed. Select any persona in the diagram to see its model, its job and its limits in the panel at the foot of the page.</p>
 <div class="diagram diagram--wide">
 <svg viewBox="0 0 1284 378" role="group" aria-label="Task lifecycle: plan and brief, build picked by size, completion gate, security gate, optional visual review, document gate, close-out, done; a failed gate loops back to build">
 <defs>
@@ -126,25 +125,34 @@
 <a href="sizing.html"><text class="lk" x="1264" y="326" text-anchor="end">How size routes the work</text></a>
 </svg>
 </div>
-<p class="hint">Personas are buttons: click one, or Tab to it and press Enter. On a narrow screen, scroll the diagram sideways.</p>
+<p class="hint">Personas are buttons: click one, or Tab to it and press Enter, to see it in the panel below. On a phone, scroll the diagram sideways.</p>
 
 <h2 id="stages">Stage by stage</h2>
-<ol>
-<li><strong>Plan and brief.</strong> Marvin writes the DoD on the tracker issue, gives the task its <code>size:</code> label and writes the brief the builder works from (<a href="../reference.html#briefing"><code>briefing.md</code></a>).</li>
-<li><strong>Build.</strong> The size label and how complete the brief is pick the builder. <a href="sizing.html">Sizing</a> shows the four lanes.</li>
-<li><strong>Completion gate.</strong> A fresh validator, never the builder, tries to falsify "done" against the DoD (<a href="../reference.html#validation-agent"><code>validation-agent.md</code></a>).</li>
-<li><strong>Security gate.</strong> Runs only after completion passes, and reviews the changes for security regressions (<a href="../reference.html#security"><code>security.md</code></a>).</li>
-<li><strong>Visual review.</strong> UI tasks only, after both gates pass. It is advisory: it never gates or bounces the task (<a href="../reference.html#visual-validation"><code>visual-validation.md</code></a>).</li>
-<li><strong>Document gate.</strong> Only after both validators pass. The tracker issue cannot close before the docs and handbooks land (<a href="../reference.html#documentation-agent"><code>documentation-agent.md</code></a>).</li>
-<li><strong>Close-out.</strong> Marvin runs the close-out check, a micro persona makes the tracker call, and the issue closes with its commit refs (<a href="../reference.html#ticket-filing"><code>ticket-filing.md</code></a>).</li>
-</ol>
-<p>Each validator ends its final message with one line, <code>VERDICT: PASS</code> or <code>VERDICT: FAIL</code>. The visual validator, being advisory, uses <code>PASS</code> or <code>NOTES</code>. The sub-agent gate enforces the line for all three validators every time, not only when a brief reserves it, and sends a missing or malformed one back once; and the optional <a href="../mods/marvin-progress.html">progress panel</a> reads it to tick or bounce the gate it draws (<a href="../reference.html#validation-agent"><code>validation-agent.md</code></a>).</p>
-<p>A failed gate sends the task back to its build tier with the findings, and counts as one failed round. The fixed build re-enters at the completion gate, never at document or close. What Marvin does after a failed round is on <a href="escalation.html">Escalation</a>.</p>
+<table class="stack-table">
+<thead><tr><th>Stage</th><th>Who</th><th>Passes when</th></tr></thead>
+<tbody>
+<tr><td>1. Plan &amp; brief</td><td>Marvin</td><td>A verifiable DoD, a <code>size:</code> label and a <a href="../reference.html#briefing">brief</a> are on the issue.</td></tr>
+<tr><td>2. Build</td><td>Picked by <a href="sizing.html">size</a></td><td>The builder reports done against the DoD.</td></tr>
+<tr><td>3. Completion</td><td>validator-completion</td><td>A fresh validator fails to falsify "done" (<a href="../reference.html#validation-agent">rules</a>).</td></tr>
+<tr><td>4. Security</td><td>validator-security</td><td>No security regression found (<a href="../reference.html#security">rules</a>).</td></tr>
+<tr><td>5. Visual</td><td>validator-visual</td><td>UI only. Advisory: it never gates (<a href="../reference.html#visual-validation">rules</a>).</td></tr>
+<tr><td>6. Document</td><td>documenter</td><td>Docs and handbooks land (<a href="../reference.html#documentation-agent">rules</a>).</td></tr>
+<tr><td>7. Close-out</td><td>Marvin, ponytail</td><td>The issue closes with its commit refs (<a href="../reference.html#ticket-filing">rules</a>).</td></tr>
+</tbody>
+</table>
+
+<h2 id="fail">When a gate fails</h2>
+<ul>
+<li>Each validator ends with <code>VERDICT: PASS</code> or <code>VERDICT: FAIL</code>. The visual one uses <code>PASS</code> or <code>NOTES</code>.</li>
+<li>The sub-agent gate sends a missing or malformed verdict back once.</li>
+<li>A FAIL returns the task to its build tier with the findings. That is one failed round.</li>
+<li>The fix re-enters at the completion gate, never at document or close.</li>
+<li>What happens next is decided by the round signals on <a href="escalation.html">Escalation</a>.</li>
+</ul>
 
 <h2 id="profiles">Model profiles</h2>
-<p>Each tier runs on the model the project's model profile picks. The chips and the persona panel show the default profile. The table lists every profile this kit version declares. A profile can put the orchestrator a tier above the heavy worker, but no sub-agent runs above the heavy tier's model unless you ask for it.</p>
+<p>Chips show the default profile; your project's profile can pick others, but no sub-agent runs above the heavy tier's model unless you ask.</p>
 <!-- table: profiles -->
-<p class="hint">Source: the kit core in <code>templates/marvin/CLAUDE.marvin.md</code>, the persona files in <code>agents/</code>, and the guides on the <a href="../reference.html">Reference</a> page. Every persona ships as <code>marvin:&lt;name&gt;</code>.</p>
 <aside class="diagram insp" id="insp" aria-live="polite" aria-label="Persona details">
 <p class="hint">Select any persona to see its model, job and limits.</p>
 </aside>

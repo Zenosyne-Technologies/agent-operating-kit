@@ -595,3 +595,62 @@ html:has(.diagram.insp) { scroll-padding-bottom: calc(46vh + 16px); }
   a.card:hover, a.card:focus-visible { transform: none; }
   .wire-grid::before { display: none; }
 }
+
+/* ── AOS-335: numbered step lists (Start pages) ── */
+
+/* ---------------------------------------------------------------- numbered steps (AOS-335): Install, First session, Upgrading
+   An <ol class="steps"> of bordered rows: a green mono number on the left, a bold title (<b>) and the body on the right.
+   Each row is full width, so a command in a <pre> keeps its line and scrolls inside its own box on a phone. */
+main > ol.steps { max-width: none; }
+.steps { list-style: none; counter-reset: step; display: grid; gap: 10px; margin: 0 0 1.6em; padding: 0; }
+.steps > li {
+  counter-increment: step; display: grid; grid-template-columns: 2.6em minmax(0, 1fr); column-gap: 8px; min-width: 0;
+  padding: 16px 20px; background: var(--em-surface-1); border: 1px solid var(--em-line); border-radius: var(--em-radius-card);
+  color: var(--em-text-2); font-size: 14.5px;
+}
+.steps > li::before {
+  content: counter(step, decimal-leading-zero); grid-row: 1 / span 9; padding-top: 1px;
+  font-family: var(--em-mono); font-size: 14px; font-weight: 500; letter-spacing: .06em; color: var(--em-green);
+}
+.steps > li > * { grid-column: 2; min-width: 0; }
+.steps > li > b { display: block; margin: 0 0 4px; font-size: 15px; color: var(--em-text); }
+.steps > li > p { margin: 0 0 8px; }
+.steps > li > pre { margin: 4px 0 8px; }
+.steps > li > :last-child { margin-bottom: 0; }
+@media (max-width: 599.98px) {
+  .steps > li { grid-template-columns: minmax(0, 1fr); padding: 14px 16px; }
+  .steps > li::before { grid-row: auto; margin: 0 0 4px; }
+  .steps > li > * { grid-column: 1; }
+}
+
+/* ── AOS-335: concept-page layouts (size scale, tight grids and tables) ── */
+
+/* Sizing (AOS-335 W2): the four lanes as columns, least ceremony on the left; two columns on a mid screen, one on a phone */
+.sizes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+.size {
+  display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 14px;
+  background: var(--em-surface-1); border: 1px solid var(--em-line); border-radius: var(--em-radius-card);
+}
+.size .lh b { display: block; font-family: var(--em-mono); font-size: 15px; font-weight: 500; color: var(--em-text); }
+.size .lh span { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.35; color: var(--em-text-2); }
+.size .st .tx { max-width: none; }
+@media (max-width: 1199.98px) { .sizes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 599.98px) { .sizes { grid-template-columns: minmax(0, 1fr); } }
+
+/* Around the loop (AOS-335 W2): a tighter card grid, three across in the 1280 body, one on a phone */
+.card-grid--tight { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+.card-grid--tight .card { padding: 16px 18px; }
+.card-grid--tight .card h3 { margin-bottom: 6px; }
+.card-grid--tight .card p { margin-bottom: 10px; line-height: 1.45; }
+
+/* hand tables that stack on a phone (AOS-335 W2): the first two cells side by side on top, the rest beneath */
+@media (max-width: 599.98px) {
+  .stack-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .stack-table tr { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--em-line); }
+  .stack-table td { display: block; padding: 0; border: 0; overflow-wrap: normal; }
+  .stack-table td:first-child { color: var(--em-text); font-weight: 500; }
+  .stack-table td:nth-child(n+3) { grid-column: 1 / -1; }
+}
+
+/* a small table of very short cells (AOS-335 W2, the size budgets): cells never break, tighter gutters fit a phone */
+.tight-table th, .tight-table td { padding-inline: 8px; overflow-wrap: normal; white-space: nowrap; }

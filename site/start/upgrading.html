@@ -1,0 +1,55 @@
+<p class="eyebrow">Getting started</p>
+<h1>Updating and upgrading</h1>
+<p class="lede">Update the plugin, then upgrade each repo you installed into. Installed plugins are pinned snapshots, so neither happens by itself.</p>
+
+<h2 id="two-steps">Two steps</h2>
+<ol class="steps">
+<li><b>Update the plugin</b><p>The CLI and the desktop app behave the same.</p>
+<pre><code>claude plugin marketplace update emprove     # refresh the marketplace clone
+claude plugin update marvin@emprove</code></pre>
+<p class="hint">Or enable auto-update once: <code>/plugin</code> → Marketplaces → emprove → Enable auto-update. An open CLI session needs <code>/reload-plugins</code>.</p></li>
+<li><b>Upgrade each repo</b><p>Run it in every project. It walks each release's upgrade note in order, so a repo several versions behind gets every step.</p>
+<pre><code>/marvin:upgrade-agent-os</code></pre></li>
+</ol>
+<p><code>/marvin:whats-new</code> explains what changed between your project's version and the plugin's, Action needed first. <a href="../releases/index.html">Releases</a> has every version's notes.</p>
+
+<h2 id="good-to-know">Good to know</h2>
+<table class="oneline-table" aria-label="Upgrade notes">
+<thead><tr><th>Topic</th><th>What to know</th></tr></thead>
+<tbody>
+<tr><td>From v0.21.0</td><td>Upgrade promptly. Until you do, personas fall back to the old guides.</td></tr>
+<tr><td>From v0.33.0</td><td>Kit rules live in <code>.marvin/CLAUDE.marvin.md</code>. <code>CLAUDE.md</code> is yours, with one <code>@.marvin/CLAUDE.marvin.md</code> line.</td></tr>
+<tr><td>The one-time split</td><td>The first upgrade to v0.33.0 splits <code>CLAUDE.md</code> after one question, with a backup in <code>.marvin/backups/</code>.</td></tr>
+<tr><td><code>AGENTS.md</code></td><td>Supported only through an <code>@AGENTS.md</code> line in <code>CLAUDE.md</code>.</td></tr>
+<tr><td>Symlinks</td><td>A symlink on a path the upgrade touches refuses that step. Replace it with a real file first.</td></tr>
+<tr><td><code>.marvin/</code></td><td>Keep it tracked. A gitignored kit file makes the import load nothing in other clones.</td></tr>
+</tbody>
+</table>
+
+<h2 id="renamed">Renamed and moved</h2>
+<p>The plugin was renamed from agent-operating-kit. Switch once; installed projects are untouched:</p>
+<pre><code>claude plugin uninstall agent-operating-kit@emprove
+claude plugin install marvin@emprove</code></pre>
+<p>The marketplace moved to its own repo. If you added it from the kit repo, remove it once (<code>claude plugin marketplace remove zenosyne</code>, or <code>emprove</code>) and add it again as under <a href="../start.html#install">Install</a>. <code>claude plugin marketplace list</code> shows what you have.</p>
+
+<h2 id="manual-install">Without the plugin</h2>
+<p>Paste <code>BOOTSTRAP.md</code> into a Claude session. It walks the session through the install skill. To install by hand instead, keep this order:</p>
+<ol>
+<li><strong>Migrate first.</strong> A cascade in <code>docs/agents/</code> or <code>.docs/agents/</code>: run <code>bash scripts/migrate-v0.21.0.sh</code> (<code>--check</code> first), fix the references it lists and commit. Anything in <code>.docs/reports/</code>: then run <code>bash scripts/migrate-v0.35.0.sh</code>. Copying first makes them refuse.</li>
+<li><strong>Copy the payload</strong> (table below), merging what exists.</li>
+<li><strong>Fill every <code>{{PLACEHOLDER}}</code>.</strong> <code>{{SCOPE}}</code> and <code>{{PERIOD_DAYS}}</code> stay: they are filled at dispatch.</li>
+<li><strong>Create the tracker structure:</strong> hand an agent your tool's <code>intake-structure-brief.md</code>.</li>
+</ol>
+<table class="oneline-table" aria-label="Payload copy map">
+<thead><tr><th>From <code>templates/</code></th><th>To your repo</th></tr></thead>
+<tbody>
+<tr><td><code>marvin/agents/</code>, plus your tool's <code>pm/&lt;tracker&gt;/tracker-config.md</code> and <code>stats-collection-brief.md</code></td><td><code>.marvin/agents/</code></td></tr>
+<tr><td><code>marvin/PROJECT-INFO.md</code>, <code>marvin/MEMORY.md</code></td><td><code>.marvin/</code></td></tr>
+<tr><td><code>marvin/CLAUDE.marvin.md</code></td><td><code>.marvin/CLAUDE.marvin.md</code> (never edit it)</td></tr>
+<tr><td><code>CLAUDE.project.md</code></td><td><code>CLAUDE.md</code>, with <code>@.marvin/CLAUDE.marvin.md</code> as its last line</td></tr>
+<tr><td><code>settings.json</code></td><td><code>.claude/settings.json</code></td></tr>
+<tr><td><code>docs/</code> index files, one by one</td><td><code>.docs/</code></td></tr>
+<tr><td></td><td>Add <code>.marvin/runs/</code> to <code>.gitignore</code></td></tr>
+</tbody>
+</table>
+<p class="hint">Details, file by file: <a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/skills/install-agent-os/SKILL.md">the install skill</a>.</p>

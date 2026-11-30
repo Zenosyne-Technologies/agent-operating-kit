@@ -1,0 +1,42 @@
+<p class="eyebrow">Getting started</p>
+<h1>Your first session</h1>
+<p class="lede">Ask for the install, answer a few questions, then hand Marvin real work.</p>
+
+<h2 id="what-happens">What happens</h2>
+<ol class="steps">
+<li><b>You ask</b><p>"Install the agent operating kit into this project", or run <code>/marvin:install-agent-os</code>.</p></li>
+<li><b>It reads the repo</b><p>Repo facts resolve every placeholder. Existing files are merged, never overwritten.</p></li>
+<li><b>It asks, then checks</b><p>Your PM tool and model profile. It proves the tool is reachable before installing for it.</p></li>
+<li><b>It builds the tracker</b><p>A sub-agent creates the tracker's labelled intake structure.</p></li>
+<li><b>It commits</b><p>An empty repo may scaffold first, as Milestone 0.</p></li>
+</ol>
+
+<h2 id="new-or-existing">New repo or existing</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Greenfield and brownfield installs">
+<table>
+<thead><tr><th></th><th>Existing code</th><th>Empty repo</th></tr></thead>
+<tbody>
+<tr><td>Project facts</td><td>Read from the code</td><td>Four questions: users, size, app type, stack</td></tr>
+<tr><td>No stack in mind</td><td>n/a</td><td>A few popular stacks, each with its reason</td></tr>
+<tr><td>Answers land in</td><td>n/a</td><td><code>.marvin/PROJECT-INFO.md</code>: <code>audience</code>, <code>project_size</code>, <code>app_type</code>, <code>stack</code></td></tr>
+<tr><td>Scaffolding</td><td>Skipped</td><td>Optional: "Milestone 0: scaffolding and installing project dependencies"</td></tr>
+</tbody>
+</table>
+</div>
+<p>Milestone 0 is planned first, then runs through the full <a href="../concepts/lifecycle.html">lifecycle</a>, dependencies included.</p>
+
+<h2 id="try">What to try</h2>
+<div class="card-grid">
+<a class="card" href="../concepts/lifecycle.html"><h3>Give it a task</h3><p>Marvin writes the DoD, sizes the task, briefs a builder and validates the result.</p></a>
+<div class="card"><h3><code>/marvin:info</code></h3><p>Plugin version, install state and active settings.</p></div>
+<div class="card"><h3><code>/marvin:report</code></h3><p>Architect digest, milestone close-out or stakeholder page.</p></div>
+<div class="card"><h3><code>/marvin:plan-docs</code></h3><p>Finds documentation gaps and plans the backfill.</p></div>
+</div>
+<p>Every key the install wrote is on <a href="../settings.html">Settings</a>. Every command is on <a href="../skills.html">Skills &amp; commands</a>.</p>
+
+<h2 id="each-session">Every session after</h2>
+<ul>
+<li>At start, a hook compares your install's version with the plugin's and says when to upgrade (<a href="hooks.html#session-start">Hooks</a>).</li>
+<li>Marvin reads its own <code>MEMORY.md</code> and writes findings there before compaction can lose them.</li>
+<li>It keeps sessions short: at the 400k / 700k budgets it writes a handoff and suggests <code>/compact</code> or a fresh session.</li>
+</ul>

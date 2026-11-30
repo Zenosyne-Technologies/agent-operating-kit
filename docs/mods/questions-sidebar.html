@@ -20,10 +20,10 @@
 <summary>Contents</summary>
 <nav aria-label="Contents">
 <ul class="tree">
-<li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Reference</a></li></ul></li>
-<li class="tree__section is-current"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html" aria-current="page">Questions sidebar</a><ul class="tree__headings"><li><a href="#what">What it is</a></li><li><a href="#see">What you see</a></li><li><a href="#answer">Answering</a></li><li><a href="#gates">Consent gates are read-only</a></li><li><a href="#fleet">In a fleet</a></li><li><a href="#names">Session titles</a></li><li><a href="#fallback">Where it does not load</a></li><li><a href="#guides">Which guides own the rules</a></li></ul></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html" aria-current="page">Questions sidebar</a><ul class="tree__headings"><li><a href="#pane">The pane</a></li><li><a href="#band">The band</a></li><li><a href="#answer">Answering</a></li><li><a href="#fallback">Where it doesn't load</a></li></ul></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.46.0.html">v0.46.0</a></li><li><a href="../releases/v0.45.1.html">v0.45.1</a></li><li><a href="../releases/v0.45.0.html">v0.45.0</a></li><li><a href="../releases/v0.44.0.html">v0.44.0</a></li><li><a href="../releases/v0.43.1.html">v0.43.1</a></li></ul></li>
 </ul>
 </nav>
@@ -32,45 +32,61 @@
 <main id="main">
 <p class="eyebrow">Mods</p>
 <h1>Questions sidebar</h1>
-<p class="lede">Open questions leave the chat. Marvin keeps each one in a pane beside the conversation, with a one-line band above the prompt, so a question never scrolls away while the work goes on. You answer in the pane; the answer reaches the session as your own words.</p>
+<p class="lede" id="what">Open questions leave the chat. Each one waits in a pane beside the conversation, so it never scrolls away.</p>
 
-<h2 id="what">What it is</h2>
-<p>When Marvin needs a decision it cannot make alone, it writes the question to a file, <code>.marvin/questions/Q&lt;n&gt;.md</code>, with the <code>mcp__marvin__questions_open</code> tool. The file holds the context and the options, and numbers are unique across worktrees. The update tail at the end of Marvin's message then shrinks to <code>❓ &lt;N&gt; open questions — see the Questions sidebar</code>, instead of a list you have to scroll back to. Three more tools, <code>questions_get</code>, <code>questions_list</code> and <code>questions_resolve</code>, read and close them.</p>
+<div class="diagram" id="see">
+<svg viewBox="0 0 440 250" role="img" aria-label="Where the questions sidebar sits: the Questions pane lists each open question beside the chat, and a band above the prompt counts them">
+<rect class="static" x="8" y="8" width="424" height="234" rx="8"/>
+<text class="lbl" x="22" y="30">CHAT</text>
+<text class="ds" x="22" y="54">Marvin keeps working.</text>
+<text class="ds" x="22" y="70">The update tail just points at the pane.</text>
+<rect class="done" x="22" y="168" width="232" height="24" rx="5"/>
+<text class="pn" x="32" y="184">❓ 3 open questions</text>
+<text class="lbl" x="22" y="160">THE BAND</text>
+<rect class="static" x="22" y="200" width="232" height="28" rx="5"/>
+<text class="mdl" x="32" y="218">›  your prompt</text>
+<rect class="static" x="268" y="22" width="150" height="206" rx="6"/>
+<text class="lbl" x="280" y="42">THE PANE · QUESTIONS</text>
+<rect class="done" x="280" y="54" width="126" height="40" rx="4"/>
+<text class="pn" x="288" y="70">Q1</text><text class="ds" x="288" y="86">Context · options</text>
+<rect class="static" x="280" y="102" width="126" height="40" rx="4"/>
+<text class="pn" x="288" y="118">Q2</text><text class="ds" x="288" y="134">Context · options</text>
+<rect class="static" x="280" y="150" width="126" height="40" rx="4"/>
+<text class="pn" x="288" y="166">Q3 · consent</text><text class="ds" x="288" y="182">Read-only mirror</text>
+</svg>
+</div>
+<p class="hint">A sketch of the layout, not a screenshot.</p>
 
-<h2 id="see">What you see</h2>
+<h2 id="pane">The pane</h2>
+<!-- screenshot slot: pane-list.png, question-expanded.png and gate-read-only.png belong here once they exist -->
 <ul>
-<li><strong>The pane.</strong> A pane named <code>marvin-questions</code>, titled "Questions", lists every open question, oldest first. Expand one to read its context and options.</li>
-<li><strong>The band.</strong> A row above the prompt reads <code>❓ &lt;N&gt; open questions</code>. Click it to open the pane. When the <a href="marvin-progress.html">progress panel</a> is installed, progress comes first and <code>❓</code> last: in one shared row, or, on a Claude Code that gives each mod a row of its own, with the progress row kept above the <code>❓</code> row.</li>
-<li><strong>The command.</strong> <code>/marvin-questions</code> opens and closes the pane.</li>
+<li>A pane titled "Questions" lists every open question, oldest first.</li>
+<li>Expand one to read its context and options.</li>
+<li><code>/marvin-questions</code> opens and closes it.</li>
+<li id="fleet">In a <a href="../concepts/fleet.html">fleet</a>, the master's pane groups each child's questions under its epic.</li>
 </ul>
-<p>It works where the plugin's mods load: Claude Code sessions in the terminal and in the desktop app (features that call out to a process, such as telemetry pricing, are backed by the CLI).</p>
+
+<h2 id="band">The band</h2>
+<!-- screenshot slot: prompt-band.png belongs here once it exists -->
+<ul>
+<li>A row above the prompt reads <code>❓ &lt;N&gt; open questions</code>. Click it to open the pane.</li>
+<li>With the <a href="marvin-progress.html">progress panel</a>, progress comes first and <code>❓</code> last.</li>
+<li id="names">Session titles show who waits on you: <code>❓ Q7 · …</code> (<a href="../reference.html#session-names">rules</a>).</li>
+</ul>
 
 <h2 id="answer">Answering</h2>
-<p>Click an option (the recommended one is marked) or type your own text in the box. The answer is sent to the asking session as your words:</p>
-<pre><code>Q&lt;n&gt; answer: &lt;text&gt;</code></pre>
-<p>Marvin then acts on it, records the decision, and calls <code>questions_resolve</code>. The row leaves the pane, and deleting its file rides Marvin's next regular commit. Until then the row reads "answered, waiting for Marvin to resolve".</p>
-<p>If the session that asked has ended, the answer arrives in a successor session, or in the current one when none is running, as <code>ORPHAN Q&lt;n&gt; answer: …</code>. Marvin does not assume the situation is unchanged: it re-reads the question with <code>questions_get</code> and re-verifies its premises before acting, then acts or asks again.</p>
-
-<h2 id="gates">Consent gates are read-only</h2>
-<p>A question that asks your consent, such as a destructive step or a raise to the frontier tier, is still asked in the question prompt. The pane mirrors it read-only, marked "waiting on you, answer in the question prompt". The pane refuses an answer there, and a <code>Q&lt;n&gt; answer:</code> is never consent. A question body that looks like a secret is refused outright.</p>
-
-<h2 id="fleet">In a fleet</h2>
-<p>In <a href="../concepts/fleet.html">fleet mode</a> the master's pane groups each child's questions under its epic, next to the master's own. An answer given in the master's pane arrives in the master's own session as a relay prompt. The master logs your exact words as a decision, commits the plan, then relays them to the child. The child checks the relay word for word, acts, and resolves its own question; the master never resolves the child's file.</p>
-
-<h2 id="names">Session titles</h2>
-<p>Each session also titles itself <code>&lt;state&gt; &lt;identity&gt;</code>, so the host's session list shows who is waiting on you: <code>❓ Q7 · …</code> for a session with an open question, <code>⏳ build · …</code> while it works. In a fleet the master keeps the children in one sidebar group, <code>Fleet · &lt;milestone&gt;</code>, where the host supports it. Titles change only when the state does. The rules are in <a href="../reference.html#session-names"><code>session-names.md</code></a>.</p>
-
-<h2 id="fallback">Where it does not load</h2>
-<p>Codex, an older Claude Code and plugin-less installs have no mods. There Marvin keeps the old format: a closing Next and Open questions list, ending <code>(questions sidebar unavailable)</code>. Nothing else changes, and you answer in the chat as before.</p>
-
-<h2 id="guides">Which guides own the rules</h2>
+<!-- screenshot slot: answered.png belongs here once it exists -->
 <ul>
-<li><a href="../reference.html#questions"><code>questions.md</code></a>: when to open a question, its context and options, the no-secrets patterns, answer and orphan handling, consent mirrors, the commit rule, the fallback.</li>
-<li><a href="../reference.html#session-names"><code>session-names.md</code></a>: identities, the state prefix and when to rename.</li>
-<li><a href="../reference.html#user-updates"><code>user-updates.md</code></a>: the update tail, and the sidebar line that stands in for it.</li>
-<li><a href="../reference.html#fleet"><code>fleet.md</code></a>: how a child's question and your answer travel through the master.</li>
+<li>Click an option (the recommended one is marked) or type your own text.</li>
+<li>It reaches the session as your words: <code>Q&lt;n&gt; answer: &lt;text&gt;</code>.</li>
+<li>Marvin acts, records the decision and resolves the question. The row leaves the pane.</li>
+<li>If the asking session ended, the answer arrives as <code>ORPHAN Q&lt;n&gt; answer: …</code>. Marvin re-checks before acting.</li>
+<li id="gates"><strong>Consent gates are read-only.</strong> Answer them in the question prompt; a pane answer is never consent.</li>
 </ul>
-<p>The questions flow is drawn on <a href="../concepts/around-the-loop.html#questions-flow">Around the loop</a>.</p>
+
+<h2 id="fallback">Where it doesn't load</h2>
+<p>Codex, an older Claude Code and plugin-less installs have no mods. Marvin then lists open questions in the chat, ending <code>(questions sidebar unavailable)</code>.</p>
+<p class="hint" id="guides">Details: <a href="../reference.html#questions"><code>questions.md</code></a>, <a href="../reference.html#user-updates"><code>user-updates.md</code></a>, <a href="../reference.html#fleet"><code>fleet.md</code></a>. The flow is drawn on <a href="../concepts/around-the-loop.html#questions-flow">Around the loop</a>.</p>
 
 </main>
 </div>

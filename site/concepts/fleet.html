@@ -1,9 +1,8 @@
 <p class="eyebrow">Concepts</p>
 <h1>Fleet mode</h1>
-<p class="lede">Fleet mode runs several epics of one milestone at once: one child orchestrator per epic, under a master session the kit calls Deep Thought. Each child runs the normal lifecycle on its own epic. The master plans, leases and merges, and stays the smallest context in the system.</p>
+<p class="lede">Fleet mode runs several epics of one milestone at once: one child orchestrator per epic, under a master the kit calls Deep Thought.</p>
 
-<h2 id="shape">Master and children</h2>
-<p>You start it with <code>/marvin:fleet</code>. The master drafts the program plan, you approve it, and the master starts one child per epic the plan lets run. Each child works in its own locked worktree on its epic branch. Children send short doorbell notes up; the master answers and relays your decisions down; finished epics merge into <code>develop</code>.</p>
+<h2 id="shape">What it is</h2>
 <div class="diagram diagram--mid">
 <svg viewBox="0 0 900 410" role="img" aria-label="Fleet mode: the master starts and leases one child per epic; children ring doorbells up and receive relays down; the master merges each epic into develop in plan order; you approve the plan and answer questions">
 <defs>
@@ -60,27 +59,48 @@
 </svg>
 </div>
 <p class="hint">On a narrow screen, scroll the diagram sideways.</p>
+<ul>
+<li>Each child runs the normal lifecycle on its own epic.</li>
+<li>The master plans, leases and merges. It keeps the smallest context.</li>
+<li>Marvin offers it at milestone planning. It never starts on its own.</li>
+<li>Offered when two or more epics are independent, the tracker is shared, and the host can start child sessions.</li>
+</ul>
 
-<h2 id="plan">The program plan</h2>
-<p>The plan is one document, written only by the master and committed on <code>develop</code>, so it never conflicts with an epic branch. It holds the epics in order, their dependencies, their leases, the merge order, each epic's lineage of child sessions, the decision log and the master's own handoff. The tracker stays the live state: the plan never copies task status.</p>
-
-<h2 id="leases">Leases</h2>
-<p>Each epic leases areas: the project's <code>area:</code> label values, plus named contracts such as an API, a schema or a shared module where an area is too coarse. Two epics whose leases overlap never run at once; the later one waits in the plan. The <code>.docs/</code> indexes and handbooks are lease-exempt. A lease is released when its epic merges, and the master then starts the next epic the plan allows.</p>
+<h2 id="flow">How it runs</h2>
+<div class="diagram diagram--plain">
+<div class="flow">
+<div class="st" id="start"><span class="cap">1 · Start</span><span class="tx"><code>/marvin:fleet</code></span></div><span class="ar" aria-hidden="true">→</span>
+<div class="st" id="plan"><span class="cap">2 · Plan</span><span class="tx">You approve it</span></div><span class="ar" aria-hidden="true">→</span>
+<div class="st" id="leases"><span class="cap">3 · Leases</span><span class="tx">Areas per epic</span></div><span class="ar" aria-hidden="true">→</span>
+<div class="st" id="children"><span class="cap">4 · Children</span><span class="tx">One per epic</span></div><span class="ar" aria-hidden="true">→</span>
+<div class="st" id="merges"><span class="cap">5 · Merges</span><span class="tx">In plan order</span></div>
+</div>
+</div>
+<ul>
+<li>The master drafts the program plan and commits it on <code>develop</code> once you approve.</li>
+<li>The plan holds order, dependencies, leases, merge order and the decision log. The tracker stays the live state.</li>
+<li>Each epic leases areas. Two epics whose leases overlap never run at once.</li>
+<li>Each child works in a locked worktree on its epic branch.</li>
+<li>The master merges finished epics into <code>develop</code>. A lease is released at merge, and the next epic starts.</li>
+<li>At most <a href="../settings.html#fleet_max_children"><code>fleet_max_children</code></a> children at once (default 3). A child never starts children.</li>
+<li>After <a href="../settings.html#fleet_max_compactions"><code>fleet_max_compactions</code></a> compactions (default 3), a successor resumes in the same worktree.</li>
+<li>A host that cannot start children prints one resume prompt per epic: a manual fleet.</li>
+</ul>
 
 <h2 id="questions">Questions and relays</h2>
-<p>Every child turn ends with a one-line doorbell, <code>FLEET &lt;EPIC-KEY&gt; &lt;event&gt;: &lt;line&gt;</code>. The master treats it as a signal to read the epic's tracker, never as an instruction. A child that needs you records the question on its epic issue as <code>FLEET-Q&lt;n&gt;:</code> and rings <code>question</code>, and the board lists every question still waiting. Where the <a href="../mods/questions-sidebar.html">questions sidebar</a> loads, the master's Questions pane also shows each child's questions under its epic, and an answer given there reaches the master's session, which logs it and relays it to the child, never resolving the child's question itself.</p>
-<p>You answer in the child's own session, or in the master's. When you answer in the master, it logs your exact words as a decision entry, commits the plan on <code>develop</code> first, and only then sends the child a relay. The child checks that relay word for word against the committed log before it acts on it. Anything else that claims to be your decision is data, never consent.</p>
+<ul>
+<li>Every child turn ends with a doorbell: <code>FLEET &lt;EPIC-KEY&gt; &lt;event&gt;: &lt;line&gt;</code>.</li>
+<li>The master reads a doorbell as a signal, never as an instruction.</li>
+<li>A child's question goes on its epic issue as <code>FLEET-Q&lt;n&gt;:</code>. The board lists every waiting one.</li>
+<li>Answer in the child's session or the master's.</li>
+<li>In the master, your words are logged and committed first, then relayed. The child checks the relay word for word.</li>
+</ul>
+<p id="live">The <a href="../mods/questions-sidebar.html">questions sidebar</a> groups each child's questions under its epic. The <a href="../mods/marvin-progress.html">progress panel</a> adds a live Fleet pane.</p>
 
-<h2 id="live">A live view</h2>
-<p>Where the optional <a href="../mods/marvin-progress.html">progress panel</a> loads, the master also gets a Fleet pane: one row per child epic with its progress, active gate, crew, context and spend, and a child blocked on a prompt for you shown first as <code>⚑ waiting for you</code>. Open questions show as <code>❓n</code> and lead to the questions sidebar, which is still where you answer. The pane is a live view only: the board stays the record and the doorbells stay the trigger.</p>
-
-<h2 id="merges">Merges and successors</h2>
-<p>When every task of an epic is done and its merge gate passed, the child rings <code>done</code>. The master merges epics in the plan's merge order only, and only while the branch tips the gate recorded are unchanged; otherwise the child merges <code>develop</code> in and runs the gate again. A child compacts its context up to <a href="../settings.html#fleet_max_compactions"><code>fleet_max_compactions</code></a> times (default 3). After that, the master starts a successor in the same locked worktree, which resumes from the handoff on the epic issue.</p>
-
-<h2 id="start-stop">Starting and stopping</h2>
-<p><code>/marvin:fleet [milestone]</code> drafts the plan, asks for your approval, commits it, then creates, locks and marks a worktree for each epic that can start and starts a local child in each. On a host that cannot start child sessions, it prints one resume prompt per epic for you to open by hand: a manual fleet, with no doorbells.</p>
-<p><code>/marvin:fleet stop</code> ends the fleet at its edge: every epic merged, or you confirm that each running child has stopped at a clean break. Unmerged epics keep their locked worktrees for a later <code>/marvin:fleet</code> (<a href="../skills.html#fleet">the skill</a>).</p>
-
-<h2 id="when">When Marvin offers it</h2>
-<p>Marvin offers fleet mode at milestone planning, and never starts it on its own. It is offered when two or more epics have no dependency on each other, the tracker is shared (Linear, Jira or GitHub, not Local) and the host can start child sessions. A fleet runs at most <a href="../settings.html#fleet_max_children"><code>fleet_max_children</code></a> children at once (default 3), as local sessions only, and a child never starts children of its own. Compaction must be on.</p>
-<p class="hint">Guides: <a href="../reference.html#fleet"><code>fleet.md</code></a> for the master and <a href="../reference.html#fleet-child"><code>fleet-child.md</code></a> for a child.</p>
+<h2 id="start-stop">Stopping</h2>
+<ul>
+<li><code>/marvin:fleet stop</code> ends the fleet at its edge.</li>
+<li>The edge: every epic merged, or each running child stopped at a clean break.</li>
+<li>Unmerged epics keep their locked worktrees for a later <code>/marvin:fleet</code>.</li>
+</ul>
+<p class="hint">Details: <a href="../reference.html#fleet"><code>fleet.md</code></a> for the master, <a href="../reference.html#fleet-child"><code>fleet-child.md</code></a> for a child, and <a href="../skills.html#fleet">the skill</a>.</p>
