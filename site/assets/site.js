@@ -17,12 +17,41 @@ function rootPrefix() {
   return l ? l.getAttribute("href").slice(0, -"assets/site.css".length) : "";
 }
 
-/* ---- scroll-spy (AOS-302): highlight the .sidebar link whose target heading on this page is in view.
-   Only links that point at an element of the current page (a #fragment, same path) take part; the page links the
-   build writes are left alone. The active link gets .is-active (styled in site.css). */
+/* ---- contents tree (AOS-335): every page's .sidebar holds <details class="toc">. The build writes it closed, so
+   below 900px it is a "Contents" toggle that works with no script; from 900px CSS hides the toggle and shows the
+   tree, and this opens the details too (for browsers without ::details-content) and follows the width as it
+   changes. A link inside the tree closes the toggle on a narrow screen. On a wide screen the tree scrolls inside
+   itself, so the current page's entry is scrolled into the tree's view (the page itself never moves). */
+function offsetIn(box, el) { return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop; }
+function keepVisible(box, el) {
+  if (!box || !el || box.scrollHeight <= box.clientHeight) { return; }
+  var top = offsetIn(box, el), bottom = top + el.offsetHeight;
+  if (top < box.scrollTop + 8) { box.scrollTop = Math.max(0, top - 8); } else if (bottom > box.scrollTop + box.clientHeight - 8) { box.scrollTop = bottom - box.clientHeight + 8; }
+}
+marvinReady(function initToc() {
+  var toc = document.querySelector(".sidebar details.toc");
+  if (!toc || !window.matchMedia) { return; }
+  var wide = window.matchMedia("(min-width: 900px)");
+  var sync = function () { toc.open = wide.matches; };
+  sync();
+  if (wide.addEventListener) { wide.addEventListener("change", sync); } else if (wide.addListener) { wide.addListener(sync); }
+  toc.addEventListener("click", function (e) {
+    var a = e.target.closest ? e.target.closest("a") : null;
+    if (a && !wide.matches) { toc.open = false; }
+  });
+  var nav = toc.querySelector("nav");
+  var cur = nav ? nav.querySelector('[aria-current="page"]') : null;
+  if (cur && wide.matches && nav.scrollHeight > nav.clientHeight) { nav.scrollTop = Math.max(0, offsetIn(nav, cur) - nav.clientHeight / 3); }
+});
+
+/* ---- scroll-spy (AOS-302, every page since AOS-335): highlight the .sidebar link whose target heading on this page
+   is in view. Only links that point at an element of the current page (a #fragment, same path) take part; the page
+   links the build writes are left alone. The active link gets .is-active (styled in site.css) and is kept in view
+   inside the scrolling tree. */
 marvinReady(function initScrollSpy() {
   var sidebar = document.querySelector(".sidebar");
   if (!sidebar || !("IntersectionObserver" in window)) { return; }
+  var box = sidebar.querySelector("nav");
   var here = location.pathname.replace(/index\.html$/, "");
   var links = [];
   var targets = [];
@@ -41,6 +70,7 @@ marvinReady(function initScrollSpy() {
     if (i === current) { return; }
     current = i;
     links.forEach(function (a, k) { a.classList.toggle("is-active", k === i); });
+    if (i >= 0) { keepVisible(box, links[i]); }
   }
   var io = new IntersectionObserver(function (entries) {
     entries.forEach(function (e) {
@@ -57,6 +87,10 @@ marvinReady(function initScrollSpy() {
     if (last >= 0) { mark(last); }
   }, { rootMargin: "-72px 0px -65% 0px", threshold: 0 });
   targets.forEach(function (el) { io.observe(el); });
+  // at the very bottom the last headings can never reach the band: the page end marks the last one
+  window.addEventListener("scroll", function () {
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) { mark(targets.length - 1); }
+  }, { passive: true });
 });
 
 /* ---- old-anchor redirect (AOS-306): the site root used to be one page, the "Marvin Orchestration Map". Its section

@@ -12,133 +12,83 @@
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="site-header">
 <a class="brand" href="index.html">Marvin</a>
-<nav class="top-nav" aria-label="Primary"><a href="index.html">Home</a><a href="start.html">Getting started</a><a href="concepts/lifecycle.html">Concepts</a><a href="settings.html">Settings</a><a href="skills.html">Skills &amp; commands</a><a href="reference.html" aria-current="page">Reference</a><a href="mods/index.html">Mods</a><a href="releases/index.html">Releases</a></nav>
+<a class="gh-link" href="https://github.com/Zenosyne-Technologies/agent-operating-kit">GitHub</a>
 </header>
 <div class="layout">
-
+<aside class="sidebar">
+<details class="toc">
+<summary>Contents</summary>
+<nav aria-label="Contents">
+<ul class="tree">
+<li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="index.html">Home</a></li><li><a href="start.html">Getting started</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="concepts/lifecycle.html">Lifecycle</a></li><li><a href="concepts/sizing.html">Sizing</a></li><li><a href="concepts/escalation.html">Escalation</a></li><li><a href="concepts/around-the-loop.html">Around the loop</a></li><li><a href="concepts/fleet.html">Fleet mode</a></li><li><a href="concepts/codeguard.html">CodeGuard rules</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="settings.html">Settings</a></li><li><a href="skills.html">Skills &amp; commands</a></li><li><a href="reference.html" aria-current="page">Reference</a><ul class="tree__headings"><li><a href="#group-cascade">Rules cascade</a></li><li><a href="#group-other">Other guides</a></li><li><a href="#group-codex-lanes">Codex lanes</a></li></ul></li></ul></li>
+<li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="mods/index.html">Overview</a></li><li><a href="mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="mods/marvin-progress.html">Progress panel</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="releases/index.html">All releases</a></li><li><a href="releases/v0.46.0.html">v0.46.0</a></li><li><a href="releases/v0.45.1.html">v0.45.1</a></li><li><a href="releases/v0.45.0.html">v0.45.0</a></li><li><a href="releases/v0.44.0.html">v0.44.0</a></li><li><a href="releases/v0.43.1.html">v0.43.1</a></li></ul></li>
+</ul>
+</nav>
+</details>
+</aside>
 <main id="main">
 <h1>Reference</h1>
-<p>Every guide in the rules cascade that install copies to <code>.marvin/agents/</code>: its title, what it covers, and a link to the file. The cascade lists the guides in the order the kit core points an agent at them.</p>
+<p class="lede">Every guide install copies to <code>.marvin/agents/</code>, one line each. The rules cascade comes in the order the kit core points an agent at it; each name opens the guide on GitHub.</p>
 <h2 id="group-cascade">Rules cascade</h2>
-<h3 id="validation-agent">Validation agent personas</h3>
-<p>The completion and security validator personas, what each falsifies, and the evidence each must produce.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/validation-agent.md"><code>validation-agent.md</code></a></p>
-<h3 id="visual-validation">Visual validation agent</h3>
-<p>The visual/design validator persona — how it gets surfaces, captures screenshots, applies the generic design checklist, degrades when no UI is runnable, and reports.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/visual-validation.md"><code>visual-validation.md</code></a></p>
-<h3 id="guardrails">Agent guardrails</h3>
-<p>The DO NOT framework binding every agent — four dispositions, the sub-agent→orchestrator→user escalation chain, a generic baseline table, and per-persona additions. Single owner; a prohibition owned elsewhere is cited, never restated.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/guardrails.md"><code>guardrails.md</code></a></p>
-<h3 id="security">Security discipline</h3>
-<p>The security surfaces every task is checked against, plus secrets handling and dependency vetting rules.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/security.md"><code>security.md</code></a></p>
-<h3 id="git-strategy">Git strategy</h3>
-<p>The single source of truth for git — the gitflow branch model, who may tag, how a tag carries its release note, how semver classifies a change, and the ordered release cut.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/git-strategy.md"><code>git-strategy.md</code></a></p>
-<h3 id="session-budget">Session budget</h3>
-<p>How long an orchestrator session runs — the absolute context budgets, the 70 / 80 / 90 % context ladder, keeping the work rate stoppable, the stop-and-compact nudge, and what a handoff carries.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/session-budget.md"><code>session-budget.md</code></a></p>
-<h3 id="briefing">Agent brief discipline</h3>
-<p>What every sub-agent brief must contain, in order, and why a mid-run policy change is refused rather than obeyed.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/briefing.md"><code>briefing.md</code></a></p>
-<h3 id="escalation">Escalation signals and Rethink</h3>
-<p>What happens after a build task's failed round — the orchestrator reads the failure PATTERN (converging, stuck, whack-a-mole, bloat, loop, cost blowout) and stays, climbs one step (a tier-up or an effort rung), RETHINKs the approach, or pauses to ask the user.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/escalation.md"><code>escalation.md</code></a></p>
-<h3 id="codex">Codex handover</h3>
-<p>When and how work goes to OpenAI's Codex — the handover consent switch, the dispatch brief, validation strategies and lanes, the four-eye verdict merge, the auto-debug tollgates, architect-invoked Codex builds and their ladder, and the forwarder's verdicts with the fallback when Codex is unavailable.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codex.md"><code>codex.md</code></a></p>
-<h3 id="ponytail">Micro-task profile</h3>
-<p>What a zero-discretion size:xs micro-task looks like, and how to brief one so it needs no clarification.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/ponytail.md"><code>ponytail.md</code></a></p>
-<h3 id="model-profile">Model profile</h3>
-<p>The one owner of this kit version's two model profiles (<code>opus</code> default, <code>fable</code>) — tier to concrete model to default effort — their profile-dependent phrases, the model-specific rules, and the per-profile validated-set statement.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/model-profile.md"><code>model-profile.md</code></a></p>
-<h3 id="escalation-ladder">Escalation ladder</h3>
-<p>The climb a Stuck build task takes — a tier-up from the micro tier, the small tier's xhigh rung, then effort on the heavy tier's model (high → xhigh → the ask-at-max gate, max recommended, frontier opt-in where the profile has one) → stop at the user — plus its entry rule, the escalation brief and de-escalation.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/escalation-ladder.md"><code>escalation-ladder.md</code></a></p>
-<h3 id="ticket-filing">Ticket filing rules</h3>
-<p>How agents create and edit tracker issues, and where the in-tracker intake guide takes over.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/ticket-filing.md"><code>ticket-filing.md</code></a></p>
-<h3 id="documentation-agent">Documentation agent scope</h3>
-<p>What a documentation agent covers once a tracker task has passed both validators, and the order it covers it in.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/documentation-agent.md"><code>documentation-agent.md</code></a></p>
-<h3 id="planning-research">Planning research</h3>
-<p>The size-gated planning passes — size:m build decomposition, the size:m+ brief falsifier, size:l/xl plan-validation and solution research — who runs each and where findings land.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/planning-research.md"><code>planning-research.md</code></a></p>
-<h3 id="handbooks">Handbook system</h3>
-<p>The three-audience handbook wikis — layout, page format, audience voice, and the discovery pass that is mandatory before writing.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/handbooks.md"><code>handbooks.md</code></a></p>
-<h3 id="document-standard">Document standard</h3>
-<p>The YAML header, the index-row format, and the crawl protocol every project document follows — so an agent finds the one document it needs without reading twenty.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/document-standard.md"><code>document-standard.md</code></a></p>
-<h3 id="information-guide">Information system guide</h3>
-<p>How the project's dynamic rule system works — what earns a file under .docs/information/, how files are tagged and indexed, who must read them, and the orchestrator's duty to name them in briefs.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/information-guide.md"><code>information-guide.md</code></a></p>
-<h3 id="information-severity">Information severity</h3>
-<p>The four severity levels an information file can carry, the reading obligation each one imposes, and how that obligation combines with relevance.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/information-severity.md"><code>information-severity.md</code></a></p>
-<h3 id="label-syntax">Label syntax registry</h3>
-<p>The versioned single source of truth for tracker labels — dimensions, allowed values, the sizing rubric, and the backfill-on-touch rule.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/label-syntax.md"><code>label-syntax.md</code></a></p>
-<h3 id="fleet">Fleet mode — master</h3>
-<p>The fleet master ("Deep Thought") — its limits, the program plan and decision log, leases, starting and locking a child, doorbells and the board, the receiving half of every routed child event, epic merges, successors, its own lifetime, and the manual fallback.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/fleet.md"><code>fleet.md</code></a></p>
-<h3 id="fleet-child">Fleet mode — child</h3>
-<p>A fleet child — one epic's orchestrator under the fleet master: what differs from a solo session, the doorbell line, the sending half of every routed event, open questions, verifying a relayed decision, shared files, the budget rule and the epic merge gate.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/fleet-child.md"><code>fleet-child.md</code></a></p>
-<h3 id="worktrees">Agent worktrees and push cadence</h3>
-<p>Where agent worktrees live, how often done work is pushed and merged, when finished worktrees are swept and by what, and the handover line that says one is safe to delete.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/worktrees.md"><code>worktrees.md</code></a></p>
-<h3 id="session-recovery">Session recovery</h3>
-<p>What the orchestrator does when its session's worktree vanished mid-task — recreate it from its branch, re-check the branch, confirm the run state in the project, never mark the worktree, report the loss.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/session-recovery.md"><code>session-recovery.md</code></a></p>
-<h3 id="tidying">Host tidying — Docker resources and throwaway databases</h3>
-<p>The four Docker labels every agent-created resource carries, naming, throwaway vs keep, who removes what and when, the backstop sweep, the handoff listing, and binary logging off for throwaway databases.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/tidying.md"><code>tidying.md</code></a></p>
-<h3 id="reporting">Reporting definitions</h3>
-<p>Collect once, render many — the statistics snapshot contract and the digest, close-out and stakeholder renders built from it.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/reporting.md"><code>reporting.md</code></a></p>
-<h3 id="token-economics">Token economics contract</h3>
-<p>The telemetry contract — cost queries, the pricing rule, the per-issue context sidecar, and how reporting degrades without telemetry.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/token-economics.md"><code>token-economics.md</code></a></p>
-<h3 id="codeguard">CodeGuard security rules</h3>
-<p>How the security advisor, builders, the security validator and the Codex security lane use the third-party CodeGuard skill when <code>security_rules: codeguard</code> — added on top of the kit checklist, never replacing it.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codeguard.md"><code>codeguard.md</code></a></p>
-<h3 id="questions">Questions sidebar</h3>
-<p>How the orchestrator opens, words, answers and resolves open questions in the plugin's Questions sidebar (.marvin/questions/Q&lt;n&gt;.md) — consent mirrors, the no-secrets rule, the answer protocol, the commit rule and the fallback without the mod.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/questions.md"><code>questions.md</code></a></p>
-<h3 id="progress-panel">Progress panel contract</h3>
-<p>The seam with the optional marvin-progress mod — run-path grammar, persona and gate table, when to call progress, step text, avatars, the shared band and the fleet status file.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/progress-panel.md"><code>progress-panel.md</code></a></p>
-<h3 id="session-names">Session names</h3>
-<p>How every Marvin session titles itself — identity by role, the live state prefix and its precedence, the stage list, when to rename, the fleet's sidebar group and the silent host fallback.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/session-names.md"><code>session-names.md</code></a></p>
-<h3 id="user-updates">User updates</h3>
-<p>The concrete formats the orchestrator uses when talking to the user — a fixed emoji legend, the shipped table, the issue callout with its five ordered points, the Next / Open questions tail, and when a plain line beats a table.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/user-updates.md"><code>user-updates.md</code></a></p>
+<table class="oneline-table">
+<thead><tr><th>Guide</th><th>What it covers</th></tr></thead>
+<tbody>
+<tr id="validation-agent"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/validation-agent.md">Validation agent personas</a></td><td>The completion and security validator personas, what each falsifies, and the evidence each must produce.</td></tr>
+<tr id="visual-validation"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/visual-validation.md">Visual validation agent</a></td><td>The visual/design validator persona.</td></tr>
+<tr id="guardrails"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/guardrails.md">Agent guardrails</a></td><td>The DO NOT framework binding every agent.</td></tr>
+<tr id="security"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/security.md">Security discipline</a></td><td>The security surfaces every task is checked against, plus secrets handling and dependency vetting rules.</td></tr>
+<tr id="git-strategy"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/git-strategy.md">Git strategy</a></td><td>The single source of truth for git.</td></tr>
+<tr id="session-budget"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/session-budget.md">Session budget</a></td><td>How long an orchestrator session runs.</td></tr>
+<tr id="briefing"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/briefing.md">Agent brief discipline</a></td><td>What every sub-agent brief must contain, in order, and why a mid-run policy change is refused rather than obeyed.</td></tr>
+<tr id="escalation"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/escalation.md">Escalation signals and Rethink</a></td><td>What happens after a build task's failed round.</td></tr>
+<tr id="codex"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codex.md">Codex handover</a></td><td>When and how work goes to OpenAI's Codex.</td></tr>
+<tr id="ponytail"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/ponytail.md">Micro-task profile</a></td><td>What a zero-discretion size:xs micro-task looks like, and how to brief one so it needs no clarification.</td></tr>
+<tr id="model-profile"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/model-profile.md">Model profile</a></td><td>The one owner of this kit version's two model profiles (<code>opus</code> default, <code>fable</code>).</td></tr>
+<tr id="escalation-ladder"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/escalation-ladder.md">Escalation ladder</a></td><td>The climb a Stuck build task takes.</td></tr>
+<tr id="ticket-filing"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/ticket-filing.md">Ticket filing rules</a></td><td>How agents create and edit tracker issues, and where the in-tracker intake guide takes over.</td></tr>
+<tr id="documentation-agent"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/documentation-agent.md">Documentation agent scope</a></td><td>What a documentation agent covers once a tracker task has passed both validators, and the order it covers it in.</td></tr>
+<tr id="planning-research"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/planning-research.md">Planning research</a></td><td>The size-gated planning passes.</td></tr>
+<tr id="handbooks"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/handbooks.md">Handbook system</a></td><td>The three-audience handbook wikis.</td></tr>
+<tr id="document-standard"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/document-standard.md">Document standard</a></td><td>The YAML header, the index-row format, and the crawl protocol every project document follows.</td></tr>
+<tr id="information-guide"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/information-guide.md">Information system guide</a></td><td>How the project's dynamic rule system works.</td></tr>
+<tr id="information-severity"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/information-severity.md">Information severity</a></td><td>The four severity levels an information file can carry, the reading obligation each one imposes, and how that obligation combines with relevance.</td></tr>
+<tr id="label-syntax"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/label-syntax.md">Label syntax registry</a></td><td>The versioned single source of truth for tracker labels.</td></tr>
+<tr id="fleet"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/fleet.md">Fleet mode — master</a></td><td>The fleet master ("Deep Thought").</td></tr>
+<tr id="fleet-child"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/fleet-child.md">Fleet mode — child</a></td><td>A fleet child.</td></tr>
+<tr id="worktrees"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/worktrees.md">Agent worktrees and push cadence</a></td><td>Where agent worktrees live, how often done work is pushed and merged, when finished worktrees are swept and by what, and the handover line that says one is safe to delete.</td></tr>
+<tr id="session-recovery"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/session-recovery.md">Session recovery</a></td><td>What the orchestrator does when its session's worktree vanished mid-task.</td></tr>
+<tr id="tidying"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/tidying.md">Host tidying — Docker resources and throwaway databases</a></td><td>The four Docker labels every agent-created resource carries, naming, throwaway vs keep, who removes what and when, the backstop sweep, the handoff listing, and binary logging off for throwaway databases.</td></tr>
+<tr id="reporting"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/reporting.md">Reporting definitions</a></td><td>Collect once, render many.</td></tr>
+<tr id="token-economics"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/token-economics.md">Token economics contract</a></td><td>The telemetry contract.</td></tr>
+<tr id="codeguard"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codeguard.md">CodeGuard security rules</a></td><td>How the security advisor, builders, the security validator and the Codex security lane use the third-party CodeGuard skill when <code>security_rules: codeguard</code>.</td></tr>
+<tr id="questions"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/questions.md">Questions sidebar</a></td><td>How the orchestrator opens, words, answers and resolves open questions in the plugin's Questions sidebar (.marvin/questions/Q&lt;n&gt;.md).</td></tr>
+<tr id="progress-panel"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/progress-panel.md">Progress panel contract</a></td><td>The seam with the optional marvin-progress mod.</td></tr>
+<tr id="session-names"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/session-names.md">Session names</a></td><td>How every Marvin session titles itself.</td></tr>
+<tr id="user-updates"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/user-updates.md">User updates</a></td><td>The concrete formats the orchestrator uses when talking to the user.</td></tr>
+</tbody>
+</table>
 <h2 id="group-other">Other guides</h2>
-<h3 id="model-profile-codex">Codex model profile</h3>
-<p>The Codex lanes' tier to concrete model to default effort table, its Astra and effort-ceiling rules, and the validated-set statement — read by scripts/marvin-codex.sh.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/model-profile-codex.md"><code>model-profile-codex.md</code></a></p>
+<table class="oneline-table">
+<thead><tr><th>Guide</th><th>What it covers</th></tr></thead>
+<tbody>
+<tr id="model-profile-codex"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/model-profile-codex.md">Codex model profile</a></td><td>The Codex lanes' tier to concrete model to default effort table, its Astra and effort-ceiling rules, and the validated-set statement.</td></tr>
+</tbody>
+</table>
 <h2 id="group-codex-lanes">Codex lanes</h2>
-<h3 id="codex-build">Codex lane brief — build</h3>
-<p>The Codex prompt for the build lane — implement one briefed task to its DoD by editing files in the working directory only, run the named checks the sandbox allows, never commit, and return the changed files and notes, never a verdict.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codex/build.md"><code>codex/build.md</code></a></p>
-<h3 id="codex-design">Codex lane brief — design</h3>
-<p>The Codex prompt for the design lane — a fresh, read-only, advisory visual review of a UI task's surfaces from captured screenshots against the generic design checklist, returning the review schema plus DoD-item, round-tag and anchor fields.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codex/design.md"><code>codex/design.md</code></a></p>
-<h3 id="codex-diagnose">Codex lane brief — diagnose</h3>
-<p>The Codex prompt for the diagnose lane — a read-only root-cause pass over a stalled build task's history that returns ranked hypotheses and a suggested approach as advice for the next brief, never a verdict.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codex/diagnose.md"><code>codex/diagnose.md</code></a></p>
-<h3 id="codex-plan">Codex lane brief — plan</h3>
-<p>The Codex prompt for the plan lane — the read-only brief falsifier (blocking undefined, unhandled and contradiction gaps) and the size l/xl synthesis stage over a survey's facts, returning the review schema plus gap, verdict and memo fields.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codex/plan.md"><code>codex/plan.md</code></a></p>
-<h3 id="codex-review">Codex lane brief — review</h3>
-<p>The Codex prompt for the review lane — a fresh, read-only completion reviewer that falsifies a done task against its DoD and returns the review schema plus DoD-item, round-tag and anchor fields.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codex/review.md"><code>codex/review.md</code></a></p>
-<h3 id="codex-security">Codex lane brief — security</h3>
-<p>The Codex prompt for the security lane — a fresh, read-only application-security review of a completed task's change surface, never softened, returning the review schema plus DoD-item, round-tag and anchor fields.</p>
-<p class="ref-meta"><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codex/security.md"><code>codex/security.md</code></a></p>
+<table class="oneline-table">
+<thead><tr><th>Guide</th><th>What it covers</th></tr></thead>
+<tbody>
+<tr id="codex-build"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codex/build.md">Codex lane brief — build</a></td><td>The Codex prompt for the build lane.</td></tr>
+<tr id="codex-design"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codex/design.md">Codex lane brief — design</a></td><td>The Codex prompt for the design lane.</td></tr>
+<tr id="codex-diagnose"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codex/diagnose.md">Codex lane brief — diagnose</a></td><td>The Codex prompt for the diagnose lane.</td></tr>
+<tr id="codex-plan"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codex/plan.md">Codex lane brief — plan</a></td><td>The Codex prompt for the plan lane.</td></tr>
+<tr id="codex-review"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codex/review.md">Codex lane brief — review</a></td><td>The Codex prompt for the review lane.</td></tr>
+<tr id="codex-security"><td><a href="https://github.com/Zenosyne-Technologies/agent-operating-kit/blob/main/templates/marvin/agents/codex/security.md">Codex lane brief — security</a></td><td>The Codex prompt for the security lane.</td></tr>
+</tbody>
+</table>
 
 </main>
 </div>

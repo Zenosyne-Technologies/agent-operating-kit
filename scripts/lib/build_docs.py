@@ -461,7 +461,7 @@ PROTECTED_FILES = (".nojekyll",)
 OS_JUNK = (".DS_Store", "Thumbs.db", "desktop.ini")  # OS metadata: never content, never an orphan, never published
 GENERATOR_META = '<meta name="generator" content="marvin build-docs">'  # site/_shell.html: marks a page the build owns
 TEXT_EXT = (".html", ".css", ".js", ".json", ".svg", ".txt", ".md", ".xml")
-_TOKENS = re.compile(r"\{\{(TITLE|ROOT|NAV|SIDEBAR|BODY)\}\}")
+_TOKENS = re.compile(r"\{\{(TITLE|ROOT|SIDEBAR|BODY)\}\}")
 _FEATURE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
@@ -564,66 +564,49 @@ def _expand(root: Path) -> list[tuple[Page, str]]:
     return out
 
 
-# top-nav: (label, section, exact page path or None = the section's first page). Items whose target is not
-# registered are not rendered.
-NAV = (
-    ("Home", "home", "index.html"),
-    ("Getting started", "start", "start.html"),
-    ("Concepts", "concepts", None),
-    ("Settings", "reference", "settings.html"),
-    ("Skills & commands", "reference", "skills.html"),
-    ("Reference", "reference", "reference.html"),
-    ("Mods", "mods", None),
-    ("Releases", "releases", None),
-)
-
-
-def _nav(pages: list[Page], cur: Page, prefix: str) -> str:
-    paths = {p.path for p in pages}
-    items: list[tuple[str, str, str]] = []
-    for label, sec, path in NAV:
-        if path is None:
-            first = next((p.path for p in pages if p.section == sec), None)
-            path = first or ""
-        if path and path in paths:
-            items.append((label, sec, path))
-    cur_i = next((i for i, it in enumerate(items) if it[2] == cur.path), None)
-    if cur_i is None:
-        cur_i = next((i for i, it in enumerate(items) if it[1] == cur.section), None)
-    rows = []
-    for i, (label, _sec, path) in enumerate(items):
-        mark = ' aria-current="page"' if i == cur_i else ""
-        rows.append(f'<a href="{prefix}{html.escape(path)}"{mark}>{html.escape(label)}</a>')
-    return '<nav class="top-nav" aria-label="Primary">' + "".join(rows) + "</nav>"
-
-
 _H2 = re.compile(r'<h2\b[^>]*\bid="([^"<>]+)"[^>]*>(.*?)</h2>', re.S)
 
 
 def _toc(body: str) -> str:
-    """A concept page's h2s as a nested sidebar list (the scroll-spy's targets); "" when it has none."""
+    """The current page's h2s as the third level of the contents tree (the scroll-spy's targets); "" when it has none."""
     rows = []
     for m in _H2.finditer(body):
         label = html.unescape(re.sub(r"<[^>]*>", "", m.group(2))).strip()
         rows.append(f'<li><a href="#{m.group(1)}">{html.escape(label, quote=False)}</a></li>')
-    return "<ul>" + "".join(rows) + "</ul>" if rows else ""
+    return '<ul class="tree__headings">' + "".join(rows) + "</ul>" if rows else ""
 
 
-SIDEBAR_SECTIONS = ("concepts", "mods", "releases")  # each lists its pages, so a new page there is reachable
+# The contents tree (AOS-335): every page carries it, in the shell's {{SIDEBAR}} slot. TREE groups the registry
+# SECTIONS under their tree labels, in SECTIONS order (scripts/test-build-docs.sh keeps the two in step). Each group
+# lists its pages in page order; the current page is marked aria-current and expanded to its h2s. TREE_LIMIT caps a
+# group at its first page plus that many more (the current page is added when it is past the cap): Releases shows
+# "All releases", the newest five versions and, on an older release, that one. TREE_LABEL renames a section's index
+# page in the tree only, so "Mods > Mods" reads "Mods > Overview".
+TREE = (("Start", ("home", "start")), ("Concepts", ("concepts",)), ("Reference", ("reference",)),
+        ("Mods", ("mods",)), ("Releases", ("releases",)))
+TREE_LIMIT = {"releases": 5}
+TREE_LABEL = {"mods/index.html": "Overview", "releases/index.html": "All releases"}
 
 
-def _sidebar(pages: list[Page], cur: Page, prefix: str, body: str = "") -> str:
-    if cur.section not in SIDEBAR_SECTIONS:
-        return ""
-    rows = []
-    for p in pages:
-        if p.section != cur.section:
+def _tree(pages: list[Page], cur: Page, prefix: str, body: str = "") -> str:
+    groups = []
+    for label, secs in TREE:
+        sp = [p for p in pages if p.section in secs]
+        if not sp:
             continue
-        mark = ' aria-current="page"' if p.path == cur.path else ""
-        label = p.title.split(" — ", 1)[0] if cur.section == "releases" else p.title  # 55 entries: the version, not the headline
-        toc = _toc(body) if p.path == cur.path and cur.section == "concepts" else ""
-        rows.append(f'<li><a href="{prefix}{html.escape(p.path)}"{mark}>{html.escape(label)}</a>{toc}</li>')
-    return '<aside class="sidebar"><nav aria-label="In this section"><ul>' + "".join(rows) + "</ul></nav></aside>"
+        lim = min((TREE_LIMIT[s] for s in secs if s in TREE_LIMIT), default=None)
+        shown = sp if lim is None else sp[:1 + lim] + [p for p in sp[1 + lim:] if p.path == cur.path]
+        items = []
+        for p in shown:
+            here = p.path == cur.path
+            text = TREE_LABEL.get(p.path) or (p.title.split(" — ", 1)[0] if p.section == "releases" else p.title)
+            mark = ' aria-current="page"' if here else ""
+            items.append(f'<li><a href="{prefix}{html.escape(p.path)}"{mark}>{html.escape(text)}</a>{_toc(body) if here else ""}</li>')
+        cls = "tree__section is-current" if cur.section in secs else "tree__section"
+        groups.append(f'<li class="{cls}"><span class="tree__label">{html.escape(label)}</span>'
+                      f'<ul class="tree__pages">{"".join(items)}</ul></li>')
+    return ('<aside class="sidebar">\n<details class="toc">\n<summary>Contents</summary>\n<nav aria-label="Contents">\n<ul class="tree">\n'
+            + "\n".join(groups) + "\n</ul>\n</nav>\n</details>\n</aside>")
 
 
 def _assets(root: Path) -> dict[str, bytes]:
@@ -649,7 +632,7 @@ _HREF = re.compile(r'\bhref="([^"]*)"')
 
 
 def _reachable(pages: list[Page], files: dict[str, bytes]) -> None:
-    """Every page but Home is linked from another page (its nav, sidebar or body); an unlinked page is a BuildError."""
+    """Every page but Home is linked from another page (its contents tree or body); an unlinked page is a BuildError."""
     linked: set[str] = set()
     for pg in pages:
         base = posixpath.dirname(pg.path)
@@ -662,7 +645,7 @@ def _reachable(pages: list[Page], files: dict[str, bytes]) -> None:
                 linked.add(target)
     for pg in pages:  # compared normalised: path shape is _claim's job, not this guard's
         if pg.path != "index.html" and posixpath.normpath(pg.path) not in linked:
-            raise BuildError(f"{pg.path}: no other page links to it; put it in a section with a sidebar ({', '.join(SIDEBAR_SECTIONS)}) or link it from a page")  # GUARD:page-unreachable
+            raise BuildError(f"{pg.path}: no other page links to it; the contents tree lists every page except those past a capped group's limit ({', '.join(f'{s}: first page + {n}' for s, n in TREE_LIMIT.items())}), so link it from a page")  # GUARD:page-unreachable
 
 
 def render_site(root: Path) -> dict[str, bytes]:
@@ -675,8 +658,7 @@ def render_site(root: Path) -> dict[str, bytes]:
     for pg, body in expanded:
         _claim(seen, pg.path)
         prefix = "../" * pg.path.count("/")
-        vals = {"TITLE": html.escape(pg.title), "ROOT": prefix, "NAV": _nav(pages, pg, prefix),
-                "SIDEBAR": _sidebar(pages, pg, prefix, body), "BODY": body}
+        vals = {"TITLE": html.escape(pg.title), "ROOT": prefix, "SIDEBAR": _tree(pages, pg, prefix, body), "BODY": body}
         page_html = _TOKENS.sub(lambda m: vals[m.group(1)], shell)
         if 'href="/' in page_html or 'src="/' in page_html:
             raise BuildError(f"{pg.path}: root-absolute href/src (the site lives under a project URL; use a relative link)")  # GUARD:abs-link
@@ -907,9 +889,9 @@ def gen_releases(root: Path) -> dict[str, tuple[str, str]]:
         rows.append(f'<tr><td><a href="v{ver}.html">v{ver}</a></td><td>{html.escape(str(i["date"] or ""))}</td>'
                     f'<td>{html.escape(str(i["sub"]))}{badge}</td></tr>')
     has_earlier = bool(old) or _EARLIER in cl
-    index = ('<h1>Releases</h1>\n<p>Every Marvin release, newest first. A release page carries its release note, the upgrade steps and its '
-             'changelog entry. A badge marks a release with an action to take after upgrading.</p>\n'
-             '<table>\n<thead><tr><th>Version</th><th>Date</th><th>Release</th></tr></thead>\n<tbody>\n' + "\n".join(rows) + "\n</tbody>\n</table>\n")
+    index = ('<h1>Releases</h1>\n<p class="lede">Every release, newest first. <span class="badge badge--action">Action needed</span> marks one '
+             'with a step to take after upgrading.</p>\n'
+             '<table class="release-index">\n<thead><tr><th>Version</th><th>Date</th><th>Release</th></tr></thead>\n<tbody>\n' + "\n".join(rows) + "\n</tbody>\n</table>\n")
     if has_earlier:
         index += '<p><a href="earlier.html">Earlier releases (before v0.22.0)</a></p>\n'
     out = {"releases/index.html": ("Releases", index)}
@@ -933,11 +915,11 @@ GENERATORS["releases"] = gen_releases
 # install" (described by site/settings-install.md). skills.html: skills/*/SKILL.md + commands/*.md frontmatter.
 # reference.html: every templates/marvin/agents/**/*.md reduced doc header. profile_data(): the tier/persona/Codex data
 # the hand pages embed through the `<!-- data: profiles -->` / `<!-- table: profiles -->` / `<!-- table: codex -->` markers.
+# AOS-335 condenses the three pages to one line per item (_one_line, _setting_line); the depth stays on GitHub, linked.
 
 GH_AGENTS = GH_BLOB + "templates/marvin/agents/"
 _PI_KEY = re.compile(r"^(#[ \t]+)?([a-z][a-z0-9_]*):[ \t]*(.*?)[ \t]*$")
 _INSTALL_LINE = re.compile(r"^- `([a-z][a-z0-9_]*)`:[ \t]+(\S.*?)[ \t]*$")
-_GUIDE_CODE = re.compile(r"`(?:\.marvin/agents/)?([A-Za-z0-9_./-]+\.md)`")
 _AGENT_REF = re.compile(r"\.marvin/agents/([A-Za-z0-9_/-]+)\.md")
 _PLACEHOLDER = re.compile(r"\{\{[^}]*\}\}")
 _TIERS = (("orchestrator", "orch"), ("heavy worker", "heavy"), ("small worker", "small"), ("micro", "micro"), ("frontier", "frontier"))
@@ -962,10 +944,91 @@ def _inl(text: str, src: str) -> str:
     return _inline(text, src, 1, _identity)
 
 
+# ---- one-line shortening (AOS-335): every generated row carries one short sentence; the depth stays on GitHub.
+
+ONE_LINE_WORDS = 16  # a first sentence longer than this is cut again at its first top-level " — " with a 3-word head
+_LINK_MD = re.compile(r"\[([^\[\]]*)\]\([^()\s]*\)")
+_EMPH_MD = re.compile(r"(?<![\w*])\*{1,2}(?=\S)([^*]+?)(?<=\S)\*{1,2}(?![\w*])")
+_DANGLING = re.compile(r"(?:,|\b(?:and|or|of|for|to|the|a|an|with))\s*$", re.I)
+
+
+def _top_level(text: str) -> list[int]:
+    """Indexes of text outside backtick code spans and parentheses (where a cut may fall)."""
+    out, depth, code = [], 0, False
+    for i, ch in enumerate(text):
+        if ch == "`":
+            code = not code
+        elif not code:
+            depth += (ch == "(") - (ch == ")" and depth > 0)
+        if not code and depth == 0:
+            out.append(i)
+    return out
+
+
+def _one_line(text: str, src: str) -> str:
+    """One short markdown sentence: links reduced to their text, emphasis dropped, cut at the first sentence boundary
+    (". " followed by an uppercase letter, or the end); a first sentence over ONE_LINE_WORDS words is cut again at the
+    first top-level " — " whose head (a trailing ", or"/"and" dropped) has three words or more. Never cuts mid-word;
+    nothing left is a BuildError."""
+    t = _EMPH_MD.sub(r"\1", _LINK_MD.sub(r"\1", " ".join(text.split())))
+    top = set(_top_level(t))
+    end = next((i for i in sorted(top) if t[i] == "." and (i + 1 == len(t) or (t[i + 1] == " " and i + 2 < len(t) and t[i + 2].isupper()))), None)
+    if end is not None:
+        t = t[:end]
+    if len(t.replace(" — ", " ").split()) > ONE_LINE_WORDS:
+        for i in sorted(top):
+            if t.startswith(" — ", i):
+                head = _DANGLING.sub("", t[:i]).rstrip(" ,")
+                if len(head.split()) >= 3:
+                    t = head
+                    break
+    t = t.strip().rstrip(".;:,— ").strip()
+    if not t:
+        raise BuildError(f"{src}: nothing is left of the description once it is shortened to one line; write a sentence")  # GUARD:one-line-empty
+    return t[0].upper() + t[1:] + "."
+
+
+_GUIDE_REF = r"`(?:\.marvin/agents/)?[A-Za-z0-9_/-]+\.md`(?:\s+\*[^*]+\*)?"
+_GUIDE_REFS = rf"{_GUIDE_REF}(?:\s*(?:/|,|and)\s*{_GUIDE_REF})*"
+_SUBJ_ITEM = re.compile(r"`([a-z][a-z0-9_]*)`(?:\s*\(([^()]*)\))?")
+_SUBJ_SEP = re.compile(r"\s*,\s*and\s+|\s*,\s*|\s+and\s+")
+
+
+def _setting_line(key: str, clause: str, src: str) -> str:
+    """A behaviour key's body clause as one line: the key list it opens with and every guide reference dropped, each
+    parenthesis cut to its first `;` part, the key's own value list kept: "Sets the Codex handover (`off` | `ask`)."""
+    pos, own = 0, None
+    while (m := _SUBJ_ITEM.match(clause, pos)) is not None:
+        if m.group(1) == key:
+            own = m.group(2)
+        pos = m.end()
+        sep = _SUBJ_SEP.match(clause, pos)
+        if not sep or not _SUBJ_ITEM.match(clause, sep.end()):
+            break
+        pos = sep.end()
+    pred = clause[pos:].strip()
+    pred = re.sub(rf"\s+(?:for|in|see)\s+`(?:\.marvin/agents/)?([A-Za-z0-9_-]+)\.md`(?:\s+\*[^*]+\*)?(?:\s*(?:/|,|and)\s*{_GUIDE_REF})*",
+                  lambda m: " for " + m.group(1).replace("-", " "), pred)
+    pred = re.sub(rf"\s*[—–]\s*{_GUIDE_REFS}", "", pred)
+    pred = re.sub(rf"\s*[,;]?\s*{_GUIDE_REFS}", "", pred)
+    pred = re.sub(r"\(([^()]*?)\s*;[^()]*\)", r"(\1)", pred)
+    pred = re.sub(r"\s*\(\s*\)", "", pred)
+    words = pred.split(" ", 1)
+    if words[0] in ("set", "sets"):
+        pred = "sets" + ("" if len(words) == 1 else " " + words[1])
+    elif words[0] in ("is", "are") and len(words) == 2:
+        pred = words[1]
+    if own:
+        own = own.split(";", 1)[0].strip()
+        if own and own not in pred:
+            pred = pred.rstrip(". ") + f" ({own})"
+    return _one_line(pred, src)
+
+
 # ---- guides (shared by Reference and the Settings links)
 
 def _guides(root: Path) -> list[dict[str, str]]:
-    """Every templates/marvin/agents/**/*.md as {rel, anchor, doc, summary, updated}, sorted by rel."""
+    """Every templates/marvin/agents/**/*.md as {rel, anchor, doc, summary}, sorted by rel."""
     base = root / "templates" / "marvin" / "agents"
     out: list[dict[str, str]] = []
     ids: dict[str, str] = {}
@@ -978,8 +1041,7 @@ def _guides(root: Path) -> list[dict[str, str]]:
         if anchor in ids:
             raise BuildError(f"reference anchor '{anchor}' is claimed by both {ids[anchor]} and {rel}")  # GUARD:anchor-collision
         ids[anchor] = rel
-        out.append({"rel": rel, "anchor": anchor, "doc": _unq(hdr["doc"]), "summary": _unq(hdr["summary"]),
-                    "updated": _unq(hdr.get("updated", ""))})
+        out.append({"rel": rel, "anchor": anchor, "doc": _unq(hdr["doc"]), "summary": _unq(hdr["summary"])})
     return out
 
 
@@ -995,14 +1057,6 @@ def _clauses(bullet: str) -> list[str]:
             cur += ch
     out.append(cur.strip())
     return out
-
-
-def _link_guides(text: str, anchors: dict[str, str]) -> str:
-    """`.marvin/agents/fleet.md` (or a bare `fleet-child.md`) in backticks -> a markdown link to reference.html#<anchor>."""
-    def sub(m: re.Match) -> str:
-        a = anchors.get(m.group(1))
-        return f"[{m.group(0)}](reference.html#{a})" if a else m.group(0)
-    return _GUIDE_CODE.sub(sub, text)
 
 
 # ---- Settings
@@ -1042,7 +1096,6 @@ def _install_lines(root: Path) -> dict[str, str]:
 
 def gen_settings(root: Path) -> dict[str, tuple[str, str]]:
     keys, body, first = _project_info(root)
-    anchors = {g["rel"]: g["anchor"] for g in _guides(root)}
     bullets: list[str] = []
     after_bullet = False
     for no, ln in enumerate(body, first):  # one bullet per line: a wrapped bullet would lose its tail silently
@@ -1066,24 +1119,23 @@ def gen_settings(root: Path) -> dict[str, tuple[str, str]]:
     for k, v, opt in keys:
         badge = ' <span class="badge badge--optional">optional</span>' if opt else ""
         if k in install_keys:
-            inst.append(f'<tr id="{k}"><td><code>{k}</code>{badge}</td><td>set at install</td><td>{_inl(install[k], "site/settings-install.md")}</td></tr>')
+            line = _inl(_one_line(install[k], f"site/settings-install.md: `{k}`"), "site/settings-install.md")
+            inst.append(f'<tr id="{k}"><td><code>{k}</code>{badge}</td><td>set at install</td><td>{line}</td></tr>')
             continue
         bullet = next((b for b in bullets if f"`{k}`" in b), None)
         if bullet is None:
             raise BuildError(f"templates/marvin/PROJECT-INFO.md: behaviour key `{k}` has no body bullet naming it in backticks")  # GUARD:settings-behaviour
-        mine = [c for c in _clauses(bullet) if f"`{k}`" in c]  # a bullet shared by several keys: just the clause(s) naming this one
-        desc = _inl(_link_guides("; ".join(mine), anchors), "templates/marvin/PROJECT-INFO.md")
-        beh.append(f'<tr id="{k}"><td><code>{k}</code>{badge}</td><td><code>{html.escape(v, quote=False)}</code></td><td>{desc}</td></tr>')
+        mine = next(c for c in _clauses(bullet) if f"`{k}`" in c)  # a bullet shared by several keys: the clause naming this one
+        line = _inl(_setting_line(k, mine, f"templates/marvin/PROJECT-INFO.md: `{k}`"), "templates/marvin/PROJECT-INFO.md")
+        beh.append(f'<tr id="{k}"><td><code>{k}</code>{badge}</td><td><code>{html.escape(v, quote=False)}</code></td><td>{line}</td></tr>')
 
-    def table(rows: list[str], default_head: str) -> str:
-        return ('<table class="settings-table">\n<thead><tr><th>Key</th><th>' + default_head + '</th><th>Description</th></tr></thead>\n<tbody>\n'
+    def table(rows: list[str]) -> str:
+        return ('<table class="settings-table">\n<thead><tr><th>Key</th><th>Default</th><th>What it does</th></tr></thead>\n<tbody>\n'
                 + "\n".join(rows) + "\n</tbody>\n</table>\n")
-    page = ('<h1>Settings</h1>\n<p>Marvin is configured in the frontmatter of <code>.marvin/PROJECT-INFO.md</code>. '
-            'Install writes the file; every key below is one line in it. A key marked optional ships commented out; remove the <code>#</code> to use it.</p>\n'
-            '<h2 id="behaviour">Behaviour</h2>\n<p>Switches that change how Marvin works. Each has a default; change it by editing the value.</p>\n'
-            + table(beh, "Default")
-            + '<h2 id="install">Set at install</h2>\n<p>Facts about the project that install fills in from the repository and your answers. '
-              'They describe the project more than they steer Marvin.</p>\n' + table(inst, "Value"))
+    page = ('<h1>Settings</h1>\n<p class="lede">Every key in <code>.marvin/PROJECT-INFO.md</code>, one line each. An optional key ships '
+            'commented out. Full detail: <a href="' + GH_BLOB + 'templates/marvin/PROJECT-INFO.md">the PROJECT-INFO template on GitHub</a>.</p>\n'
+            '<h2 id="behaviour">Behaviour</h2>\n' + table(beh)
+            + '<h2 id="install">Set at install</h2>\n' + table(inst))
     return {"settings.html": ("Settings", page)}
 
 
@@ -1093,23 +1145,27 @@ GENERATORS["settings"] = gen_settings
 # ---- Skills & commands
 
 def gen_skills(root: Path) -> dict[str, tuple[str, str]]:
-    items: list[tuple[str, str, str]] = []
-    srcs = [(d / "SKILL.md", d.name) for d in sorted((root / "skills").glob("*")) if (d / "SKILL.md").is_file()]
-    srcs += [(f, f.stem) for f in sorted((root / "commands").glob("*.md"))]
-    for f, stem in srcs:
-        hdr = _fm(f)
-        desc = _unq(hdr.get("description", ""))
-        if not desc:
-            raise BuildError(f"{f.relative_to(root).as_posix()}: frontmatter needs a `description:`")  # GUARD:skill-description
-        items.append((_unq(hdr.get("name", "")) or stem, _unq(hdr.get("argument-hint", "")), desc))
-    items.sort(key=lambda t: t[0])
-    rows = []
-    for name, hint, desc in items:
-        arg = f"<code>{html.escape(hint, quote=False)}</code>" if hint else ""
-        rows.append(f'<tr id="{html.escape(name)}"><td><code>/marvin:{html.escape(name, quote=False)}</code></td><td>{arg}</td><td>{_inl(desc, name)}</td></tr>')
-    page = ('<h1>Skills &amp; commands</h1>\n<p>Everything the Marvin plugin adds to Claude Code. Type the command, with its arguments where it takes any.</p>\n'
-            '<table>\n<thead><tr><th>Command</th><th>Arguments</th><th>Description</th></tr></thead>\n<tbody>\n'
-            + "\n".join(rows) + "\n</tbody>\n</table>\n")
+    """skills/*/SKILL.md, then commands/*.md: one row each, /marvin:<name> linked to its source on GitHub, one sentence."""
+    groups = []
+    for gid, title, srcs in (("skills", "Skills", [(d / "SKILL.md", d.name) for d in sorted((root / "skills").glob("*")) if (d / "SKILL.md").is_file()]),
+                             ("commands", "Commands", [(f, f.stem) for f in sorted((root / "commands").glob("*.md"))])):
+        items: list[tuple[str, str, str]] = []
+        for f, stem in srcs:
+            rel = f.relative_to(root).as_posix()
+            hdr = _fm(f)
+            desc = _unq(hdr.get("description", ""))
+            if not desc:
+                raise BuildError(f"{rel}: frontmatter needs a `description:`")  # GUARD:skill-description
+            items.append((_unq(hdr.get("name", "")) or stem, rel, _one_line(desc, rel)))
+        if not items:
+            continue
+        items.sort(key=lambda it: it[0])
+        rows = [f'<tr id="{html.escape(name)}"><td><a href="{GH_BLOB}{html.escape(rel)}"><code>/marvin:{html.escape(name, quote=False)}</code></a></td>'
+                f'<td>{_inl(line, rel)}</td></tr>' for name, rel, line in items]
+        groups.append(f'<h2 id="group-{gid}">{title}</h2>\n<table class="oneline-table">\n<thead><tr><th>Command</th><th>What it does</th></tr></thead>\n<tbody>\n'
+                      + "\n".join(rows) + "\n</tbody>\n</table>\n")
+    page = ('<h1>Skills &amp; commands</h1>\n<p class="lede">Everything the Marvin plugin adds to Claude Code, one line each. '
+            'Each name links to its source on GitHub, with the arguments and the full behaviour.</p>\n' + "".join(groups))
     return {"skills.html": ("Skills & commands", page)}
 
 
@@ -1131,16 +1187,18 @@ def gen_reference(root: Path) -> dict[str, tuple[str, str]]:
     groups = [("Rules cascade", "cascade", [by_rel[r] for r in order]),
               ("Other guides", "other", sorted((g for g in guides if "/" not in g["rel"] and g["rel"] not in order), key=lambda g: g["rel"])),
               ("Codex lanes", "codex-lanes", sorted((g for g in guides if "/" in g["rel"]), key=lambda g: g["rel"]))]
-    parts = ['<h1>Reference</h1>\n<p>Every guide in the rules cascade that install copies to <code>.marvin/agents/</code>: its title, what it covers, and a link to the file. '
-             'The cascade lists the guides in the order the kit core points an agent at them.</p>\n']
+    parts = ['<h1>Reference</h1>\n<p class="lede">Every guide install copies to <code>.marvin/agents/</code>, one line each. '
+             'The rules cascade comes in the order the kit core points an agent at it; each name opens the guide on GitHub.</p>\n']
     for title, gid, items in groups:
         if not items:
             continue
-        parts.append(f'<h2 id="group-{gid}">{title}</h2>\n')
+        rows = []
         for g in items:
-            upd = "" if not g["updated"] or _PLACEHOLDER.search(g["updated"]) else f' &middot; updated {html.escape(g["updated"], quote=False)}'
-            parts.append(f'<h3 id="{g["anchor"]}">{html.escape(g["doc"], quote=False)}</h3>\n<p>{_inl(g["summary"], g["rel"])}</p>\n'
-                         f'<p class="ref-meta"><a href="{GH_AGENTS}{html.escape(g["rel"])}"><code>{html.escape(g["rel"], quote=False)}</code></a>{upd}</p>\n')
+            src = f"templates/marvin/agents/{g['rel']}"
+            rows.append(f'<tr id="{g["anchor"]}"><td><a href="{GH_AGENTS}{html.escape(g["rel"])}">{html.escape(g["doc"], quote=False)}</a></td>'
+                        f'<td>{_inl(_one_line(g["summary"], src), src)}</td></tr>')
+        parts.append(f'<h2 id="group-{gid}">{title}</h2>\n<table class="oneline-table">\n<thead><tr><th>Guide</th><th>What it covers</th></tr></thead>\n<tbody>\n'
+                     + "\n".join(rows) + "\n</tbody>\n</table>\n")
     return {"reference.html": ("Reference", "".join(parts))}
 
 
