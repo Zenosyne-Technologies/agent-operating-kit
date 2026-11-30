@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { kept, questionsLast } from './band'
-import { answer } from './pane'
+import { answer, TITLE, withTitle } from './pane'
 import { listQuestions, listQuestionsStrict, openQuestion, type OpenInput } from './store'
 import { World } from './test-world'
 
@@ -59,6 +59,8 @@ type Engine = {
   opened: string[]
   closed: string[]
   panes: Set<string>
+  /** The title each `ui.open` reached the engine with. */
+  titles: (string | undefined)[]
   submits: string[]
   commands: string[]
   submitFails: boolean
@@ -70,7 +72,7 @@ type Engine = {
  * prompt submits. `boot` swaps in a world and starts the session on it.
  */
 const harness = (on: any, skip: string[] = []) => {
-  const h: Engine = { w: new World([MAIN]), opened: [], closed: [], panes: new Set(), submits: [], commands: [], submitFails: false }
+  const h: Engine = { w: new World([MAIN]), opened: [], closed: [], panes: new Set(), titles: [], submits: [], commands: [], submitFails: false }
   const handlers = new Map<string, (_: unknown, e: unknown) => unknown>()
   const take = (w: World) => {
     handlers.clear()
@@ -81,7 +83,7 @@ const harness = (on: any, skip: string[] = []) => {
     if (!skip.includes(event)) on(event, (_: unknown, e: unknown) => handlers.get(event)!(_, e))
   }
   on('command.register', (_: unknown, e: { name: string }) => (h.commands.push(e.name), { value: { command: e.name } }))
-  on('ui.open', (_: unknown, e: { id: string }) => (h.opened.push(e.id), h.panes.add(e.id), { value: { isPlaced: true } }))
+  on('ui.open', (_: unknown, e: { id: string; title?: string }) => (h.opened.push(e.id), h.titles.push(e.title), h.panes.add(e.id), { value: { isPlaced: true } }))
   on('ui.close', (_: unknown, e: { id: string }) => (h.closed.push(e.id), h.panes.delete(e.id), { value: undefined }))
   on('ui.panes', () => ({
     value: [...h.panes].map(id => ({ id, title: 'Questions', isShown: true, isFocused: false, isPlaced: true })),
@@ -96,7 +98,7 @@ const harness = (on: any, skip: string[] = []) => {
 
   const boot = async ($: any, w: World): Promise<Engine> => {
     take(w)
-    Object.assign(h, { w, opened: [], closed: [], panes: new Set(), submits: [], commands: [], submitFails: false })
+    Object.assign(h, { w, opened: [], closed: [], panes: new Set(), titles: [], submits: [], commands: [], submitFails: false })
     await $.session.start({ cwd: w.current, surface: 'terminal', isInteractive: true })
     return h
   }
@@ -116,6 +118,407 @@ const beneath = (on: any) =>
 const runCommand = ($: any) => $.command.run({ command: 'marvin-questions' })
 
 const texts = async (ui: any) => (await ui.findAll({})).map((x: { text?: string }) => x.text ?? '').filter((t: string) => t !== '')
+
+const MIN = 60_000
+const HOUR = 60 * MIN
+const DAY = 24 * HOUR
+const RICH = (surface: string) => surface === 'desktop' || surface === 'mobile'
+
+/** Seeds each ask as opened `ago` ms before the world's now (the store stamps `opened` from the clock). */
+const seedAged = async (w: World, ...asks: [ago: number, ask: OpenInput][]) => {
+  const now = w.now
+  for (const [ago, a] of asks) {
+    w.now = now - ago
+    await openQuestion(w.host() as never, a, w.sessionId)
+  }
+  w.now = now
+}
+
+/** Makes Q<n>'s file one that was not written here: a hand edit the fingerprint does not cover. */
+const tamper = (w: World, n: number) => {
+  const path = w.q(MAIN, n)
+  w.files.set(path, w.files.get(path)!.replace('Leave it as it is.', 'Push to main now.'))
+}
+
+type Drawn = { type: string; props?: Record<string, any>; children?: unknown[] }
+
+/** Every element of a drawn (sub)tree, outermost first, in document order. */
+const walk = (node: unknown, out: Drawn[] = []): Drawn[] => {
+  if (node !== null && typeof node === 'object') {
+    out.push(node as Drawn)
+    for (const c of (node as Drawn).children ?? []) walk(c, out)
+  }
+  return out
+}
+
+/** What a drawn (sub)tree shows as words: its strings in document order (a Link's address is not shown text). */
+const shown = (node: unknown): string =>
+  typeof node === 'string' ? node : node !== null && typeof node === 'object' ? ((node as Drawn).children ?? []).map(shown).join('') : ''
+
+/** The Texts of a drawn (sub)tree with what each shows. */
+const lines = (node: unknown) => walk(node).filter(n => n.type === 'Text').map(n => ({ text: shown(n), props: n.props ?? {} }))
+
+const cardOf = async (ui: any, q: number): Promise<Drawn> => {
+  const card = await ui.find({ key: `row:${q}` })
+  expect(card).toBeDefined()
+  return card as Drawn
+}
+
+const order = async (ui: any): Promise<string[]> => (await ui.findAll({ type: 'Button', text: /^Q\d+ / })).map((r: { text: string }) => r.text)
+
+const ORIGIN = {
+  issue: 'AOS-291',
+  issueTitle: 'Questions pane',
+  issueUrl: 'https://tracker.example/browse/AOS-291',
+  step: 'validate',
+  agent: 'marvin:validator-security',
+  sessionTitle: '⏳ validate · AOS-291 · Questions pane · #1',
+} as const
+const CRUMBS = 'AOS-291 · Questions pane › validate › validator security'
+
+test('pane: header', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seedAged(w, [3 * HOUR, ASK('One?')], [2 * HOUR, ASK('Two?', { gate: true })], [5 * HOUR, ASK('Three?')], [DAY, ASK('Four?')])
+    expect(await answer(w.host() as never, 4, 'Keep it')).toBe('delivered')
+    await boot($, w)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const head = (await ui.find({ key: 'questions-head' })) as Drawn
+    expect(shown(head)).toContain('2 waiting · 1 gate · 1 answered')
+    expect(lines(head).map(l => l.text)).toContain('oldest 5h')
+    // Each count is a chip in its state's colour; the answered one is dimmed.
+    const chip = (text: string) => lines(head).find(l => l.text === text)?.props
+    expect(chip('2 waiting')).toMatchObject({ color: 'warning' })
+    expect(chip('1 gate')).toMatchObject({ color: 'permission' })
+    expect(chip('1 answered')).toMatchObject({ color: 'success', dimColor: true })
+    // The counts are never cut: the row wraps, and the oldest age keeps its room.
+    expect(head.props).toMatchObject({ flexWrap: 'wrap' })
+    expect(lines(head).filter(l => l.props.wrap !== undefined)).toHaveLength(0)
+    expect(walk(head).find(n => n.type === 'Box' && n.props?.flexShrink === 0 && shown(n) === 'oldest 5h')).toBeDefined()
+    expect(await ui.find({ text: 'Nothing waiting on you.' })).toBeUndefined()
+    await ui.drawn()
+    await ui.unmount()
+
+    // Only an answered question left: nothing waits, and no oldest age is claimed.
+    const idle = new World([MAIN])
+    await seedAged(idle, [HOUR, ASK('Done?')])
+    await answer(idle.host() as never, 1, 'Keep it')
+    await boot($, idle)
+    const quiet = await $.ui.mount({ ...PANE, surface })
+    const quietHead = (await quiet.find({ key: 'questions-head' })) as Drawn
+    expect(lines(quietHead).map(l => l.text)).toContain('Nothing waiting on you.')
+    expect(shown(quietHead)).toContain('1 answered')
+    expect(shown(quietHead)).not.toContain('oldest')
+    await quiet.unmount()
+
+    const empty = new World([MAIN])
+    await boot($, empty)
+    const none = await $.ui.mount({ ...PANE, surface })
+    expect((await none.find({ type: 'Text', text: 'Nothing waiting on you.' }))?.text).toBe('Nothing waiting on you.')
+    expect(await none.find({ text: /oldest|waiting ·|No open questions/ })).toBeUndefined()
+    await none.unmount()
+  }
+})
+
+test('pane: card', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seedAged(
+      w,
+      [3 * HOUR, ASK('Which auth flow?', ORIGIN)],
+      [2 * DAY, ASK('An old one?')],
+      [5 * MIN, ASK('No link?', { issue: ORIGIN.issue, step: ORIGIN.step, agent: 'orchestrator' })],
+      [HOUR, ASK('Hand-edited?', ORIGIN)],
+      [26 * HOUR, ASK('Cut the release?', { gate: true })],
+      [30 * HOUR, ASK('Long answered?')],
+    )
+    tamper(w, 4)
+    await answer(w.host() as never, 6, 'Keep it')
+    await boot($, w)
+    const ui = await $.ui.mount({ ...PANE, surface })
+
+    // Waiting, with its whole origin: the label, Q<n> and the brief, the age, the breadcrumbs, the session.
+    const one = await cardOf(ui, 1)
+    const l1 = lines(one)
+    expect(l1.find(l => l.text.includes('waiting on you'))?.props).toMatchObject({ backgroundColor: 'warning' })
+    expect(l1.find(l => l.text === 'Q1 Which auth flow?')?.props).toMatchObject({ weight: 'semibold', wrap: 'truncate-end' })
+    expect(l1.find(l => l.text === '3h')?.props).toMatchObject({ dimColor: true })
+    expect(l1.find(l => l.text === CRUMBS)?.props).toMatchObject({ wrap: 'truncate-end' })
+    expect(l1.find(l => l.text === ORIGIN.sessionTitle)?.props).toMatchObject({ dimColor: true, wrap: 'truncate-end' })
+    const links = walk(one).filter(n => n.type === 'Link')
+    expect(links).toHaveLength(1)
+    expect(links[0]!.props).toMatchObject({ href: ORIGIN.issueUrl })
+    expect(shown(links[0])).toBe('AOS-291 · Questions pane')
+
+    // An older question with no origin still shows; a wait of a day or more is highlighted in the state's colour.
+    const two = await cardOf(ui, 2)
+    expect(shown(two)).toContain('waiting on you')
+    expect(shown(two)).toContain('Q2 An old one?')
+    expect(shown(two)).not.toContain('undefined')
+    expect(lines(two).find(l => l.text === '2d')?.props).toMatchObject({ color: 'warning', weight: 'bold' })
+    expect(lines(two).find(l => l.text === '2d')?.props.dimColor).toBeUndefined()
+    expect(walk(two).filter(n => n.type === 'Link')).toHaveLength(0)
+    // The header's oldest age is that wait, highlighted the same way.
+    const head = (await ui.find({ key: 'questions-head' })) as Drawn
+    expect(lines(head).find(l => l.text === 'oldest 2d')?.props).toMatchObject({ color: 'warning', weight: 'bold' })
+    expect(shown(head)).toContain('3 waiting · 1 gate · 1 answered · 1 not opened here')
+
+    // No issue_url: the issue is plain text, missing parts are skipped, and an agent's name is shown as written.
+    const three = await cardOf(ui, 3)
+    expect(lines(three).map(l => l.text)).toContain('AOS-291 › validate › orchestrator')
+    expect(walk(three).filter(n => n.type === 'Link')).toHaveLength(0)
+    expect(lines(three).map(l => l.text)).toContain('5m')
+
+    // A file not written here may carry any address: its issue is never a link.
+    const four = await cardOf(ui, 4)
+    expect(lines(four).find(l => l.text.includes('not opened here'))?.props).toMatchObject({ color: 'error', dimColor: true })
+    expect(lines(four).map(l => l.text)).toContain(CRUMBS)
+    expect(walk(four).filter(n => n.type === 'Link')).toHaveLength(0)
+
+    // A gate waits on the person too: its label in the permission colour, a long wait highlighted.
+    const five = await cardOf(ui, 5)
+    expect(lines(five).find(l => l.text.includes('gate — answer in the prompt'))?.props).toMatchObject({ color: 'permission' })
+    expect(lines(five).find(l => l.text === '1d')?.props).toMatchObject({ color: 'permission', weight: 'bold' })
+
+    // Answered: dimmed, and its age never highlighted (Marvin is acting on it).
+    const six = await cardOf(ui, 6)
+    expect(lines(six).find(l => l.text.includes('answered — Marvin acting'))?.props).toMatchObject({ color: 'success', dimColor: true })
+    expect(lines(six).find(l => l.text === '1d')?.props).toMatchObject({ dimColor: true })
+
+    // The rich surfaces frame each card in its state's colour; the terminal and VS Code keep the full width for text.
+    for (const [card, color, dim] of [[one, 'warning', false], [five, 'permission', false], [six, 'success', true], [four, 'error', true]] as const) {
+      if (RICH(surface)) {
+        expect(card.props).toMatchObject({ borderStyle: 'round', borderColor: color })
+        expect(card.props?.borderDimColor === true).toBe(dim)
+      } else expect(card.props?.borderStyle).toBeUndefined()
+    }
+    await ui.drawn()
+    await ui.unmount()
+  }
+})
+
+test('pane: story', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seedAged(w, [HOUR, ASK('Waiting?')], [HOUR, ASK('Gate?', { gate: true })], [HOUR, ASK('Answered?')], [HOUR, ASK('Hand-edited?')])
+    await answer(w.host() as never, 3, 'Keep it')
+    tamper(w, 4)
+    await boot($, w)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const told = [
+      { q: 1, step: 'you', label: 'waiting on you', text: 'arose ✓ › asked ✓ › you ● › answered › resolved', color: 'warning' },
+      { q: 2, step: 'you', label: 'gate — answer in the prompt', text: 'arose ✓ › asked ✓ › you ● › answered › resolved', color: 'permission' },
+      { q: 3, step: 'answered', label: 'answered — Marvin acting', text: 'arose ✓ › asked ✓ › you ✓ › answered ● › resolved', color: 'success' },
+      { q: 4, step: 'asked', label: 'not opened here', text: 'arose ✓ › asked ● › you › answered › resolved', color: 'error' },
+    ]
+    for (const t of told) {
+      const card = await cardOf(ui, t.q)
+      const svgs = walk(card).filter(n => n.type === 'Svg')
+      const storyLines = lines(card).filter(l => l.text.startsWith('arose'))
+      if (RICH(surface)) {
+        expect(svgs).toHaveLength(1)
+        const { source, alt } = svgs[0]!.props as { source: string; alt: string }
+        expect(alt).toContain(t.step)
+        expect(alt).toContain(t.label)
+        expect(source.startsWith('<svg ')).toBe(true)
+        expect(source.length).toBeLessThanOrEqual(2048)
+        expect(storyLines).toHaveLength(0)
+      } else {
+        expect(svgs).toHaveLength(0)
+        expect(storyLines.filter(l => l.text === t.text)).toHaveLength(1)
+        expect(storyLines.find(l => l.text === t.text)?.props).toMatchObject({ wrap: 'truncate-end' })
+        // The current step stands out in the state's colour.
+        expect(lines(card).find(l => l.text === `${t.step} ●`)?.props).toMatchObject({ color: t.color, weight: 'semibold' })
+      }
+    }
+    await ui.drawn()
+    await ui.unmount()
+  }
+})
+
+test('pane: order', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seedAged(
+      w,
+      [3 * DAY, ASK('Answered long ago?')],
+      [2 * DAY, ASK('A gate?', { gate: true })],
+      [HOUR, ASK('Waiting an hour?')],
+      [5 * HOUR, ASK('Waiting five hours?')],
+      [4 * DAY, ASK('Hand-edited?')],
+      [5 * HOUR, ASK('Waiting five hours too?')],
+    )
+    await answer(w.host() as never, 1, 'Keep it')
+    tamper(w, 5)
+    await boot($, w)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    // By weight (waiting, gate, answered, not opened here), then the longest wait first, then Q<n>.
+    expect(await order(ui)).toEqual([
+      'Q4 Waiting five hours?',
+      'Q6 Waiting five hours too?',
+      'Q3 Waiting an hour?',
+      'Q2 A gate?',
+      'Q1 Answered long ago?',
+      'Q5 Hand-edited?',
+    ])
+    await ui.unmount()
+
+    // A fleet master keeps its epic groups in the order they came, and sorts inside each.
+    const fleet = new World([MAIN, '/repo/wt-b'])
+    fleet.marker(MAIN, 'role=master\n')
+    await seedAged(fleet, [HOUR, ASK('Gate for one?', { epic: 'AOS-1', gate: true })], [HOUR, ASK('Newer for one?', { epic: 'AOS-1' })])
+    fleet.current = '/repo/wt-b'
+    await seedAged(fleet, [HOUR, ASK('For two?', { epic: 'AOS-2' })], [2 * HOUR, ASK('No epic, older?')], [HOUR, ASK('No epic, a gate?', { gate: true })])
+    fleet.current = MAIN
+    await seedAged(fleet, [6 * HOUR, ASK('Older for one?', { epic: 'AOS-1' })])
+    fleet.marker('/repo/wt-b', 'role=child\nepic=AOS-2\n')
+    await boot($, fleet)
+    const grouped = await $.ui.mount({ ...PANE, surface })
+    const seen = await texts(grouped)
+    const want = ['AOS-1', 'Q6 Older for one?', 'Q2 Newer for one?', 'Q1 Gate for one?', 'AOS-2', 'Q3 For two?', 'other', 'Q4 No epic, older?', 'Q5 No epic, a gate?']
+    expect(want.map(t => seen.indexOf(t)).every((at, i, all) => at >= 0 && (i === 0 || at > all[i - 1]!))).toBe(true)
+    expect(await order(grouped)).toEqual(want.filter(t => t.startsWith('Q')))
+    await grouped.unmount()
+  }
+})
+
+test('pane: one send', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seed(w, ASK('Ship behind a flag?'))
+    const h = await boot($, w)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'q:1' })
+
+    // A send control is the Input (its submit label is what Enter does) or a Button that sends the typed text.
+    const fields = await ui.findAll({ type: 'Input' })
+    const buttons = (await ui.findAll({ type: 'Button' })).filter((b: { key?: string; text: string }) => /^send/i.test(b.key ?? '') || /^send$/i.test(b.text.trim()))
+    expect(fields).toHaveLength(1)
+    expect(fields[0]!.props).toMatchObject({ key: 'answer:1', submitLabel: 'send' })
+    expect(buttons).toHaveLength(0)
+    expect(fields.length + buttons.length).toBe(1)
+
+    // That one control sends: the text typed so far, submitted from the field.
+    await ui.input({ key: 'answer:1', text: 'Only in stag', kind: 'change' })
+    expect(h.submits).toEqual([])
+    await ui.input({ key: 'answer:1', text: 'Only in staging.' })
+    expect(h.submits).toEqual(['Q1 answer: Only in staging.'])
+    await ui.unmount()
+  }
+})
+
+test('pane: gate hint once', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seed(w, ASK('Cut the release?', { gate: true }))
+    await boot($, w)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const hints = async () => (await ui.findAll({})).filter((x: { type: string; text: string }) => (x.type === 'Text' || x.type === 'Markdown') && /prompt|decision gate/i.test(x.text))
+
+    expect((await hints()).map((x: { text: string }) => x.text)).toEqual(['◆ gate — answer in the prompt'])
+    await ui.press({ key: 'q:1' })
+    expect(await ui.find({ text: /Context for Cut the release\?/ })).toBeDefined()
+    expect((await hints()).map((x: { text: string }) => x.text)).toEqual(['◆ gate — answer in the prompt'])
+    await ui.unmount()
+  }
+})
+
+test('pane: narrow', async ($, on) => {
+  const boot = harness(on)
+  const brief = `Should the mobile client keep the device-code flow ${'and every fallback it has today '.repeat(3)}or move?`
+  const long = { ...ORIGIN, issueTitle: 'A very long issue title that no forty-column pane could ever hold on a line'.slice(0, 80), sessionTitle: '⏳ validate · AOS-291 · A long session title, sixty chars ·#1'.slice(0, 60) }
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seedAged(w, [3 * HOUR, ASK(brief, long)])
+    await boot($, w)
+    const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns: 40 } })
+    const card = await cardOf(ui, 1)
+    const ls = lines(card)
+    // One row each, cut at the end: never a wall of wrapped text.
+    expect(ls.find(l => l.text === `Q1 ${brief}`)?.props).toMatchObject({ wrap: 'truncate-end' })
+    expect(ls.find(l => l.text.startsWith(`AOS-291 · ${long.issueTitle}`))?.props).toMatchObject({ wrap: 'truncate-end' })
+    expect(ls.find(l => l.text === long.sessionTitle)?.props).toMatchObject({ wrap: 'truncate-end' })
+    expect(ls.find(l => l.text.includes('waiting on you'))?.props).toMatchObject({ wrap: 'truncate-end' })
+    // The age keeps its room: it sits in a Box that does not shrink, beside the label that does.
+    expect(ls.map(l => l.text)).toContain('3h')
+    const held = walk(card).find(n => n.type === 'Box' && n.props?.flexShrink === 0 && shown(n) === '3h')
+    expect(held).toBeDefined()
+    await ui.drawn()
+    await ui.unmount()
+  }
+})
+
+test('pane: the list atom carries the origin and the opened time, never a context', async ($, on) => {
+  const boot = harness(on)
+  // Stands for the engine's state beneath the plugin: what marvin writes under `questions.list` is kept here.
+  const written: unknown[] = []
+  let version = 0
+  ;(on as any)('state.set', (_: unknown, e: { key: string; value: unknown }) => {
+    if (e.key === 'questions.list') written.push(e.value)
+    return { value: { isSet: true, version: ++version } }
+  })
+  const w = new World([MAIN])
+  await seedAged(w, [3 * HOUR, ASK('Which auth flow?', ORIGIN)])
+  await boot($, w)
+  expect(written.length).toBeGreaterThan(0)
+  // The value as the atom holds it (its shape tag beside it, where the engine keeps one).
+  const last = written[written.length - 1] as { rows?: Record<string, unknown>[]; value?: { rows?: Record<string, unknown>[] } }
+  const rows = last.rows ?? last.value?.rows ?? []
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatchObject({ q: 1, brief: 'Which auth flow?', status: 'open', trusted: true, ...ORIGIN })
+  expect(typeof rows[0]!.opened).toBe('string')
+  expect(Object.keys(rows[0]!).sort()).toEqual(['agent', 'brief', 'issue', 'issueTitle', 'issueUrl', 'opened', 'q', 'sessionTitle', 'status', 'step', 'trusted'])
+  expect(JSON.stringify(rows)).not.toContain('Context for')
+})
+
+// A stand-in for any open path that names the pane without a title (a later open path of this plugin's, or
+// an engine that drops it): its open goes through marvin's `ui.open` hook like every other.
+// An inline plugin is loaded on its own (no closure reaches it), so the stub is written out whole.
+const opener = {
+  name: 'opener',
+  register(on: any) {
+    const opens: Record<string, { id: string; title?: string }> = {
+      'open-untitled': { id: 'marvin-questions' },
+      'open-blank': { id: 'marvin-questions', title: ' \u200e ' },
+      'open-id': { id: 'marvin-questions', title: 'marvin-questions' },
+      'open-own': { id: 'marvin-questions', title: 'Marvin asks' },
+    }
+    for (const [command, pane] of Object.entries(opens)) {
+      on('command.run', { command }, async ($: any) => {
+        await $.ui.open(pane)
+        return { text: 'opened' }
+      })
+    }
+  },
+}
+
+test('pane: tab title', { plugins: [opener] }, async ($, on) => {
+  const boot = harness(on)
+  const w = new World([MAIN])
+  await seed(w, ASK('One?'))
+  const h = await boot($, w)
+
+  // The plugin's own open path names the tab.
+  await runCommand($)
+  expect(h.titles).toEqual(['Questions'])
+  expect(TITLE).toBe('Questions')
+
+  // An open that reaches the engine with no title, a blank one or the bare id would label the tab with the id
+  // (or nothing): the hook fills it. A title someone chose is left alone.
+  for (const command of ['open-untitled', 'open-blank', 'open-id', 'open-own']) await ($ as any).command.run({ command })
+  expect(h.titles.slice(1)).toEqual(['Questions', 'Questions', 'Questions', 'Marvin asks'])
+
+  expect(withTitle({ id: 'marvin-questions' })).toEqual({ id: 'marvin-questions', title: 'Questions' })
+  expect(withTitle({ id: 'marvin-questions', title: '\u200e ', focus: true })).toEqual({ id: 'marvin-questions', title: 'Questions', focus: true })
+  const named = { id: 'marvin-questions', title: 'Questions' }
+  expect(withTitle(named)).toBe(named)
+})
 
 test('pane: lists', async ($, on) => {
   const boot = harness(on)
@@ -168,7 +571,7 @@ test('pane: answer option', async ($, on) => {
     expect(file).toContain('status: answered')
     expect(file).toContain('answered: "Keep it"')
     expect(h.submits).toEqual(['Q2 answer: Keep it'])
-    expect(await ui.find({ text: /answered — waiting for Marvin to resolve/ })).toBeDefined()
+    expect(await ui.find({ text: /answered — Marvin acting/ })).toBeDefined()
     // The expanded question follows its row: answered, it offers no options and no Send.
     expect(await ui.find({ text: /Context for Rename the module\?/ })).toBeDefined()
     expect(await ui.findAll({ type: 'Button', text: /Keep it|Change it/ })).toHaveLength(0)
@@ -211,8 +614,11 @@ test('pane: answer typed text, an empty one ignored', async ($, on) => {
     expect(h.submits).toEqual([])
     expect(w.files.get(w.q(MAIN, 1))).toContain('status: open')
 
-    await ui.input({ key: 'answer:1', text: 'Only in staging: "beta", then all.', kind: 'change' })
-    await ui.press({ key: 'send:1' })
+    // Typing sends nothing; Enter in the field (its `send`) is the one control that does.
+    await ui.input({ key: 'answer:1', text: 'Only in staging: "beta", then', kind: 'change' })
+    expect(h.submits).toEqual([])
+    expect(await ui.find({ key: 'send:1' })).toBeUndefined()
+    await ui.input({ key: 'answer:1', text: 'Only in staging: "beta", then all.' })
     expect(h.submits).toEqual(['Q1 answer: Only in staging: "beta", then all.'])
     await ui.unmount()
   }
@@ -227,7 +633,7 @@ test('pane: gate refuses', async ($, on) => {
     const before = w.files.get(w.q(MAIN, 1))
     const ui = await $.ui.mount({ ...PANE, surface })
 
-    expect(await ui.find({ text: /waiting on you — answer in the question prompt/ })).toBeDefined()
+    expect(await ui.find({ text: /gate — answer in the prompt/ })).toBeDefined()
     await ui.press({ key: 'q:1' })
     expect(await ui.find({ text: /Context for Cut the release\?/ })).toBeDefined()
     expect(await ui.findAll({ type: 'Button', text: /Keep it|Change it/ })).toHaveLength(0)
@@ -763,7 +1169,7 @@ test('refresh: a listing that fails after the fleet role was read keeps the last
     }
     await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
     expect(await texts(band)).toContain('❓ 2 open questions')
-    expect(await pane.find({ text: /No open questions/ })).toBeUndefined()
+    expect(await pane.find({ text: /Nothing waiting on you/ })).toBeUndefined()
     expect((await pane.findAll({ type: 'Button', text: /^Q\d+ / })).map(r => r.text)).toEqual(['Q1 One?', 'Q2 Two?'])
     await band.unmount()
     await pane.unmount()
