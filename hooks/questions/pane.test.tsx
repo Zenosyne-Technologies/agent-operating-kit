@@ -868,23 +868,94 @@ test('band: N=2 draws its row after the others in one row, and a click opens the
 
     const ui = await $.ui.mount({ ...BAND, surface })
     const shown = await texts(ui)
-    expect(shown).toContain('❓ 2 open questions')
-    expect(shown.indexOf("another plugin's row")).toBeLessThan(shown.indexOf('❓ 2 open questions'))
+    expect(shown).toContain('❓ 1 waiting · oldest <1m')
+    expect(shown.indexOf("another plugin's row")).toBeLessThan(shown.indexOf('❓ 1 waiting · oldest <1m'))
     const tree = await ui.drawn()
     const rows = stacked(tree)
     if (rows === undefined) {
       // One shared row (before 2.1.330), the other plugin's part first: `[next(e)][mine]`.
       expect(tree).toMatchObject({ type: 'Box', props: { flexDirection: 'row' } })
-      expect(leaves(tree)).toEqual(["another plugin's row", '❓ 2 open questions'])
+      expect(leaves(tree)).toEqual(["another plugin's row", '❓ 1 waiting · oldest <1m'])
       segmentHeld(tree, true)
     } else {
       // Stacked rows (2.1.330+): the other plugin's row first, marvin's row last and alone.
-      expect(rows.map(r => leaves(r.tree))).toEqual([["another plugin's row"], ['❓ 2 open questions']])
-      marvinRowLast(rows, '❓ 2 open questions')
+      expect(rows.map(r => leaves(r.tree))).toEqual([["another plugin's row"], ['❓ 1 waiting · oldest <1m']])
+      marvinRowLast(rows, '❓ 1 waiting · oldest <1m')
     }
     expect(JSON.stringify(tree)).not.toContain('"engine"')
     await ui.press({ key: 'questions-band' })
     expect(h.opened).toEqual([ID])
+    await ui.unmount()
+  }
+})
+
+// ── the band's words: waiting count and oldest age, else the gates ───────────────
+
+/** The band's one line and the colour of the Text that draws it. */
+const bandLine = async (ui: any) => {
+  const text = (await texts(ui)).find(t => t.startsWith('❓'))
+  const colored = walk(await ui.drawn()).find(n => n.type === 'Text' && shown(n).startsWith('❓'))
+  return { text, color: colored?.props?.color }
+}
+
+test('band: waiting shows the count and the oldest age, in the warning colour', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  for (const surface of BAND_SURFACES) {
+    const w = new World([MAIN])
+    await seedAged(w, [2 * HOUR, ASK('Oldest?')], [30 * MIN, ASK('Newer?')], [5 * MIN, ASK('Newest?')])
+    await boot($, w)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect(await bandLine(ui)).toEqual({ text: '❓ 3 waiting · oldest 2h', color: 'warning' })
+    await ui.unmount()
+  }
+})
+
+test('band: waiting wins over gates, and answered and untrusted are not counted', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  const w = new World([MAIN])
+  await seedAged(w, [3 * DAY, ASK('Gate?', { gate: true })], [45 * MIN, ASK('Open?')], [9 * DAY, ASK('Answered?')], [8 * DAY, ASK('Tampered?')])
+  await boot($, w)
+  await answer(w.host() as never, 3, 'Keep it')
+  tamper(w, 4)
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await bandLine(ui)).toEqual({ text: '❓ 1 waiting · oldest 45m', color: 'warning' })
+  await ui.unmount()
+})
+
+test('band: gates only reads in the singular and the plural, in the permission colour', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  for (const [asks, text] of [
+    [[ASK('Gate one?', { gate: true })], '❓ 1 gate'],
+    [[ASK('Gate one?', { gate: true }), ASK('Gate two?', { gate: true })], '❓ 2 gates'],
+  ] as const) {
+    for (const surface of BAND_SURFACES) {
+      const w = new World([MAIN])
+      await seed(w, ...asks)
+      await boot($, w)
+      const ui = await $.ui.mount({ ...BAND, surface })
+      expect(await bandLine(ui)).toEqual({ text, color: 'permission' })
+      await ui.unmount()
+    }
+  }
+})
+
+test('band: answered-only and untrusted-only questions draw nothing of its own', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  const w = new World([MAIN])
+  await seed(w, ASK('One?'), ASK('Two?'))
+  await boot($, w)
+  await answer(w.host() as never, 1, 'Keep it')
+  tamper(w, 2)
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
+  for (const surface of BAND_SURFACES) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect(await texts(ui)).toEqual(['beneath'])
+    expect(await ui.find({ key: 'questions-band' })).toBeUndefined()
     await ui.unmount()
   }
 })
@@ -906,7 +977,7 @@ test('band: N=1 reads in the singular', async ($, on) => {
   await seed(w, ASK('One?'))
   await boot($, w)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await texts(ui)).toContain('❓ 1 open question')
+  expect(await texts(ui)).toContain('❓ 1 waiting · oldest <1m')
   await ui.unmount()
 })
 
@@ -943,11 +1014,11 @@ for (const tier of ['prepend', 'append'] as const) {
         if (rows === undefined) {
           expect(tree).toMatchObject({ type: 'Box', props: { flexDirection: 'row' } })
           expect(columns(tree)).toBe(0)
-          expect(leaves(tree)).toEqual(['P-SEG', '❓ 2 open questions'])
+          expect(leaves(tree)).toEqual(['P-SEG', '❓ 2 waiting · oldest <1m'])
           segmentHeld(tree, tier === 'append')
         } else {
-          expect(rows.map(r => leaves(r.tree))).toEqual([['P-SEG'], ['❓ 2 open questions']])
-          marvinRowLast(rows, '❓ 2 open questions')
+          expect(rows.map(r => leaves(r.tree))).toEqual([['P-SEG'], ['❓ 2 waiting · oldest <1m']])
+          marvinRowLast(rows, '❓ 2 waiting · oldest <1m')
         }
       }
       const ui = await $.ui.mount({ ...BAND, surface })
@@ -1040,13 +1111,13 @@ for (const progressSeat of SEATS) {
           expect(tree).toMatchObject({ type: 'Box', props: { flexDirection: 'row' } })
           expect(columns(tree)).toBe(0)
           const all = leaves(tree)
-          expect([...all].sort()).toEqual(['O-SEG', 'P-SEG', '❓ 2 open questions'].sort())
-          expect(all.indexOf('P-SEG')).toBeLessThan(all.indexOf('❓ 2 open questions'))
-          expect(all[all.length - 1]).toBe('❓ 2 open questions')
+          expect([...all].sort()).toEqual(['O-SEG', 'P-SEG', '❓ 2 waiting · oldest <1m'].sort())
+          expect(all.indexOf('P-SEG')).toBeLessThan(all.indexOf('❓ 2 waiting · oldest <1m'))
+          expect(all[all.length - 1]).toBe('❓ 2 waiting · oldest <1m')
         } else {
           expect(rows.map(r => r.plugin)).toEqual(['marvin-progress', 'other', 'marvin'])
-          expect(rows.map(r => leaves(r.tree))).toEqual([['P-SEG'], ['O-SEG'], ['❓ 2 open questions']])
-          marvinRowLast(rows, '❓ 2 open questions')
+          expect(rows.map(r => leaves(r.tree))).toEqual([['P-SEG'], ['O-SEG'], ['❓ 2 waiting · oldest <1m']])
+          marvinRowLast(rows, '❓ 2 waiting · oldest <1m')
         }
         await ui.unmount()
       }
@@ -1065,7 +1136,7 @@ test('band: alone above the engine node, it draws its one row and drops the node
     const tree = await ui.drawn()
     expect(tree).toMatchObject({ type: 'Box', props: { flexDirection: 'row' } })
     expect(JSON.stringify(tree)).not.toContain('"engine"')
-    expect(leaves(tree)).toEqual(['❓ 1 open question'])
+    expect(leaves(tree)).toEqual(['❓ 1 waiting · oldest <1m'])
     segmentHeld(tree, false)
     await ui.unmount()
   }
@@ -1104,13 +1175,13 @@ test('poll: refreshes every 15 s while the pane is open, and stops when it close
   await runCommand($)
   expect(h.panes.has(ID)).toBe(true)
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await band.find({ text: /open question/ })).toBeUndefined()
+  expect(await band.find({ text: /waiting/ })).toBeUndefined()
 
   await seed(w, ASK('Asked while the pane was open?'))
   let before = listings()
   await clock.advance(15_000)
   expect(listings()).toBeGreaterThan(before)
-  expect(await texts(band)).toContain('❓ 1 open question')
+  expect(await band.find({ text: /^❓ 1 waiting · oldest / })).toBeDefined()
 
   await runCommand($)
   expect(h.panes.has(ID)).toBe(false)
@@ -1118,7 +1189,7 @@ test('poll: refreshes every 15 s while the pane is open, and stops when it close
   before = listings()
   await clock.advance(45_000)
   expect(listings()).toBe(before)
-  expect(await texts(band)).toContain('❓ 1 open question')
+  expect(await band.find({ text: /^❓ 1 waiting · oldest / })).toBeDefined()
   await band.unmount()
 })
 
@@ -1130,11 +1201,11 @@ test('refresh: turn.complete refreshes the list, and outside a git work tree the
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await seed(w, ASK('One?'), ASK('Two?'))
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
-  expect(await texts(band)).toContain('❓ 2 open questions')
+  expect(await texts(band)).toContain('❓ 2 waiting · oldest <1m')
 
   w.current = '/not/a/repo'
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' } as never)
-  expect(await texts(band)).toContain('❓ 2 open questions')
+  expect(await texts(band)).toContain('❓ 2 waiting · oldest <1m')
   await band.unmount()
 })
 
@@ -1148,7 +1219,7 @@ test('refresh: a listing that fails after the fleet role was read keeps the last
     await boot($, w)
     const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-    expect(await texts(band)).toContain('❓ 2 open questions')
+    expect(await texts(band)).toContain('❓ 2 waiting · oldest <1m')
 
     await seed(w, ASK('Three?'))
     if (fault === 'worktree list') {
@@ -1168,7 +1239,7 @@ test('refresh: a listing that fails after the fleet role was read keeps the last
       w.storeData = new Down(w.storeData)
     }
     await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
-    expect(await texts(band)).toContain('❓ 2 open questions')
+    expect(await texts(band)).toContain('❓ 2 waiting · oldest <1m')
     expect(await pane.find({ text: /Nothing waiting on you/ })).toBeUndefined()
     expect((await pane.findAll({ type: 'Button', text: /^Q\d+ / })).map(r => r.text)).toEqual(['Q1 One?', 'Q2 Two?'])
     await band.unmount()

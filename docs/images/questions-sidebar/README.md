@@ -23,18 +23,18 @@ Answer the trust prompt once ("Yes, I trust this folder"). Widen the terminal to
 
 ## Shots, in order
 
-1. Type `/marvin-questions`. The pane opens with group `DEMO-7` (Q5) and group `other`, the master's own questions (Q1, Q2, and Q3 marked "waiting on you — answer in the question prompt"). Save it as **`pane-list.png`**.
+1. Type `/marvin-questions`. The pane opens with group `DEMO-7` (Q5) and group `other`, the master's own questions (Q1 and Q2 as "waiting on you" cards, and Q3 as a gate card marked "gate — answer in the prompt"). Save it as **`pane-list.png`**.
 2. Click **Q1**. The context, two options with *(Recommended)* on the first, and a text box are shown. Save it as **`question-expanded.png`**.
-3. Close the pane, or look below it. The band above the prompt reads `❓ 4 open questions`. Save it as **`prompt-band.png`**.
+3. Close the pane, or look below it. The band above the prompt reads `❓ 3 waiting · oldest <age>` (Q1, Q2 and Q5 wait; the gate Q3 is not counted). Save it as **`prompt-band.png`**.
 4. Reopen the pane and click **Q3**. It shows the context with no options and no text box. Save it as **`gate-read-only.png`**.
-5. Click **Q2**, then press **Keep both (Recommended)**. The row turns to "answered — waiting for Marvin to resolve", and the session receives `ORPHAN Q2 answer: Keep both (Recommended)`. The asking session was a headless one that has ended, so this is the orphan path. Save the pane as **`answered.png`**.
+5. Click **Q2**, then press **Keep both (Recommended)**. The card turns to "answered — Marvin acting", and the session receives `ORPHAN Q2 answer: Keep both (Recommended)`. The asking session was a headless one that has ended, so this is the orphan path. Save the pane as **`answered.png`**.
 
 ## Caption lines (paste into this folder's `captions.md`, one per PNG you add)
 
 ```
 - pane-list.png: Every open question in one place: the fleet master sees each child's questions under its epic.
 - question-expanded.png: A question expands to its context and options; the suggested one is marked.
-- prompt-band.png: A thin band above the prompt counts what is waiting on you.
+- prompt-band.png: A thin band above the prompt counts what is waiting on you and how long the oldest has waited.
 - gate-read-only.png: A consent gate is mirrored read-only; it is answered only in the question prompt.
 - answered.png: An answer is sent to the session as your words and waits there until Marvin resolves it.
 ```

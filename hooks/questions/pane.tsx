@@ -31,11 +31,11 @@ const notice = atom({ plugin: 'marvin', key: 'questions.notice' } as const, null
 type $ = EngineInterface
 
 /**
- * Open and gate questions in scope: what the band counts (answered ones wait
- * for Marvin). Read while drawing, it subscribes the band to the list.
+ * The rows in scope, as the band counts them. Read while drawing, it subscribes
+ * the band to the list.
  */
-export async function pendingCount($: $): Promise<number> {
-  return (await read($, list)).rows.filter(r => r.status !== 'answered').length
+export async function listRows($: $): Promise<QuestionsRow[]> {
+  return (await read($, list)).rows
 }
 
 // ── answering ────────────────────────────────────────────────────────────────

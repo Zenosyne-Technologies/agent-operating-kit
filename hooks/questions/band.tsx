@@ -1,5 +1,8 @@
-// The prompt band's questions segment: `❓ <N> open questions`, a click opening
-// the Questions pane. The band is shared with other plugins (marvin-progress
+// The prompt band's questions segment, a click opening the Questions pane. It
+// says what waits on the person: `❓ <W> waiting · oldest <age>` (W waiting
+// cards, the age of the oldest) in the warning colour; with none waiting,
+// `❓ <G> gate(s)` in the permission colour. Answered and untrusted cards are not
+// counted. The band is shared with other plugins (marvin-progress
 // draws its segment there too; progress-panel.md, `BAND_ORDER` in
 // hooks/progress/contract.ts), and the questions segment is always drawn last.
 // With no open question, or while a survey holds the band, `next(e)` is returned unchanged.
@@ -23,9 +26,22 @@
 // runs: that is expected, not a regression.
 import type { On } from 'claude-code'
 
-import { openPane, pendingCount } from './pane'
+import type { ThemeKey } from 'claude-code'
 
-export const bandText = (n: number) => `❓ ${n} open ${n === 1 ? 'question' : 'questions'}`
+import type { QuestionsRow } from '../../types'
+import { age, COLOR, stateOf } from './card'
+import { listRows, openPane } from './pane'
+
+/** The band's words and colour for the rows in scope; null when nothing waits or gates. */
+export function bandSummary(rows: readonly QuestionsRow[], nowMs: number): { text: string; color: ThemeKey } | null {
+  const waiting = rows.filter(r => stateOf(r) === 'waiting')
+  if (waiting.length > 0) {
+    const oldest = waiting.reduce((a, b) => (Date.parse(b.opened) < Date.parse(a.opened) ? b : a))
+    return { text: `❓ ${waiting.length} waiting · oldest ${age(oldest.opened, nowMs)}`, color: COLOR.waiting }
+  }
+  const gates = rows.filter(r => stateOf(r) === 'gate').length
+  return gates > 0 ? { text: `❓ ${gates} ${gates === 1 ? 'gate' : 'gates'}`, color: COLOR.gate } : null
+}
 
 /** What is beneath, unless it is the engine's own node (`{ type: 'engine' }`) or nothing; another mod's string, number or array stays. */
 export const kept = <T,>(drawn: T): T | null =>
@@ -46,10 +62,10 @@ export const questionsLast = <R extends BandRow>(rows: readonly R[], plugin: str
 
 export const registerQuestionsBand = (on: On): void => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const n = await pendingCount($)
-    if (n === 0 || e.props.hasSurvey) return next(e)
+    const summary = bandSummary(await listRows($), await $.clock.now())
+    if (summary === null || e.props.hasSurvey) return next(e)
     const beneath = kept(await next(e))
-    const { Box, Button } = $.ui.resolve(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
     // The questions segment is never cut: its Box does not shrink, and what is
     // beneath (another mod's segment) takes the narrowing.
     return (
@@ -57,7 +73,7 @@ export const registerQuestionsBand = (on: On): void => {
         {beneath === null ? null : <Box flexShrink={1}>{beneath}</Box>}
         <Box key="questions-segment" flexShrink={0}>
           <Button key="questions-band" plain onPress={() => openPane($)}>
-            {bandText(n)}
+            <Text color={summary.color}>{summary.text}</Text>
           </Button>
         </Box>
       </Box>
