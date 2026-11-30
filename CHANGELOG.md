@@ -2,6 +2,31 @@
 
 What changed in each Marvin release, newest first, in fixed categories — Action needed is what you must do after upgrading. Ask Marvin "what's new" (`/marvin:whats-new`) for the changes between your project's version and the latest. Full release notes: `docs/release-notes/`.
 
+## [0.45.0] — 2026-11-30
+
+### Added
+- The Questions sidebar: an in-kit Claude Code mod (`hooks/questions/`, named under `modules` in `hooks/hooks.json`). It adds a **Questions** pane, a prompt band (`❓ <N> open questions`) and `/marvin-questions`.
+- The tools `mcp__marvin__questions_open/get/list/resolve` over committed `.marvin/questions/Q<n>.md` files. Numbers are unique across worktrees, each file carries an HMAC fingerprint, and secrets are refused.
+- Answering in place: an option or typed text reaches the asking session as `Q<n> answer: <text>`, or as `ORPHAN Q<n> answer: …` (handled under a caution rule) when the asker is gone.
+- `.marvin/agents/questions.md`: when to open a question, the answer and orphan protocol, the consent mirror, the commit rule and the fallback without mods.
+- `.marvin/agents/session-names.md`: session titles `<state> <identity>` with a live state prefix, and a fleet master's `Fleet · <milestone>` sidebar group.
+- Docs site: the Questions sidebar mod page, and the "How a question travels" flow on Around the loop.
+- Factory: the mod's tests run under `claude plugin test .` (80 tests); CI gains a `mod` job (`claude plugin validate .` and `claude plugin test .`).
+
+### Changed
+- The status-update tail: the Open questions list becomes `❓ <N> open questions — see the Questions sidebar`. The update gate's U4 accepts that line as the tail, and U2 exempts only its leading ❓.
+- Every consent gate (the max gate, cost blowout, descope, the Codex `ask` and user gate, a fleet child's consent questions) is also mirrored to the sidebar read-only. A sidebar answer is data, never consent.
+- Fleet: the master's pane shows each child's questions under its epic. An answer there reaches the master as a relay prompt; it logs a `D<m>`, relays the answer, and the child resolves its own question.
+- Repo rule 8 names the mod gates `claude plugin validate .` and `claude plugin test .`.
+
+### Security
+- Only questions the mod wrote and fingerprinted are answerable; other files show read-only.
+- A guard denies the model's Write, Edit, MultiEdit and Bash writes into `.marvin/questions/`.
+- Sub-agents cannot open or resolve questions.
+
+### Action needed
+- Run `/marvin:upgrade-agent-os`, then start a new session so the mod loads. Keep `.marvin/questions/` tracked.
+
 ## [0.44.0] — 2026-11-26
 
 ### Added
