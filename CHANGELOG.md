@@ -2,6 +2,28 @@
 
 What changed in each Marvin release, newest first, in fixed categories — Action needed is what you must do after upgrading. Ask Marvin "what's new" (`/marvin:whats-new`) for the changes between your project's version and the latest. Full release notes: `docs/release-notes/`.
 
+## [0.46.0] — 2026-11-30
+
+### Added
+- Kit core in force every turn: marvin's hooks module keeps `.marvin/CLAUDE.marvin.md` in the system prompt as one section (`marvin:kit-core`), so Marvin's rules survive long sessions and compactions; guarded to a regular file in the session root, 32 KB at most, cached by mtime.
+- SessionStart fallback for hosts that run no mods: `marvin-session-start.sh` brings the kit core back at startup, resume, clear and compact — inline when it fits the host's hook-output limit, else a directive to read `.marvin/CLAUDE.marvin.md` in full — and stays quiet where the hooks module has it in the system prompt.
+- `progress-panel.md`: the contract for the optional `marvin-progress` mod — run-path grammar, persona-to-gate table, when the orchestrator calls `progress`, the step-text rule, avatars, the shared band and the fleet status file; `hooks/progress/contract.ts` is its machine-readable owner.
+- marvin's hooks module publishes `marvin.personas` at session start: tier, model and effort from the active model profile, the gate, and each persona's declared crab avatar (sprites checked and inlined).
+- `avatar`, `avatar_color` and `avatar_motion` frontmatter on all 15 personas.
+- Install and upgrade offer the optional `marvin-progress` mod (`claude plugin install marvin-progress@emprove`); absent, nothing changes.
+- Docs site: the Progress panel mod page; the `VERDICT:` line on the lifecycle page; the Fleet pane as the live view on the fleet page; the kit core's per-turn delivery on the loop page.
+- Factory: `validate-kit` checks `progress-contract` (contract.ts against progress-panel.md, the personas, the gate's verdict values and the real model-profile tables) and `persona-avatars` (29 checks).
+
+### Changed
+- Validator final messages carry one reserved `VERDICT:` line outside the 25-line cap — completion and security `PASS`|`FAIL`, visual `PASS`|`NOTES`; the SubagentStop FINAL MESSAGE gate enforces it for the three validators always.
+- The visual validator never FAILs: `visual-validation.md`'s verdict is `PASS | NOTES` (was `PASS | ADVISORY | FAIL`); a release gate weighs the visual sweep's sev1/sev2 findings, never the verdict line.
+- The questions band draws one shared row on Claude Code before 2.1.330 (never shrinking its own segment, never nesting Claude Code's own band node) and its own row, moved last, from 2.1.330; progress stays first either way.
+- `fleet.md` points at the optional live Fleet view; the board stays the record, doorbells the trigger, open questions the sidebar's.
+
+### Action needed
+- Update the plugin and restart; run `/marvin:upgrade-agent-os` and start a new session. Optional: install `marvin-progress@emprove`.
+- A `.marvin/CLAUDE.marvin.md` over 32 KB is no longer injected by the plugin (one notice says so); the shipped core is about 16 KB.
+
 ## [0.45.1] — 2026-11-30
 
 ### Fixed

@@ -411,15 +411,14 @@ awk '
   { buf[NR] = $0 }
   END {
     for (i = 1; i <= NR; i++) {
-      if (buf[i] == "if [ -z \"${CLAUDE_PROJECT_DIR:-}\" ] && [ ! -t 0 ]; then" &&
-          buf[i+1] == "  if command -v timeout >/dev/null 2>&1; then" &&
-          buf[i+2] == "    stdin_json=$(timeout 2 cat 2>/dev/null || true)" &&
-          buf[i+3] == "  else" &&
-          buf[i+4] == "    read -r -t 2 stdin_json || true" &&
-          buf[i+5] == "  fi" &&
-          buf[i+6] == "fi") {
-        print "stdin_json=$(cat 2>/dev/null || true)"
-        i += 6
+      # the bounded read inside read_stdin_once (AOS-334 moved it there from section 1)
+      if (buf[i] == "  if command -v timeout >/dev/null 2>&1; then" &&
+          buf[i+1] == "    stdin_json=$(timeout 2 cat 2>/dev/null || true)" &&
+          buf[i+2] == "  else" &&
+          buf[i+3] == "    read -r -t 2 stdin_json || true" &&
+          buf[i+4] == "  fi") {
+        print "  stdin_json=$(cat 2>/dev/null || true)"
+        i += 4
         continue
       }
       print buf[i]
@@ -607,6 +606,221 @@ sed 's|\${HOME:-}|$HOME|' "$HOOK" > "$WORK/mut-nh.sh"
 if cmp -s "$HOOK" "$WORK/mut-nh.sh"; then bad "mutation did not apply"; fi
 OUT=$(printf '' | env -u HOME -u CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR="$WORK/os4" CLAUDE_PLUGIN_ROOT="$WORK/plug38" bash "$WORK/mut-nh.sh" 2>&1); RC=$?
 if [ "$RC" != 0 ]; then ok "mutation bare-HOME caught"; else bad "mutation bare-HOME survived"; fi
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════
+# The kit core fallback (AOS-334, section 6 of the hook), for a host that runs no mods: a core that fits
+# the host's inline limit (KIT_CORE_INLINE_MAX bytes; Claude Code persists hook output past 10,000
+# characters and shows the model a 2 KB preview) is printed whole inside a <marvin-kit-core> block, so
+# its LAST line is checked, never just a line near the top; a larger one gets a directive to Read the
+# file; nothing when marvin's hooks module marked the input ("marvin_kit_core":"module" —
+# hooks/kitcore.ts). Every guard has its mutation below, run against its fixture.
+CORE_START="Kit-core canary START 7731."
+CORE_END="Kit-core canary END 9902."
+CORE_OPEN='<marvin-kit-core source=".marvin/CLAUDE.marvin.md">'
+CORE_CLOSE='</marvin-kit-core>'
+DIRECTIVE="Read that whole file now with the Read tool"
+INLINE_MAX=7168
+SS_COMPACT='{"session_id":"s1","hook_event_name":"SessionStart","source":"compact"}'
+SS_MARKED='{"session_id":"s1","hook_event_name":"SessionStart","source":"startup","marvin_kit_core":"module"}'
+# The mark's text inside a string value (escaped quotes) is not the mark.
+SS_LOOKALIKE='{"session_id":"s1","hook_event_name":"SessionStart","source":"startup","cwd":"/x/\"marvin_kit_core\":\"module\""}'
+mk_core_file() {  # mk_core_file <file> <bytes> — START line, filler, END line; exactly <bytes> bytes
+  local head="# Marvin — kit core rules
+$CORE_START
+" tail="$CORE_END
+" n fill
+  n=$(( $2 - $(printf '%s%s' "$head" "$tail" | wc -c) ))
+  fill=$(head -c "$n" /dev/zero | tr '\0' 'r')
+  printf '%s%s%s' "$head" "$fill" "$tail" > "$1"
+}
+mk_core_project() {  # mk_core_project <dir> [bytes] — a current install with a kit core file (default 400 bytes)
+  mk_project "$1" "0.38.0"
+  mk_core_file "$1/.marvin/CLAUDE.marvin.md" "${2:-400}"
+}
+now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
+# run_hook_deadline <hook> <project_dir> <plugin_dir> <stdin_json> <deadline_secs> [PATH] — run_hook, killed
+# at the deadline; sets OUT, RC, ELAPSED_MS.
+run_hook_deadline() {
+  local hook="$1" pdir="$2" proot="$3" stdin="$4" deadline="$5" path="${6:-$PATH}" outfile pid start
+  outfile=$(mktemp "$WORK/hookout.XXXXXX")
+  start=$(now_ms)
+  ( printf '%s' "$stdin" | PATH="$path" CLAUDE_PROJECT_DIR="$pdir" CLAUDE_PLUGIN_ROOT="$proot" bash "$hook" > "$outfile" 2>&1 ) &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 0.1
+    if [ $(( $(now_ms) - start )) -ge $(( deadline * 1000 )) ]; then kill "$pid" 2>/dev/null; break; fi
+  done
+  wait "$pid" 2>/dev/null; RC=$?
+  ELAPSED_MS=$(( $(now_ms) - start ))
+  OUT=$(cat "$outfile" 2>/dev/null || echo "")
+}
+# A PATH with every tool but timeout(1), for the hook's own read guard.
+NOTO="$WORK/no-timeout-bin"; mkdir -p "$NOTO"
+for f in /bin/* /usr/bin/* /usr/local/bin/* /opt/homebrew/bin/*; do
+  [ -x "$f" ] || continue
+  b=${f##*/}
+  case "$b" in timeout|gtimeout) continue ;; esac
+  [ -e "$NOTO/$b" ] || ln -s "$f" "$NOTO/$b" 2>/dev/null
+done
+
+hd "K1 a small kit core, no module mark — printed whole inside the block, before the rules"
+mk_core_project "$WORK/k1"
+run_hook "$HOOK" "$WORK/k1" "$WORK/plug38" "$SS_COMPACT"
+assert_rc 0; assert_out "$CORE_OPEN"; assert_out "$CORE_START"; assert_out "$CORE_END"; assert_out "$CORE_CLOSE"; assert_out "$RULES_MARK"
+first_rules=$(printf '%s\n' "$OUT" | grep -n -F "$RULES_MARK" | head -n1 | cut -d: -f1)
+last_core=$(printf '%s\n' "$OUT" | grep -n -F "$CORE_CLOSE" | head -n1 | cut -d: -f1)
+if [ -n "$first_rules" ] && [ -n "$last_core" ] && [ "$last_core" -lt "$first_rules" ]; then ok "the block comes before the rules"; else bad "the block must come before the rules"; fi
+
+hd "K2 the printed core is .marvin/CLAUDE.marvin.md, line for line"
+while IFS= read -r line; do [ -n "$line" ] && assert_out "$line"; done < "$WORK/k1/.marvin/CLAUDE.marvin.md"
+
+hd "K3 the module marked the input (CLAUDE_PROJECT_DIR set, as on a real host) — no core, rules still print"
+run_hook "$HOOK" "$WORK/k1" "$WORK/plug38" "$SS_MARKED"
+assert_rc 0; assert_no_out "$CORE_OPEN"; assert_no_out "$CORE_START"; assert_no_out "$DIRECTIVE"; assert_out "$RULES_MARK"
+
+hd "K4 the mark's text inside a string value is not the mark — the core prints"
+run_hook "$HOOK" "$WORK/k1" "$WORK/plug38" "$SS_LOOKALIKE"
+assert_out "$CORE_END"
+
+hd "K5 no kit core file — nothing of it, the rest unchanged"
+mk_project "$WORK/k5" "0.38.0"
+run_hook "$HOOK" "$WORK/k5" "$WORK/plug38" "$SS_COMPACT"
+assert_rc 0; assert_no_out "$CORE_OPEN"; assert_no_out "$DIRECTIVE"; assert_out "$RULES_MARK"
+
+hd "K6 a symlinked kit core (even to a file inside the project) — refused"
+mk_project "$WORK/k6" "0.38.0"
+mk_core_file "$WORK/k6/real-core.md" 400
+ln -s "$WORK/k6/real-core.md" "$WORK/k6/.marvin/CLAUDE.marvin.md"
+run_hook "$HOOK" "$WORK/k6" "$WORK/plug38" "$SS_COMPACT"
+assert_rc 0; assert_no_out "$CORE_START"; assert_no_out "$CORE_OPEN"; assert_no_out "$DIRECTIVE"
+
+hd "K7 a FIFO at the kit core path — refused without opening it (well under the read's 0.5 s cut-off)"
+mk_project "$WORK/k7" "0.38.0"
+mkfifo "$WORK/k7/.marvin/CLAUDE.marvin.md"
+run_hook_deadline "$HOOK" "$WORK/k7" "$WORK/plug38" "$SS_COMPACT" 6
+assert_no_out "$CORE_OPEN"; assert_no_out "$DIRECTIVE"
+if [ "$ELAPSED_MS" -lt 450 ]; then ok "returned in ${ELAPSED_MS} ms"; else bad "took ${ELAPSED_MS} ms — a FIFO must be refused before any read"; fi
+
+hd "K8 the inline limit: exactly $INLINE_MAX bytes prints whole (END line too); one byte more gets the directive"
+mk_core_project "$WORK/k8a" "$INLINE_MAX"
+run_hook "$HOOK" "$WORK/k8a" "$WORK/plug38" "$SS_COMPACT"
+assert_out "$CORE_OPEN"; assert_out "$CORE_END"; assert_no_out "$DIRECTIVE"
+mk_core_project "$WORK/k8b" $((INLINE_MAX + 1))
+run_hook "$HOOK" "$WORK/k8b" "$WORK/plug38" "$SS_COMPACT"
+assert_rc 0; assert_out "$DIRECTIVE"; assert_out ".marvin/CLAUDE.marvin.md ($((INLINE_MAX + 1)) bytes"; assert_out "after every compaction"
+assert_no_out "$CORE_START"; assert_no_out "$CORE_OPEN"; assert_out "$RULES_MARK"
+n=$(printf '%s\n' "$OUT" | grep -c -F "Marvin kit core:"); if [ "$n" = 1 ]; then ok "one directive"; else bad "want one directive, got $n"; fi
+
+hd "K9 over 32 KB — one line saying so, no directive, none of the text"
+mk_core_project "$WORK/k9" 40000
+run_hook "$HOOK" "$WORK/k9" "$WORK/plug38" "$SS_COMPACT"
+assert_rc 0; assert_out "is over 32 KB"; assert_no_out "$DIRECTIVE"; assert_no_out "$CORE_START"; assert_no_out "$CORE_OPEN"
+
+hd "K10 an empty kit core file — nothing of it"
+mk_project "$WORK/k10" "0.38.0"; : > "$WORK/k10/.marvin/CLAUDE.marvin.md"
+run_hook "$HOOK" "$WORK/k10" "$WORK/plug38" "$SS_COMPACT"
+assert_no_out "$CORE_OPEN"; assert_no_out "$DIRECTIVE"; assert_out "$RULES_MARK"
+
+hd "K11 Marvin's output style — the kit core still prints (the style carries only the rules)"
+mk_core_project "$WORK/k11"; mkdir -p "$WORK/k11/.claude"; printf '{"outputStyle":"marvin:marvin"}\n' > "$WORK/k11/.claude/settings.json"
+run_hook "$HOOK" "$WORK/k11" "$WORK/plug38" "$SS_COMPACT"
+assert_out "$CORE_END"; assert_no_out "$RULES_MARK"
+
+hd "K12 no stdin at all — the core prints (no mark to read)"
+run_hook "$HOOK" "$WORK/k1" "$WORK/plug38" ""
+assert_out "$CORE_END"
+
+hd "K13 the worst-case inline output (stale drift line + a $INLINE_MAX-byte core + the rules) stays under 9,000 bytes"
+mk_project "$WORK/k13" "0.30.0"; mk_core_file "$WORK/k13/.marvin/CLAUDE.marvin.md" "$INLINE_MAX"
+run_hook "$HOOK" "$WORK/k13" "$WORK/plug38" "$SS_COMPACT"
+assert_out "a newer Marvin is ready"; assert_out "$CORE_END"; assert_out "$RULES_MARK"
+total=$(printf '%s\n' "$OUT" | wc -c | tr -d '[:space:]')
+if [ "$total" -lt 9000 ]; then ok "whole output ${total} bytes, under the host's 10,000-character inline limit with margin"; else bad "whole output ${total} bytes — over the 9,000-byte budget, the host would persist it"; fi
+
+hd "K14 the shipped kit core takes the directive path (too long to inline)"
+mk_project "$WORK/k14" "0.38.0"; cp "$SCRIPT_DIR/../templates/marvin/CLAUDE.marvin.md" "$WORK/k14/.marvin/CLAUDE.marvin.md"
+run_hook "$HOOK" "$WORK/k14" "$WORK/plug38" "$SS_COMPACT"
+assert_out "$DIRECTIVE"; assert_no_out "$CORE_OPEN"
+
+hd "K15 no timeout(1) on PATH — the hook's own read guard: a small core still prints whole"
+run_hook_deadline "$HOOK" "$WORK/k1" "$WORK/plug38" "$SS_COMPACT" 6 "$NOTO"
+assert_rc 0; assert_out "$CORE_END"; assert_out "$RULES_MARK"
+if [ "$ELAPSED_MS" -lt 2000 ]; then ok "returned in ${ELAPSED_MS} ms"; else bad "took ${ELAPSED_MS} ms"; fi
+
+# ── kit core mutations: each guard reverted alone, its fixture must fail ─────────────────────
+kmut() {  # kmut <name> <mutant> <project> <stdin> <grep-that-the-real-fixture-forbids>
+  if cmp -s "$HOOK" "$2"; then bad "mutation $1 did not change the script — target is stale, fix this harness"; return; fi
+  run_hook "$2" "$3" "$WORK/plug38" "$4"
+  if printf '%s\n' "$OUT" | grep -Fq -- "$5"; then ok "mutation $1 caught"; else bad "mutation $1 survived"; fi
+}
+GUARD_LINE='if [ ! -L "$core_file" ] && [ -f "$core_file" ]; then'
+MARK_LINE="  if ! printf '%s' \"\$stdin_json\" | grep -q '\"marvin_kit_core\"[[:space:]]*:[[:space:]]*\"module\"'; then"
+
+hd "MK1 the symlink guard is dropped — K6 must catch it"
+mutate_replace_line "$HOOK" "$WORK/mut-k1.sh" "$GUARD_LINE" 'if [ -f "$core_file" ]; then'
+kmut "MK1-symlink" "$WORK/mut-k1.sh" "$WORK/k6" "$SS_COMPACT" "$CORE_START"
+
+hd "MK2 the regular-file guard is widened to any path — K7 must catch it"
+mutate_replace_line "$HOOK" "$WORK/mut-k2.sh" "$GUARD_LINE" 'if [ ! -L "$core_file" ] && [ -e "$core_file" ]; then'
+if cmp -s "$HOOK" "$WORK/mut-k2.sh"; then bad "mutation MK2 did not change the script"; else
+  run_hook_deadline "$WORK/mut-k2.sh" "$WORK/k7" "$WORK/plug38" "$SS_COMPACT" 6
+  if [ "$ELAPSED_MS" -ge 450 ]; then ok "mutation MK2-regular-file caught (the mutant opened the FIFO and waited ${ELAPSED_MS} ms)"; else bad "mutation MK2-regular-file survived"; fi
+fi
+
+hd "MK3 the 32 KB cap is dropped — K9 must catch it"
+mutate_replace_line "$HOOK" "$WORK/mut-k3.sh" '    if [ "${core_bytes:-0}" -gt 32768 ]; then' '    if false; then'
+kmut "MK3-cap" "$WORK/mut-k3.sh" "$WORK/k9" "$SS_COMPACT" "$DIRECTIVE"
+
+hd "MK4 the module mark is ignored — K3 must catch it"
+mutate_replace_line "$HOOK" "$WORK/mut-k4.sh" "$MARK_LINE" '  if true; then'
+kmut "MK4-mark" "$WORK/mut-k4.sh" "$WORK/k1" "$SS_MARKED" "$CORE_START"
+
+hd "MK5 stdin is not read for the mark when CLAUDE_PROJECT_DIR is set — K3 must catch it"
+awk '{ buf[NR] = $0 } END { for (i = 1; i <= NR; i++) { if (buf[i-1] ~ /^if \[ ! -L "\$core_file" \]/ && buf[i] == "  read_stdin_once") continue; print buf[i] } }' "$HOOK" > "$WORK/mut-k5.sh"
+kmut "MK5-stdin-for-mark" "$WORK/mut-k5.sh" "$WORK/k1" "$SS_MARKED" "$CORE_START"
+
+hd "MK6 the mark match is loosened to any mention — K4 must catch it"
+mutate_replace_line "$HOOK" "$WORK/mut-k6.sh" "$MARK_LINE" "  if ! printf '%s' \"\$stdin_json\" | grep -q 'marvin_kit_core'; then"
+if cmp -s "$HOOK" "$WORK/mut-k6.sh"; then bad "mutation MK6 did not change the script"; else
+  run_hook "$WORK/mut-k6.sh" "$WORK/k1" "$WORK/plug38" "$SS_LOOKALIKE"
+  if printf '%s\n' "$OUT" | grep -Fq -- "$CORE_END"; then bad "mutation MK6-mark-match survived"; else ok "mutation MK6-mark-match caught"; fi
+fi
+
+hd "MK7 the empty-file guard is dropped — K10 must catch it"
+mutate_replace_line "$HOOK" "$WORK/mut-k7.sh" '    elif [ "${core_bytes:-0}" -gt 0 ]; then' '    else'
+kmut "MK7-empty" "$WORK/mut-k7.sh" "$WORK/k10" "$SS_COMPACT" "$CORE_OPEN"
+
+hd "MK8 the inline limit is dropped (any core up to 32 KB inline) — K8's one-byte-over core must catch it"
+mutate_replace_line "$HOOK" "$WORK/mut-k8.sh" '    elif [ "${core_bytes:-0}" -gt "$KIT_CORE_INLINE_MAX" ]; then' '    elif false; then'
+kmut "MK8-inline-limit" "$WORK/mut-k8.sh" "$WORK/k8b" "$SS_COMPACT" "$CORE_START"
+
+hd "MK9 the inline limit is raised past the shipped core — K14 must catch it"
+mutate_replace_line "$HOOK" "$WORK/mut-k9.sh" "KIT_CORE_INLINE_MAX=$INLINE_MAX" 'KIT_CORE_INLINE_MAX=20000'
+kmut "MK9-inline-limit-value" "$WORK/mut-k9.sh" "$WORK/k14" "$SS_COMPACT" "$CORE_OPEN"
+
+hd "MK10 without timeout(1): the read's own regular-file recheck is dropped — the FIFO is then opened"
+# The real hook never opens a FIFO (K7). Without timeout(1), read_bounded re-checks [ -f ] right before the
+# open (as section 4 does for PROJECT-INFO.md) and cuts the read off after 0.5 s. MK2's mutant reaches
+# read_bounded with a FIFO: the recheck refuses it at once; with the recheck dropped the guard still cuts the
+# read off at about 0.5 s; with both dropped it hangs.
+run_hook_deadline "$WORK/mut-k2.sh" "$WORK/k7" "$WORK/plug38" "$SS_COMPACT" 6 "$NOTO"
+if [ "$ELAPSED_MS" -lt 450 ]; then ok "MK2's mutant, no timeout(1): the recheck refused the FIFO in ${ELAPSED_MS} ms"; else bad "MK2's mutant, no timeout(1): took ${ELAPSED_MS} ms — the recheck did not refuse the FIFO"; fi
+mutate_replace_line "$WORK/mut-k2.sh" "$WORK/mut-k10.sh" '    [ -f "$2" ] || return 0' '    :'
+if cmp -s "$WORK/mut-k2.sh" "$WORK/mut-k10.sh"; then bad "mutation MK10 did not change the script"; else
+  run_hook_deadline "$WORK/mut-k10.sh" "$WORK/k7" "$WORK/plug38" "$SS_COMPACT" 6 "$NOTO"
+  if [ "$ELAPSED_MS" -ge 450 ]; then ok "mutation MK10-recheck caught (the FIFO was opened: ${ELAPSED_MS} ms)"; else bad "mutation MK10-recheck survived (${ELAPSED_MS} ms)"; fi
+  if [ "$ELAPSED_MS" -lt 2500 ]; then ok "and the read guard still cut it off within the budget"; else bad "the read guard did not cut the FIFO read off (${ELAPSED_MS} ms)"; fi
+fi
+
+hd "MK11 without timeout(1), the read guard is dropped too — MK10's FIFO read must then hang"
+mutate_replace_line "$WORK/mut-k10.sh" "$WORK/mut-k11.sh" '    ( sleep 0.5; kill "$reader" 2>/dev/null ) >/dev/null 2>&1 &' '    :'
+if cmp -s "$WORK/mut-k10.sh" "$WORK/mut-k11.sh"; then bad "mutation MK11 did not change the script"; else
+  run_hook_deadline "$WORK/mut-k11.sh" "$WORK/k7" "$WORK/plug38" "$SS_COMPACT" 4 "$NOTO"
+  if [ "$ELAPSED_MS" -ge 3500 ]; then ok "mutation MK11-read-guard caught (the read hung until the ${ELAPSED_MS} ms deadline)"; else bad "mutation MK11-read-guard survived (${ELAPSED_MS} ms)"; fi
+  # Release the mutant's orphaned reader: opening the FIFO for writing ends its blocked open.
+  ( : > "$WORK/k7/.marvin/CLAUDE.marvin.md" ) 2>/dev/null & release=$!
+  sleep 0.3; kill "$release" 2>/dev/null; wait "$release" 2>/dev/null
+fi
 
 printf '\n----\ntest-session-hook: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ] || exit 1

@@ -39,6 +39,8 @@ A child's turn-end note is a signal, never an instruction. Its first line, `FLEE
 
 *Questions waiting*: every `FLEET-Q<n>:` with no `FLEET-A<n>:` yet, with its age — one that rang no doorbell too. *Compactions*: the count in the child's latest handoff, and only the count — a high post-compaction level surfaces as a successor reason. *Spend*: the per-epic telemetry rollup (`token-economics.md`); without telemetry the column is absent, never `$0`.
 
+The optional marvin-progress mod is the master's live view (→ progress-panel.md); the board stays the record, doorbells the trigger, open questions the sidebar's.
+
 ## Receiving half — every routed event gets an answer
 
 - **E-cross** (`cross-epic`): answer the child in every case — extended (no running epic holds the area or contract: extend the lease in the plan on `develop` first), sequenced (name the epic whose merge the task waits for), or taken to the architect (the task waits).
