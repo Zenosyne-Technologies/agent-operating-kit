@@ -1,5 +1,6 @@
 import type { Register } from 'claude-code'
 
+import { registerKitCore } from './kitcore'
 import { registerQuestionsBand } from './questions/band'
 import { registerQuestionsGuard } from './questions/guard'
 import { registerQuestionsPane } from './questions/pane'
@@ -10,8 +11,10 @@ import { registerQuestionTools } from './questions/tools'
 // The Questions sidebar: the one session.start hook (tools, marker, command,
 // first list, and the persona registry `marvin.personas` for the optional
 // marvin-progress mod), the model's four tools, the write guard, the pane and
-// the band.
+// the band. And the kit core (hooks/kitcore.ts): .marvin/CLAUDE.marvin.md as a
+// system-prompt section on every turn, and the SessionStart fallback kept quiet.
 export const register: Register = (on, options) => {
+  registerKitCore(on)
   registerQuestionsStart(on)
   registerQuestionTools(on)
   registerQuestionsGuard(on)

@@ -3,15 +3,18 @@
 #
 # Fires on startup/resume/clear/compact (hooks/hooks.json). For a project the kit is installed
 # in (<root>/.marvin exists), it (a) compares the plugin's version against this project's
-# installed kit_version and flags drift, and (b) injects the short user-update format rules
-# (hooks/user-update-rules.txt) unless the project's effective outputStyle is Marvin's own, which
-# carries the same block.
+# installed kit_version and flags drift, (b) prints the kit core (.marvin/CLAUDE.marvin.md) for a
+# host that runs no mods — where marvin's hooks module runs, the core is a system-prompt section
+# on every turn instead and this hook prints none of it (section 6) — and (c) injects the short
+# user-update format rules (hooks/user-update-rules.txt) unless the project's effective
+# outputStyle is Marvin's own, which carries the same block.
 #
 # Contract: never writes a file, never blocks a session, always exits 0 — including when
 # .marvin is absent, plugin.json is missing, or PROJECT-INFO.md is unreadable or hostile.
 # Only validated version strings (matching ^[0-9]+\.[0-9]+\.[0-9]+$) ever reach the output;
-# nothing from the project or the settings files is echoed into context; the plugin's own rules
-# file (hooks/user-update-rules.txt) is printed.
+# nothing from the project or the settings files is echoed into context, save the kit core file
+# itself (kit-owned, the same file CLAUDE.md already imports, guarded in section 6); the plugin's
+# own rules file (hooks/user-update-rules.txt) is printed.
 set -u
 
 is_semver() {
@@ -48,19 +51,27 @@ extract_cwd() {
 }
 
 # ── 1. resolve the project root: CLAUDE_PROJECT_DIR, else stdin's cwd, else $PWD ─────────────
-# Stdin is read only when CLAUDE_PROJECT_DIR is unset (nothing to gain from it otherwise) and
-# stdin is not a terminal — and even then the read is bounded, so a hook invocation whose stdin
+# Stdin is read once, and only when needed: here when CLAUDE_PROJECT_DIR is unset, in section 6
+# when a kit core file is there to print (the module's mark is in stdin) — never when stdin is a
+# terminal, and the read is always bounded, so a hook invocation whose stdin
 # pipe is left open with no EOF can never stall the session. Chosen approach: prefer timeout(1)
 # (GNU coreutils, present on Linux and installable on macOS) when it's on PATH; fall back to
 # bash's own `read -t`, which needs no external tool and works on a stock macOS. The hook's stdin
 # JSON from Claude Code is always a single line, so one bounded read is enough either way.
 stdin_json=""
-if [ -z "${CLAUDE_PROJECT_DIR:-}" ] && [ ! -t 0 ]; then
+stdin_read=0
+read_stdin_once() {
+  [ "$stdin_read" = 1 ] && return 0
+  stdin_read=1
+  [ -t 0 ] && return 0
   if command -v timeout >/dev/null 2>&1; then
     stdin_json=$(timeout 2 cat 2>/dev/null || true)
   else
     read -r -t 2 stdin_json || true
   fi
+}
+if [ -z "${CLAUDE_PROJECT_DIR:-}" ]; then
+  read_stdin_once
 fi
 
 root="${CLAUDE_PROJECT_DIR:-}"
@@ -160,7 +171,36 @@ if [ -n "$status" ]; then
   printf '%s\n\n' "$status"
 fi
 
-# ── 6. the user-update rules — defined once in hooks/user-update-rules.txt (the Marvin output style
+# ── 6. the kit core (AOS-334), for a host that runs no mods ─────────────────────────────────
+# Where marvin's hooks module runs (hooks/kitcore.ts), .marvin/CLAUDE.marvin.md is a system-prompt
+# section on every turn, and the module's classic.SessionStart hook, which sits above every command
+# hook in the chain, adds "marvin_kit_core":"module" to the input this hook reads: nothing is
+# printed then, so the core never goes in twice. Without the mark (no mods on this host, or the
+# module did not run) the file is printed inside a <marvin-kit-core> block, on every source the
+# matcher passes (startup, resume, clear, compact), so the rules come back after each compaction.
+# The mark sits in stdin, which is read here even when CLAUDE_PROJECT_DIR is set (bounded, as in
+# section 1); only a top-level key matches (a quoted look-alike inside a string value is escaped).
+# The module's guards, in shell: a regular file, never a symlink (stricter than the module, which
+# follows a link that stays inside the repo root), at most 32 KB (over it: one line saying so and
+# none of the text), an empty file prints nothing; both reads are byte- and time-bounded.
+core_file="$marvin_dir/CLAUDE.marvin.md"
+if [ ! -L "$core_file" ] && [ -f "$core_file" ]; then
+  read_stdin_once
+  if ! printf '%s' "$stdin_json" | grep -q '"marvin_kit_core"[[:space:]]*:[[:space:]]*"module"'; then
+    if command -v timeout >/dev/null 2>&1; then bounded="timeout 2"; else bounded=""; fi
+    core_bytes=$($bounded head -c 32769 -- "$core_file" 2>/dev/null | wc -c | tr -d '[:space:]')
+    if [ "${core_bytes:-0}" -gt 32768 ]; then
+      printf '%s\n\n' "Marvin: .marvin/CLAUDE.marvin.md is over 32 KB, so the kit core was not injected — the kit core is 100 lines or fewer; trim it or run /marvin:upgrade-agent-os."
+    elif [ "${core_bytes:-0}" -gt 0 ]; then
+      printf '%s\n' '<marvin-kit-core source=".marvin/CLAUDE.marvin.md">'
+      printf '%s\n\n' "Marvin kit core (.marvin/CLAUDE.marvin.md) — this project's Marvin operating rules, injected by the marvin plugin at session start and after every compaction (the same file CLAUDE.md imports):"
+      $bounded head -c 32768 -- "$core_file" 2>/dev/null
+      printf '\n%s\n\n' '</marvin-kit-core>'
+    fi
+  fi
+fi
+
+# ── 7. the user-update rules — defined once in hooks/user-update-rules.txt (the Marvin output style
 # embeds the same block; validate-kit style-sync). Skipped when the effective outputStyle (local >
 # project > user settings; a top-level string match on bounded reads) is Marvin's own: the style carries
 # the rules then, and printing them again would only double the context. Nothing from the project or

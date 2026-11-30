@@ -411,15 +411,14 @@ awk '
   { buf[NR] = $0 }
   END {
     for (i = 1; i <= NR; i++) {
-      if (buf[i] == "if [ -z \"${CLAUDE_PROJECT_DIR:-}\" ] && [ ! -t 0 ]; then" &&
-          buf[i+1] == "  if command -v timeout >/dev/null 2>&1; then" &&
-          buf[i+2] == "    stdin_json=$(timeout 2 cat 2>/dev/null || true)" &&
-          buf[i+3] == "  else" &&
-          buf[i+4] == "    read -r -t 2 stdin_json || true" &&
-          buf[i+5] == "  fi" &&
-          buf[i+6] == "fi") {
-        print "stdin_json=$(cat 2>/dev/null || true)"
-        i += 6
+      # the bounded read inside read_stdin_once (AOS-334 moved it there from section 1)
+      if (buf[i] == "  if command -v timeout >/dev/null 2>&1; then" &&
+          buf[i+1] == "    stdin_json=$(timeout 2 cat 2>/dev/null || true)" &&
+          buf[i+2] == "  else" &&
+          buf[i+3] == "    read -r -t 2 stdin_json || true" &&
+          buf[i+4] == "  fi") {
+        print "  stdin_json=$(cat 2>/dev/null || true)"
+        i += 4
         continue
       }
       print buf[i]
@@ -607,6 +606,141 @@ sed 's|\${HOME:-}|$HOME|' "$HOOK" > "$WORK/mut-nh.sh"
 if cmp -s "$HOOK" "$WORK/mut-nh.sh"; then bad "mutation did not apply"; fi
 OUT=$(printf '' | env -u HOME -u CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR="$WORK/os4" CLAUDE_PLUGIN_ROOT="$WORK/plug38" bash "$WORK/mut-nh.sh" 2>&1); RC=$?
 if [ "$RC" != 0 ]; then ok "mutation bare-HOME caught"; else bad "mutation bare-HOME survived"; fi
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════
+# The kit core fallback (AOS-334, section 6 of the hook): .marvin/CLAUDE.marvin.md printed inside a
+# <marvin-kit-core> block for a host that runs no mods; nothing when marvin's hooks module marked the
+# input ("marvin_kit_core":"module" — hooks/kitcore.ts); the module's guards in shell. Every guard has
+# its mutation below, run against the same fixture.
+CORE_CANARY="Kit-core canary line 7731."
+CORE_OPEN='<marvin-kit-core source=".marvin/CLAUDE.marvin.md">'
+CORE_CLOSE='</marvin-kit-core>'
+SS_COMPACT='{"session_id":"s1","hook_event_name":"SessionStart","source":"compact"}'
+SS_MARKED='{"session_id":"s1","hook_event_name":"SessionStart","source":"startup","marvin_kit_core":"module"}'
+# The mark's text inside a string value (escaped quotes) is not the mark.
+SS_LOOKALIKE='{"session_id":"s1","hook_event_name":"SessionStart","source":"startup","cwd":"/x/\"marvin_kit_core\":\"module\""}'
+mk_core_project() {  # mk_core_project <dir> — a current install with a kit core file
+  mk_project "$1" "0.38.0"
+  printf '# Marvin — kit core rules\n\nYou are **Marvin**.\n%s\nLast line.\n' "$CORE_CANARY" > "$1/.marvin/CLAUDE.marvin.md"
+}
+# run_hook_deadline <hook> <project_dir> <plugin_dir> <stdin_json> <deadline_secs> — run_hook, killed at
+# the deadline; sets OUT, RC, ELAPSED.
+run_hook_deadline() {
+  local hook="$1" pdir="$2" proot="$3" stdin="$4" deadline="$5" outfile pid start
+  outfile=$(mktemp "$WORK/hookout.XXXXXX")
+  ( printf '%s' "$stdin" | CLAUDE_PROJECT_DIR="$pdir" CLAUDE_PLUGIN_ROOT="$proot" bash "$hook" > "$outfile" 2>&1 ) &
+  pid=$!; start=$(date +%s)
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 0.2
+    if [ $(( $(date +%s) - start )) -ge "$deadline" ]; then kill "$pid" 2>/dev/null; break; fi
+  done
+  wait "$pid" 2>/dev/null; RC=$?
+  ELAPSED=$(( $(date +%s) - start ))
+  OUT=$(cat "$outfile" 2>/dev/null || echo "")
+}
+
+hd "K1 kit core present, no module mark — printed inside the block, before the rules"
+mk_core_project "$WORK/k1"
+run_hook "$HOOK" "$WORK/k1" "$WORK/plug38" "$SS_COMPACT"
+assert_rc 0; assert_out "$CORE_OPEN"; assert_out "$CORE_CANARY"; assert_out "$CORE_CLOSE"; assert_out "$RULES_MARK"
+first_rules=$(printf '%s\n' "$OUT" | grep -n -F "$RULES_MARK" | head -n1 | cut -d: -f1)
+last_core=$(printf '%s\n' "$OUT" | grep -n -F "$CORE_CLOSE" | head -n1 | cut -d: -f1)
+if [ -n "$first_rules" ] && [ -n "$last_core" ] && [ "$last_core" -lt "$first_rules" ]; then ok "the block comes before the rules"; else bad "the block must come before the rules"; fi
+
+hd "K2 the printed core is .marvin/CLAUDE.marvin.md, line for line"
+while IFS= read -r line; do [ -n "$line" ] && assert_out "$line"; done < "$WORK/k1/.marvin/CLAUDE.marvin.md"
+
+hd "K3 the module marked the input (CLAUDE_PROJECT_DIR set, as on a real host) — no block, rules still print"
+run_hook "$HOOK" "$WORK/k1" "$WORK/plug38" "$SS_MARKED"
+assert_rc 0; assert_no_out "$CORE_OPEN"; assert_no_out "$CORE_CANARY"; assert_out "$RULES_MARK"
+
+hd "K4 the mark's text inside a string value is not the mark — the block prints"
+run_hook "$HOOK" "$WORK/k1" "$WORK/plug38" "$SS_LOOKALIKE"
+assert_out "$CORE_CANARY"
+
+hd "K5 no kit core file — no block, the rest unchanged"
+mk_project "$WORK/k5" "0.38.0"
+run_hook "$HOOK" "$WORK/k5" "$WORK/plug38" "$SS_COMPACT"
+assert_rc 0; assert_no_out "$CORE_OPEN"; assert_out "$RULES_MARK"
+
+hd "K6 a symlinked kit core (even to a file inside the project) — refused"
+mk_project "$WORK/k6" "0.38.0"
+printf '%s\n' "$CORE_CANARY" > "$WORK/k6/real-core.md"
+ln -s "$WORK/k6/real-core.md" "$WORK/k6/.marvin/CLAUDE.marvin.md"
+run_hook "$HOOK" "$WORK/k6" "$WORK/plug38" "$SS_COMPACT"
+assert_rc 0; assert_no_out "$CORE_CANARY"; assert_no_out "$CORE_OPEN"
+
+hd "K7 a FIFO at the kit core path — refused without opening it, returns within 1s"
+mk_project "$WORK/k7" "0.38.0"
+mkfifo "$WORK/k7/.marvin/CLAUDE.marvin.md"
+run_hook_deadline "$HOOK" "$WORK/k7" "$WORK/plug38" "$SS_COMPACT" 6
+assert_no_out "$CORE_OPEN"
+if [ "$ELAPSED" -le 1 ]; then ok "returned in ${ELAPSED}s"; else bad "took ${ELAPSED}s — a FIFO must be refused before any read"; fi
+
+hd "K8 over 32 KB — one line saying so, none of the text; exactly 32 KB still prints"
+mk_project "$WORK/k8" "0.38.0"
+{ printf '%s\n' "$CORE_CANARY"; head -c 40000 /dev/zero | tr '\0' 'x'; } > "$WORK/k8/.marvin/CLAUDE.marvin.md"
+run_hook "$HOOK" "$WORK/k8" "$WORK/plug38" "$SS_COMPACT"
+assert_rc 0; assert_out "is over 32 KB"; assert_no_out "$CORE_CANARY"; assert_no_out "$CORE_OPEN"
+mk_project "$WORK/k8b" "0.38.0"
+{ printf '%s\n' "$CORE_CANARY"; head -c $((32768 - ${#CORE_CANARY} - 1)) /dev/zero | tr '\0' 'x'; } > "$WORK/k8b/.marvin/CLAUDE.marvin.md"
+run_hook "$HOOK" "$WORK/k8b" "$WORK/plug38" "$SS_COMPACT"
+assert_out "$CORE_CANARY"; assert_no_out "is over 32 KB"
+
+hd "K9 an empty kit core file — no block"
+mk_project "$WORK/k9" "0.38.0"; : > "$WORK/k9/.marvin/CLAUDE.marvin.md"
+run_hook "$HOOK" "$WORK/k9" "$WORK/plug38" "$SS_COMPACT"
+assert_no_out "$CORE_OPEN"; assert_out "$RULES_MARK"
+
+hd "K10 Marvin's output style — the kit core still prints (the style carries only the rules)"
+mk_core_project "$WORK/k10"; mkdir -p "$WORK/k10/.claude"; printf '{"outputStyle":"marvin:marvin"}\n' > "$WORK/k10/.claude/settings.json"
+run_hook "$HOOK" "$WORK/k10" "$WORK/plug38" "$SS_COMPACT"
+assert_out "$CORE_CANARY"; assert_no_out "$RULES_MARK"
+
+hd "K11 no stdin at all — the block prints (no mark to read)"
+run_hook "$HOOK" "$WORK/k1" "$WORK/plug38" ""
+assert_out "$CORE_CANARY"
+
+# ── kit core mutations: each guard reverted alone, its fixture must fail ─────────────────────
+kmut() {  # kmut <name> <mutant> <project> <stdin> <grep-that-the-real-fixture-forbids>
+  if cmp -s "$HOOK" "$2"; then bad "mutation $1 did not change the script — target is stale, fix this harness"; return; fi
+  run_hook "$2" "$3" "$WORK/plug38" "$4"
+  if printf '%s\n' "$OUT" | grep -Fq -- "$5"; then ok "mutation $1 caught"; else bad "mutation $1 survived"; fi
+}
+
+hd "MK1 the symlink guard is dropped — K6 must catch it"
+mutate_replace_line "$HOOK" "$WORK/mut-k1.sh" 'if [ ! -L "$core_file" ] && [ -f "$core_file" ]; then' 'if [ -f "$core_file" ]; then'
+kmut "MK1-symlink" "$WORK/mut-k1.sh" "$WORK/k6" "$SS_COMPACT" "$CORE_CANARY"
+
+hd "MK2 the regular-file guard is widened to any path — K7 must catch it"
+mutate_replace_line "$HOOK" "$WORK/mut-k2.sh" 'if [ ! -L "$core_file" ] && [ -f "$core_file" ]; then' 'if [ ! -L "$core_file" ] && [ -e "$core_file" ]; then'
+if cmp -s "$HOOK" "$WORK/mut-k2.sh"; then bad "mutation MK2 did not change the script"; else
+  run_hook_deadline "$WORK/mut-k2.sh" "$WORK/k7" "$WORK/plug38" "$SS_COMPACT" 6
+  if [ "$ELAPSED" -gt 1 ]; then ok "mutation MK2-regular-file caught (the mutant opened the FIFO and waited ${ELAPSED}s)"; else bad "mutation MK2-regular-file survived"; fi
+fi
+
+hd "MK3 the 32 KB cap is dropped — K8 must catch it"
+mutate_replace_line "$HOOK" "$WORK/mut-k3.sh" '    if [ "${core_bytes:-0}" -gt 32768 ]; then' '    if false; then'
+kmut "MK3-cap" "$WORK/mut-k3.sh" "$WORK/k8" "$SS_COMPACT" "$CORE_CANARY"
+
+hd "MK4 the module mark is ignored — K3 must catch it"
+mutate_replace_line "$HOOK" "$WORK/mut-k4.sh" "  if ! printf '%s' \"\$stdin_json\" | grep -q '\"marvin_kit_core\"[[:space:]]*:[[:space:]]*\"module\"'; then" '  if true; then'
+kmut "MK4-mark" "$WORK/mut-k4.sh" "$WORK/k1" "$SS_MARKED" "$CORE_CANARY"
+
+hd "MK5 stdin is not read for the mark when CLAUDE_PROJECT_DIR is set — K3 must catch it"
+awk '{ buf[NR] = $0 } END { for (i = 1; i <= NR; i++) { if (buf[i-1] ~ /^if \[ ! -L "\$core_file" \]/ && buf[i] == "  read_stdin_once") continue; print buf[i] } }' "$HOOK" > "$WORK/mut-k5.sh"
+kmut "MK5-stdin-for-mark" "$WORK/mut-k5.sh" "$WORK/k1" "$SS_MARKED" "$CORE_CANARY"
+
+hd "MK6 the mark match is loosened to any mention — K4 must catch it"
+mutate_replace_line "$HOOK" "$WORK/mut-k6.sh" "  if ! printf '%s' \"\$stdin_json\" | grep -q '\"marvin_kit_core\"[[:space:]]*:[[:space:]]*\"module\"'; then" "  if ! printf '%s' \"\$stdin_json\" | grep -q 'marvin_kit_core'; then"
+if cmp -s "$HOOK" "$WORK/mut-k6.sh"; then bad "mutation MK6 did not change the script"; else
+  run_hook "$WORK/mut-k6.sh" "$WORK/k1" "$WORK/plug38" "$SS_LOOKALIKE"
+  if printf '%s\n' "$OUT" | grep -Fq -- "$CORE_CANARY"; then bad "mutation MK6-mark-match survived"; else ok "mutation MK6-mark-match caught"; fi
+fi
+
+hd "MK7 the empty-file guard is dropped — K9 must catch it"
+mutate_replace_line "$HOOK" "$WORK/mut-k7.sh" '    elif [ "${core_bytes:-0}" -gt 0 ]; then' '    else'
+kmut "MK7-empty" "$WORK/mut-k7.sh" "$WORK/k9" "$SS_COMPACT" "$CORE_OPEN"
 
 printf '\n----\ntest-session-hook: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ] || exit 1
