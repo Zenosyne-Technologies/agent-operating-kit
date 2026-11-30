@@ -7,6 +7,9 @@
 // state's theme key is mapped to one concrete colour that reads on a light and
 // on a dark ground alike (3.5:1 or better against white and against the dark
 // panel), and the neutral parts use one mid grey held to the same.
+//
+// `storyMini` is the same story for the band's one-line rows: five dots on a
+// short track and no labels, small enough to sit in a line of text.
 import { STORY } from './card'
 
 /** A concrete colour per state colour key, and the neutral for the steps not reached. */
@@ -22,8 +25,11 @@ const RAW = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
 
 const W = 280
 const H = 38
-/** The drawing's own size in CSS pixels; a narrower card scales it by its `viewBox`. */
-export const STORY_SIZE = { width: W, height: H } as const
+/**
+ * The drawing's own size in CSS pixels; a narrower card scales it by its `viewBox`, never below `minWidth`:
+ * there the 10px labels are still drawn 8px tall.
+ */
+export const STORY_SIZE = { width: W, height: H, minWidth: 224 } as const
 const TRACK_Y = 11
 const LABEL_Y = 32
 const FIRST = 24
@@ -32,6 +38,12 @@ const STEP = (W - 2 * FIRST) / (STORY.length - 1)
 const CLEAR = 11
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif"
 
+/** The step to draw as current: `index` held to the story's ends, 0 when it is no number. */
+const held = (index: number): number => (Number.isFinite(index) ? Math.min(STORY.length - 1, Math.max(0, Math.floor(index))) : 0)
+
+/** The colour to draw in: a state's concrete colour, a raw `#rgb` / `#rrggbb` as given, else the neutral. */
+const paint = (color: string): string => STORY_COLOR[color] ?? (RAW.test(color) ? color : STORY_COLOR.neutral!)
+
 /**
  * The stepper for the step at `index` (0 to 4, held to those ends). `color` is
  * a state's theme key (card.ts `COLOR`) or a raw `#rgb` / `#rrggbb`; anything
@@ -39,8 +51,8 @@ const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif"
  * as given: it is the Svg's `alt`, what a reader who cannot see it is told.
  */
 export function storySvg(index: number, color: string, alt: string): { source: string; alt: string } {
-  const at = Number.isFinite(index) ? Math.min(STORY.length - 1, Math.max(0, Math.floor(index))) : 0
-  const c = STORY_COLOR[color] ?? (RAW.test(color) ? color : STORY_COLOR.neutral!)
+  const at = held(index)
+  const c = paint(color)
   const n = STORY_COLOR.neutral!
   const x = (i: number) => FIRST + i * STEP
   const kind = (i: number) => (i < at ? 'done' : i === at ? 'now' : 'next')
@@ -62,7 +74,47 @@ export function storySvg(index: number, color: string, alt: string): { source: s
     `<style>path{fill:none;stroke-width:2;stroke-linecap:round}.on{stroke:${c}}.off{stroke:${n};opacity:.4}` +
     `.d{fill:${c}}.d.next{fill:none;stroke:${n};stroke-width:1.5}.ring{fill:none;stroke:${c};stroke-width:1.5;opacity:.45}` +
     `.tick{stroke:#fff;stroke-width:1.6;stroke-linejoin:round}` +
-    `.l{font:10px ${FONT};text-anchor:middle;fill:${n}}.l.now{fill:${c};font-weight:700}.l.next{opacity:.75}</style>` +
+    `.l{font:10px ${FONT};text-anchor:middle;fill:${n}}.l.now{fill:${c};font-weight:700}</style>` +
     `${track}${dots}${labels}</svg>`
+  return { source, alt }
+}
+
+const MW = 80
+const MH = 14
+/** The mini stepper's own size in CSS pixels: the height of a line of text, about ten characters wide. */
+export const MINI_SIZE = { width: MW, height: MH } as const
+const MINI_Y = MH / 2
+const MINI_FIRST = 8
+const MINI_STEP = (MW - 2 * MINI_FIRST) / (STORY.length - 1)
+
+/**
+ * The story as five dots and no labels, for a one-line row: the steps behind
+ * filled, the current one larger with a ring, the rest hollow, on a track
+ * coloured as far as the story has come. `index`, `color` and `alt` as
+ * `storySvg` takes them.
+ */
+export function storyMini(index: number, color: string, alt: string): { source: string; alt: string } {
+  const at = held(index)
+  const c = paint(color)
+  const n = STORY_COLOR.neutral!
+  const x = (i: number) => MINI_FIRST + i * MINI_STEP
+  const kind = (i: number) => (i < at ? 'done' : i === at ? 'now' : 'next')
+  // The room a dot keeps clear of the track: the current dot's ring fits inside its own.
+  const clear = (i: number) => (i === at ? 7.5 : 4.75)
+
+  const track = STORY.slice(1)
+    .map((_, i) => `<path class="${i < at ? 'on' : 'off'}" d="M${x(i) + clear(i)} ${MINI_Y}H${x(i + 1) - clear(i + 1)}"/>`)
+    .join('')
+  const dots = STORY.map((_, i) => {
+    const k = kind(i)
+    const dot = `<circle class="d ${k}" cx="${x(i)}" cy="${MINI_Y}" r="${k === 'now' ? 3.5 : k === 'done' ? 3 : 2.5}"/>`
+    return k === 'now' ? `<circle class="ring" cx="${x(i)}" cy="${MINI_Y}" r="5.75"/>${dot}` : dot
+  }).join('')
+
+  const source =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${MW}" height="${MH}" viewBox="0 0 ${MW} ${MH}">` +
+    `<style>path{fill:none;stroke-width:1.5;stroke-linecap:round}.on{stroke:${c}}.off{stroke:${n};opacity:.4}` +
+    `.d{fill:${c}}.d.next{fill:none;stroke:${n};stroke-width:1.25}.ring{fill:none;stroke:${c};stroke-width:1.25;opacity:.45}</style>` +
+    `${track}${dots}</svg>`
   return { source, alt }
 }

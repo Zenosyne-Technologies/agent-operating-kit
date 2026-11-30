@@ -1,8 +1,10 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { kept, questionsLast } from './band'
+import { bandCap, kept, originFor, questionsLast } from './band'
+import { STORY } from './card'
 import { answer, TITLE, withTitle } from './pane'
 import { listQuestions, listQuestionsStrict, openQuestion, type OpenInput } from './store'
+import { MINI_SIZE, STORY_COLOR } from './story'
 import { World } from './test-world'
 
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
@@ -853,7 +855,75 @@ const marvinRowLast = (rows: { plugin: string; tree: any }[], label: string) => 
   for (const r of rows) expect(columns(r.tree)).toBe(0)
 }
 
-test('band: N=2 draws its row after the others in one row, and a click opens the pane', async ($, on) => {
+/** The band's one line as its Button is labelled while folded: the summary, then the chevron that unfolds it. */
+const FOLDED = (summary: string) => `${summary} ▸`
+/** The same Button while the band's list is unfolded. */
+const UNFOLDED = (summary: string) => `${summary} ▾`
+
+/** Marvin's own part of the drawn band: its row where the engine stacks one per plugin (2.1.330+), else the one shared tree. */
+const ownPart = (tree: any): Drawn => stacked(tree)?.find(r => r.plugin === 'marvin')?.tree ?? tree
+
+/** The band's mini rows as drawn, in order: each the Box keyed `band-row:<q>`. */
+const miniRows = (tree: unknown): Drawn[] => walk(tree).filter(n => n.type === 'Box' && /^band-row:\d+$/.test(String(n.props?.key ?? '')))
+
+/** The first element of a drawn (sub)tree of a type. */
+const firstOf = (node: unknown, type: string): Drawn | undefined => walk(node).find(n => n.type === type)
+
+/** What the band's header says: its words, the chevron beside them, and the colour of each. */
+const bandHead = async (ui: any) => {
+  const head = (await ui.find({ key: 'questions-band' })) as Drawn | undefined
+  return head === undefined ? undefined : lines(head).map(l => ({ text: l.text, color: l.props.color }))
+}
+
+/** Whether the band's list is unfolded, how many mini rows it draws, and whether `open pane` is offered. */
+const bandState = async (ui: any) => {
+  const part = ownPart(await ui.drawn())
+  return {
+    mark: lines(part).map(l => l.text.trim()).find(t => t === '▸' || t === '▾'),
+    rows: miniRows(part).length,
+    open: (await ui.find({ key: 'questions-open' })) !== undefined,
+  }
+}
+
+/**
+ * The unfolded band keeps the shared order. Marvin's part is a column: its first line is the folded band's
+ * row, `[what is beneath][the held questions header]`, and the mini rows follow under it. Every other
+ * plugin's segment is drawn before marvin's first word: in the one chain of 2.1.318 as an earlier leaf, on
+ * the stacked band of 2.1.330 as an earlier row (marvin's row last, its header alone on its first line).
+ */
+const unfoldedOrder = (tree: any, summary: string, others: string[], qs: number[], besideOn318?: boolean) => {
+  expect(JSON.stringify(tree)).not.toContain('"engine"')
+  const rows = stacked(tree)
+  const part = ownPart(tree)
+  const hit = parentOfKeyed(part, 'questions-segment')
+  expect(hit).toBeDefined()
+  const column = walk(part).find(n => n.type === 'Box' && n.props?.flexDirection === 'column' && n.children?.[0] === hit!.parent)
+  expect(column).toBeDefined()
+  // The first line: a row, the header last in it and never shrinking; what is beside it shrinks.
+  expect(hit!.parent).toMatchObject({ type: 'Box', props: { flexDirection: 'row' } })
+  expect(hit!.parent.children[hit!.parent.children.length - 1]).toBe(hit!.box)
+  if (rows !== undefined) segmentHeld(part, false)
+  else if (besideOn318 !== undefined) segmentHeld(part, besideOn318)
+  expect(hit!.box.props.flexShrink).toBe(0)
+  expect(walk(hit!.box).filter(n => n.type === 'Button').map(n => n.props?.key)).toEqual(['questions-band', 'questions-open'])
+  expect((hit!.box.children![0] as Drawn).props?.label).toBe(UNFOLDED(summary))
+  // The mini rows are the lines under it, in order.
+  expect((column!.children ?? []).slice(1).map(c => (c as Drawn).props?.key)).toEqual(qs.map(q => `band-row:${q}`))
+  // Nothing of another plugin's follows marvin's first word.
+  const all = leaves(tree)
+  const at = all.indexOf(UNFOLDED(summary))
+  expect(at).toBeGreaterThanOrEqual(others.length)
+  expect([...all.slice(0, at)].sort()).toEqual([...others].sort())
+  for (const other of others) expect(all.slice(at)).not.toContain(other)
+  if (rows !== undefined) {
+    expect(rows[rows.length - 1]!.plugin).toBe('marvin')
+    expect(rows.filter(r => r.plugin === 'marvin')).toHaveLength(1)
+    expect(rows.slice(0, -1).map(r => leaves(r.tree))).toEqual(others.map(o => [o]))
+    expect(rows[rows.length - 1]!.tree).toBe(column)
+  }
+}
+
+test('band: N=2 draws its row after the others in one row, and a click unfolds it', async ($, on) => {
   const boot = harness(on)
   on('ui.render', ($: any, e: any) => {
     const { Text } = $.ui.resolve(e)
@@ -875,27 +945,31 @@ test('band: N=2 draws its row after the others in one row, and a click opens the
     if (rows === undefined) {
       // One shared row (before 2.1.330), the other plugin's part first: `[next(e)][mine]`.
       expect(tree).toMatchObject({ type: 'Box', props: { flexDirection: 'row' } })
-      expect(leaves(tree)).toEqual(["another plugin's row", '❓ 1 waiting · oldest <1m'])
+      expect(leaves(tree)).toEqual(["another plugin's row", FOLDED('❓ 1 waiting · oldest <1m')])
       segmentHeld(tree, true)
     } else {
       // Stacked rows (2.1.330+): the other plugin's row first, marvin's row last and alone.
-      expect(rows.map(r => leaves(r.tree))).toEqual([["another plugin's row"], ['❓ 1 waiting · oldest <1m']])
-      marvinRowLast(rows, '❓ 1 waiting · oldest <1m')
+      expect(rows.map(r => leaves(r.tree))).toEqual([["another plugin's row"], [FOLDED('❓ 1 waiting · oldest <1m')]])
+      marvinRowLast(rows, FOLDED('❓ 1 waiting · oldest <1m'))
     }
     expect(JSON.stringify(tree)).not.toContain('"engine"')
+    // A click unfolds the band's list; it no longer opens the pane (the list's rows and `open pane` do).
     await ui.press({ key: 'questions-band' })
-    expect(h.opened).toEqual([ID])
+    expect(h.opened).toEqual([])
+    expect(await ui.find({ key: 'questions-open' })).toBeDefined()
+    expect(miniRows(await ui.drawn()).map(r => r.props?.key)).toEqual(['band-row:1', 'band-row:2', 'band-row:3'])
+    await ui.press({ key: 'questions-band' })
+    expect(await ui.find({ key: 'questions-open' })).toBeUndefined()
     await ui.unmount()
   }
 })
 
 // ── the band's words: waiting count and oldest age, else the gates ───────────────
 
-/** The band's one line and the colour of the Text that draws it. */
+/** The band's words, as the one Text that draws them shows them (the chevron beside is a Text of its own), and that Text's colour. */
 const bandLine = async (ui: any) => {
-  const text = (await texts(ui)).find(t => t.startsWith('❓'))
   const colored = walk(await ui.drawn()).find(n => n.type === 'Text' && shown(n).startsWith('❓'))
-  return { text, color: colored?.props?.color }
+  return { text: colored === undefined ? undefined : shown(colored), color: colored?.props?.color }
 }
 
 test('band: waiting shows the count and the oldest age, in the warning colour', async ($, on) => {
@@ -1014,11 +1088,11 @@ for (const tier of ['prepend', 'append'] as const) {
         if (rows === undefined) {
           expect(tree).toMatchObject({ type: 'Box', props: { flexDirection: 'row' } })
           expect(columns(tree)).toBe(0)
-          expect(leaves(tree)).toEqual(['P-SEG', '❓ 2 waiting · oldest <1m'])
+          expect(leaves(tree)).toEqual(['P-SEG', FOLDED('❓ 2 waiting · oldest <1m')])
           segmentHeld(tree, tier === 'append')
         } else {
-          expect(rows.map(r => leaves(r.tree))).toEqual([['P-SEG'], ['❓ 2 waiting · oldest <1m']])
-          marvinRowLast(rows, '❓ 2 waiting · oldest <1m')
+          expect(rows.map(r => leaves(r.tree))).toEqual([['P-SEG'], [FOLDED('❓ 2 waiting · oldest <1m')]])
+          marvinRowLast(rows, FOLDED('❓ 2 waiting · oldest <1m'))
         }
       }
       const ui = await $.ui.mount({ ...BAND, surface })
@@ -1111,13 +1185,13 @@ for (const progressSeat of SEATS) {
           expect(tree).toMatchObject({ type: 'Box', props: { flexDirection: 'row' } })
           expect(columns(tree)).toBe(0)
           const all = leaves(tree)
-          expect([...all].sort()).toEqual(['O-SEG', 'P-SEG', '❓ 2 waiting · oldest <1m'].sort())
-          expect(all.indexOf('P-SEG')).toBeLessThan(all.indexOf('❓ 2 waiting · oldest <1m'))
-          expect(all[all.length - 1]).toBe('❓ 2 waiting · oldest <1m')
+          expect([...all].sort()).toEqual(['O-SEG', 'P-SEG', FOLDED('❓ 2 waiting · oldest <1m')].sort())
+          expect(all.indexOf('P-SEG')).toBeLessThan(all.indexOf(FOLDED('❓ 2 waiting · oldest <1m')))
+          expect(all[all.length - 1]).toBe(FOLDED('❓ 2 waiting · oldest <1m'))
         } else {
           expect(rows.map(r => r.plugin)).toEqual(['marvin-progress', 'other', 'marvin'])
-          expect(rows.map(r => leaves(r.tree))).toEqual([['P-SEG'], ['O-SEG'], ['❓ 2 waiting · oldest <1m']])
-          marvinRowLast(rows, '❓ 2 waiting · oldest <1m')
+          expect(rows.map(r => leaves(r.tree))).toEqual([['P-SEG'], ['O-SEG'], [FOLDED('❓ 2 waiting · oldest <1m')]])
+          marvinRowLast(rows, FOLDED('❓ 2 waiting · oldest <1m'))
         }
         await ui.unmount()
       }
@@ -1136,10 +1210,506 @@ test('band: alone above the engine node, it draws its one row and drops the node
     const tree = await ui.drawn()
     expect(tree).toMatchObject({ type: 'Box', props: { flexDirection: 'row' } })
     expect(JSON.stringify(tree)).not.toContain('"engine"')
-    expect(leaves(tree)).toEqual(['❓ 1 waiting · oldest <1m'])
+    expect(leaves(tree)).toEqual([FOLDED('❓ 1 waiting · oldest <1m')])
     segmentHeld(tree, false)
     await ui.unmount()
   }
+})
+
+// ── the compact pane: the band as a disclosure ───────────────────────────────────
+
+test('band: collapsed', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  for (const surface of SURFACES) {
+    // A new session starts folded: one line, the summary in its own Text and the chevron beside it, both in
+    // the colour of the most pressing state.
+    const w = new World([MAIN])
+    await seedAged(w, [2 * HOUR, ASK('Oldest?', ORIGIN)], [30 * MIN, ASK('Newer?')], [5 * MIN, ASK('Newest?')], [DAY, ASK('A gate?', { gate: true })])
+    const h = await boot($, w)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const part = ownPart(await ui.drawn())
+    expect(part).toMatchObject({ type: 'Box', props: { flexDirection: 'row' } })
+    expect(columns(part)).toBe(0)
+    expect(await bandHead(ui)).toEqual([
+      { text: '❓ 3 waiting · oldest 2h', color: 'warning' },
+      { text: ' ▸', color: 'warning' },
+    ])
+    expect(((await ui.find({ key: 'questions-band' })) as Drawn).type).toBe('Button')
+    expect(await bandState(ui)).toEqual({ mark: '▸', rows: 0, open: false })
+    expect(await ui.find({ key: 'questions-more' })).toBeUndefined()
+    expect((await ui.findAll({ type: 'Button' })).map((b: any) => b.key ?? b.props?.key)).toEqual(['questions-band'])
+    expect(walk(part).filter(n => n.type === 'Svg')).toHaveLength(0)
+    expect(h.opened).toEqual([])
+    await ui.unmount()
+
+    // Gates only: the same one line in the permission colour, singular and plural.
+    for (const [asks, text] of [
+      [[ASK('Gate one?', { gate: true })], '❓ 1 gate'],
+      [[ASK('Gate one?', { gate: true }), ASK('Gate two?', { gate: true })], '❓ 2 gates'],
+    ] as const) {
+      const gated = new World([MAIN])
+      await seed(gated, ...asks)
+      await boot($, gated)
+      const band = await $.ui.mount({ ...BAND, surface })
+      expect(await bandHead(band)).toEqual([
+        { text, color: 'permission' },
+        { text: ' ▸', color: 'permission' },
+      ])
+      expect(columns(ownPart(await band.drawn()))).toBe(0)
+      await band.unmount()
+    }
+
+    // The band draws at all only while a question waits or a gate is open.
+    const idle = new World([MAIN])
+    await seed(idle, ASK('Done?'))
+    await answer(idle.host() as never, 1, 'Keep it')
+    await boot($, idle)
+    const none = await $.ui.mount({ ...BAND, surface })
+    expect(await texts(none)).toEqual(['beneath'])
+    expect(await none.find({ key: 'questions-band' })).toBeUndefined()
+    await none.unmount()
+  }
+})
+
+test('band: expand toggles and remembers', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  const turnEnd = (turnId: string) => $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId, reason: 'answer' } as never)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seedAged(w, [2 * HOUR, ASK('One?')], [HOUR, ASK('Two?')])
+    const h = await boot($, w)
+    let ui = await $.ui.mount({ ...BAND, surface })
+    expect(await bandState(ui)).toEqual({ mark: '▸', rows: 0, open: false })
+
+    // A press unfolds the list under the same words; it opens no pane.
+    await ui.press({ key: 'questions-band' })
+    expect(await bandState(ui)).toEqual({ mark: '▾', rows: 2, open: true })
+    expect(await bandHead(ui)).toEqual([
+      { text: '❓ 2 waiting · oldest 2h', color: 'warning' },
+      { text: ' ▾', color: 'warning' },
+    ])
+    expect(h.opened).toEqual([])
+
+    // Still unfolded after a refresh brings a new question in…
+    await seed(w, ASK('Three?'))
+    await turnEnd('t1')
+    expect(await bandState(ui)).toEqual({ mark: '▾', rows: 3, open: true })
+    // …after the band is drawn afresh…
+    await ui.unmount()
+    ui = await $.ui.mount({ ...BAND, surface })
+    expect(await bandState(ui)).toEqual({ mark: '▾', rows: 3, open: true })
+    // …after the session's start hook runs again (a reload): the pane's leftovers are cleared, this choice is not…
+    await $.session.start({ cwd: w.current, surface: 'terminal', isInteractive: true })
+    expect(await bandState(ui)).toEqual({ mark: '▾', rows: 3, open: true })
+    // …and across a spell with nothing waiting, when the band draws nothing of its own.
+    for (const q of [1, 2, 3]) await answer(w.host() as never, q, 'Keep it')
+    await turnEnd('t2')
+    expect(await ui.find({ key: 'questions-band' })).toBeUndefined()
+    await seed(w, ASK('Four?'))
+    await turnEnd('t3')
+    expect(await bandState(ui)).toEqual({ mark: '▾', rows: 4, open: true })
+
+    // A second press folds it again.
+    await ui.press({ key: 'questions-band' })
+    expect(await bandState(ui)).toEqual({ mark: '▸', rows: 0, open: false })
+    expect(columns(ownPart(await ui.drawn()))).toBe(0)
+    expect(h.opened).toEqual([])
+    await ui.unmount()
+  }
+})
+
+test('band: mini rows', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  const long = `Should the mobile client keep the device-code flow ${'and every fallback it has today '.repeat(3)}or move?`
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seedAged(
+      w,
+      [3 * HOUR, ASK('Which auth flow?', ORIGIN)],
+      [2 * DAY, ASK(long)],
+      [26 * HOUR, ASK('Cut the release?', { gate: true, issue: 'AOS-300', agent: 'orchestrator' })],
+      [30 * HOUR, ASK('Long answered?', { issue: 'AOS-305' })],
+      [HOUR, ASK('Hand-edited?', ORIGIN)],
+    )
+    await answer(w.host() as never, 4, 'Keep it')
+    tamper(w, 5)
+    await boot($, w)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    await ui.press({ key: 'questions-band' })
+    const rows = miniRows(ownPart(await ui.drawn()))
+    const row = (q: number) => rows.find(r => r.props?.key === `band-row:${q}`)!
+    const said = (q: number) => lines(row(q)).map(l => l.text)
+
+    // The pane's order: by weight (waiting, gate, answered, not opened here), then the longest wait first.
+    expect(rows.map(r => r.props?.key)).toEqual(['band-row:2', 'band-row:1', 'band-row:3', 'band-row:4', 'band-row:5'])
+
+    // Each row is one line with one Button: the state's mark in its colour, Q<n> and the brief, cut at the end.
+    const marks = { 1: ['●', 'warning', false], 2: ['●', 'warning', false], 3: ['◆', 'permission', false], 4: ['✓', 'success', true], 5: ['!', 'error', true] } as const
+    for (const q of [1, 2, 3, 4, 5] as const) {
+      expect(row(q).props).toMatchObject({ flexDirection: 'row' })
+      expect(columns(row(q))).toBe(0)
+      const buttons = walk(row(q)).filter(n => n.type === 'Button')
+      expect(buttons).toHaveLength(1)
+      expect(buttons[0]!.props).toMatchObject({ key: `band-q:${q}`, plain: true })
+      const [label, mark] = lines(buttons[0])
+      const [glyph, color, isDim] = marks[q]
+      expect(label!.props).toMatchObject({ wrap: 'truncate-end' })
+      expect(mark).toMatchObject({ text: glyph, props: { color } })
+      expect(mark!.props.dimColor === true).toBe(isDim)
+      expect(label!.props.dimColor === true).toBe(isDim)
+      expect(shown(row(q))).not.toContain('undefined')
+    }
+    expect(firstOf(row(1), 'Button')!.props?.label).toBe('● Q1 Which auth flow?')
+    expect(firstOf(row(2), 'Button')!.props?.label).toBe(`● Q2 ${long}`)
+    expect(firstOf(row(3), 'Button')!.props?.label).toBe('◆ Q3 Cut the release?')
+
+    // The origin, when known: the issue and the agent, dim, beside the Button. An older row has none.
+    const origin = (q: number) => lines(row(q)).find(l => /^AOS-\d+/.test(l.text))
+    expect(origin(1)).toMatchObject({ text: 'AOS-291 · validator security', props: { dimColor: true, wrap: 'truncate-end' } })
+    expect(origin(3)?.text).toBe('AOS-300 · orchestrator')
+    expect(origin(4)?.text).toBe('AOS-305')
+    expect(origin(5)?.text).toBe('AOS-291 · validator security')
+    expect(origin(2)).toBeUndefined()
+    expect(said(2).some(t => t.includes(' · '))).toBe(false)
+    expect(walk(rows).filter(n => n.type === 'Link')).toHaveLength(0)
+
+    // The age keeps its room at the row's end; a wait of a day or more is bold in the state's colour, unless dimmed.
+    const aged = (q: number, text: string) => {
+      const held = walk(row(q)).filter(n => n.type === 'Box' && n.props?.flexShrink === 0 && shown(n).endsWith(text))
+      expect(held.length).toBeGreaterThan(0)
+      expect(shown(row(q)).endsWith(text)).toBe(true)
+      return lines(row(q)).find(l => l.text === text)?.props
+    }
+    expect(aged(1, '3h')).toMatchObject({ dimColor: true })
+    expect(aged(2, '2d')).toMatchObject({ color: 'warning', weight: 'bold' })
+    expect(aged(2, '2d')?.dimColor).toBeUndefined()
+    expect(aged(3, '1d')).toMatchObject({ color: 'permission', weight: 'bold' })
+    expect(aged(4, '1d')).toMatchObject({ dimColor: true })
+    expect(aged(5, '1h')).toMatchObject({ dimColor: true })
+    await ui.unmount()
+
+    // At 60 columns the origin gives way to the brief: the issue alone. At 40 it is left out; the brief is
+    // still cut at its end and the age is still there.
+    const mid = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, bodyColumns: 60 } })
+    const at60 = miniRows(ownPart(await mid.drawn())).find(r => r.props?.key === 'band-row:1')!
+    expect(lines(at60).filter(l => /^AOS-\d+/.test(l.text)).map(l => l.text)).toEqual(['AOS-291'])
+    await mid.unmount()
+    const narrow = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, bodyColumns: 40 } })
+    const at40 = miniRows(ownPart(await narrow.drawn()))
+    expect(at40).toHaveLength(5)
+    for (const r of at40) {
+      expect(lines(r).filter(l => /^AOS-\d+/.test(l.text))).toHaveLength(0)
+      expect(lines(firstOf(r, 'Button'))[0]!.props).toMatchObject({ wrap: 'truncate-end' })
+    }
+    const cut = at40.find(r => r.props?.key === 'band-row:2')!
+    expect(firstOf(cut, 'Button')!.props?.label).toBe(`● Q2 ${long}`)
+    expect(walk(cut).find(n => n.type === 'Box' && n.props?.flexShrink === 0 && shown(n).endsWith('2d'))).toBeDefined()
+    await narrow.press({ key: 'questions-band' })
+    await narrow.unmount()
+  }
+})
+
+test('band: mini story', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seedAged(w, [HOUR, ASK('Waiting?')], [HOUR, ASK('Gate?', { gate: true })], [HOUR, ASK('Answered?')], [HOUR, ASK('Hand-edited?')])
+    await answer(w.host() as never, 3, 'Keep it')
+    tamper(w, 4)
+    await boot($, w)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    await ui.press({ key: 'questions-band' })
+    const rows = miniRows(ownPart(await ui.drawn()))
+    const told = [
+      { q: 1, step: 'you', label: 'waiting on you', dots: '✓✓●··', color: 'warning', hex: STORY_COLOR.warning },
+      { q: 2, step: 'you', label: 'gate — answer in the prompt', dots: '✓✓●··', color: 'permission', hex: STORY_COLOR.permission },
+      { q: 3, step: 'answered', label: 'answered — Marvin acting', dots: '✓✓✓●·', color: 'success', hex: STORY_COLOR.success },
+      { q: 4, step: 'asked', label: 'not opened here', dots: '✓●···', color: 'error', hex: STORY_COLOR.error },
+    ]
+    for (const t of told) {
+      const r = rows.find(x => x.props?.key === `band-row:${t.q}`)!
+      const svgs = walk(r).filter(n => n.type === 'Svg')
+      const dotted = walk(r).filter(n => n.type === 'Text' && shown(n) === t.dots)
+      if (RICH(surface)) {
+        // Five dots and no label, small enough for a line of text; `alt` names the step and the state.
+        expect(svgs).toHaveLength(1)
+        const { source, alt, width, height } = svgs[0]!.props as { source: string; alt: string; width: number; height: number }
+        expect(alt).toBe(`Step ${STORY.indexOf(t.step as never) + 1} of 5: ${t.step} — ${t.label}`)
+        expect(source.startsWith('<svg ')).toBe(true)
+        expect(source.length).toBeLessThanOrEqual(1024)
+        expect(source).not.toContain('<text')
+        expect(source).toContain(t.hex!)
+        expect({ width, height }).toEqual({ width: MINI_SIZE.width, height: MINI_SIZE.height })
+        expect(dotted).toHaveLength(0)
+        // The drawing is beside the row's Button, never inside it (a Button takes only words).
+        expect(walk(firstOf(r, 'Button')).filter(n => n.type === 'Svg')).toHaveLength(0)
+      } else {
+        // The same story as text: done ✓, the current step ● in the state's colour, the steps ahead ·.
+        expect(svgs).toHaveLength(0)
+        expect(dotted).toHaveLength(1)
+        expect(lines(dotted[0]).find(l => l.text === '●')?.props).toMatchObject({ color: t.color })
+        expect(walk(r).find(n => n.type === 'Box' && n.props?.flexShrink === 0 && shown(n).includes(t.dots))).toBeDefined()
+      }
+    }
+    await ui.press({ key: 'questions-band' })
+    await ui.unmount()
+  }
+})
+
+test('band: row opens pane', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seed(w, ASK('One?'), ASK('Two?'), ASK('Three?', { gate: true }))
+    const h = await boot($, w)
+    const band = await $.ui.mount({ ...BAND, surface })
+    const pane = await $.ui.mount({ ...PANE, surface })
+    const context = async (brief: string) => (await pane.find({ text: new RegExp(`Context for ${brief}\\?`) })) !== undefined
+    await band.press({ key: 'questions-band' })
+    expect(h.opened).toEqual([])
+
+    // A row opens the full pane, titled, with that question expanded.
+    await band.press({ key: 'band-q:2' })
+    expect(h.opened).toEqual([ID])
+    expect(h.titles).toEqual(['Questions'])
+    expect(h.panes.has(ID)).toBe(true)
+    expect(await context('Two')).toBe(true)
+    expect(await pane.find({ type: 'Input', key: 'answer:2' })).toBeDefined()
+
+    // The same row again keeps it expanded: a row never folds what it opened.
+    await band.press({ key: 'band-q:2' })
+    expect(await context('Two')).toBe(true)
+    expect(await pane.find({ type: 'Input', key: 'answer:2' })).toBeDefined()
+
+    // Another row moves the expansion to its own question (a gate: read-only there, as in the pane).
+    await band.press({ key: 'band-q:3' })
+    expect(await context('Three')).toBe(true)
+    expect(await context('Two')).toBe(false)
+    expect(await pane.find({ type: 'Input' })).toBeUndefined()
+
+    // `open pane` opens it and changes nothing in it.
+    const opens = h.opened.length
+    await band.press({ key: 'questions-open' })
+    expect(h.opened.length).toBe(opens + 1)
+    expect(h.opened.every(id => id === ID)).toBe(true)
+    expect(await context('Three')).toBe(true)
+
+    // A row whose question was resolved meanwhile opens the pane, which says so; the row is gone at the refresh.
+    w.files.delete(w.q(MAIN, 1))
+    await band.press({ key: 'band-q:1' })
+    expect(await pane.find({ text: 'Q1 is already resolved; nothing was sent.' })).toBeDefined()
+    expect(miniRows(ownPart(await band.drawn())).map(r => r.props?.key)).toEqual(['band-row:2', 'band-row:3'])
+    // The band stays as the person left it: opening the pane does not fold it.
+    expect((await bandState(band)).mark).toBe('▾')
+
+    await band.press({ key: 'questions-band' })
+    await pane.unmount()
+    await band.unmount()
+  }
+})
+
+test('band: cap', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seedAged(w, ...[1, 2, 3, 4, 5, 6, 7].map(n => [n * HOUR, ASK(`Asked ${n}?`)] as [number, OpenInput]))
+    const h = await boot($, w)
+    const drawnAt = async (maxRows: number) => {
+      const ui = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, maxRows, scroll: { offset: 0, bodyRows: Math.max(1, maxRows - 1) } } })
+      const part = ownPart(await ui.drawn())
+      const more = (await ui.find({ key: 'questions-more' })) as Drawn | undefined
+      const out = { keys: miniRows(part).map(r => r.props?.key), more: more === undefined ? null : shown(more) || more.props?.label }
+      return { ui, part, ...out }
+    }
+    const first = await $.ui.mount({ ...BAND, surface })
+    await first.press({ key: 'questions-band' })
+    await first.unmount()
+
+    // Seven questions: the five most pressing (here the longest waits), then one row for the rest.
+    const ten = await drawnAt(10)
+    expect(ten.keys).toEqual([7, 6, 5, 4, 3].map(n => `band-row:${n}`))
+    expect(ten.more).toBe('+2 more — open pane')
+    // The header, the rows and the `+N more` row are the unfolded column's lines, in that order.
+    const column = walk(ten.part).find(n => n.type === 'Box' && n.props?.flexDirection === 'column')!
+    expect(column.children).toHaveLength(7)
+    expect(walk(column.children![6]).some(n => n.type === 'Button' && n.props?.key === 'questions-more')).toBe(true)
+    // The `+N more` row opens the pane.
+    await ten.ui.press({ key: 'questions-more' })
+    expect(h.opened).toEqual([ID])
+    await ten.ui.unmount()
+
+    // Never more than the band's rows less two (the header and the `+N more` row).
+    for (const [maxRows, shownRows] of [[6, 4], [5, 3], [3, 1], [2, 0]] as const) {
+      const cut = await drawnAt(maxRows)
+      expect(cut.keys).toEqual([7, 6, 5, 4, 3].slice(0, shownRows).map(n => `band-row:${n}`))
+      expect(cut.more).toBe(`+${7 - shownRows} more — open pane`)
+      await cut.ui.unmount()
+    }
+    // One row for the whole band: the header alone, which still offers `open pane`.
+    const one = await drawnAt(1)
+    expect(one.keys).toEqual([])
+    expect(one.more).toBeNull()
+    expect(await one.ui.find({ key: 'questions-open' })).toBeDefined()
+    await one.ui.unmount()
+
+    // Five questions or fewer fit: no `+N more` row.
+    const few = new World([MAIN])
+    await seedAged(few, ...[1, 2, 3, 4, 5].map(n => [n * HOUR, ASK(`Asked ${n}?`)] as [number, OpenInput]))
+    await boot($, few)
+    const all = await drawnAt(10)
+    expect(all.keys).toEqual([5, 4, 3, 2, 1].map(n => `band-row:${n}`))
+    expect(all.more).toBeNull()
+    await all.ui.press({ key: 'questions-band' })
+    await all.ui.unmount()
+  }
+})
+
+for (const tier of ['prepend', 'append'] as const) {
+  test(`band: unfolded, shared order (progress ${tier === 'prepend' ? 'above' : 'below'} marvin)`, { plugins: [progressStub(tier)] }, async ($, on) => {
+    const boot = harness(on)
+    on('ui.render', () => ({ type: 'engine', ref: 0 }))
+    for (const surface of SURFACES) {
+      const w = new World([MAIN])
+      await seedAged(w, [2 * HOUR, ASK('One?')], [HOUR, ASK('Two?')])
+      await boot($, w)
+      const ui = await $.ui.mount({ ...BAND, surface })
+      await ui.press({ key: 'questions-band' })
+      // One chain (2.1.318): only a segment drawn beneath marvin (`append`) shares marvin's first line.
+      unfoldedOrder(await ui.drawn(), '❓ 2 waiting · oldest 2h', ['P-SEG'], [1, 2], tier === 'append')
+      await ui.unmount()
+      const narrow = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, bodyColumns: 40 } })
+      unfoldedOrder(await narrow.drawn(), '❓ 2 waiting · oldest 2h', ['P-SEG'], [1, 2], tier === 'append')
+      await narrow.press({ key: 'questions-band' })
+      await narrow.unmount()
+    }
+  })
+}
+
+for (const progressSeat of SEATS) {
+  for (const otherSeat of SEATS) {
+    const plugins = [{ ...progressListStub, tier: progressSeat }, { ...otherStub, tier: otherSeat }]
+    test(`band: unfolded, progress, other, ❓ with marvin-progress seated ${progressSeat} and another plugin ${otherSeat}`, { plugins }, async ($, on) => {
+      const boot = harness(on)
+      on('ui.render', () => ({ type: 'engine', ref: 0 }))
+      for (const surface of SURFACES) {
+        const w = new World([MAIN])
+        await seedAged(w, [2 * HOUR, ASK('One?')], [HOUR, ASK('Two?')])
+        await boot($, w)
+        const ui = await $.ui.mount({ ...BAND, surface })
+        await ui.press({ key: 'questions-band' })
+        const tree = await ui.drawn()
+        unfoldedOrder(tree, '❓ 2 waiting · oldest 2h', ['P-SEG', 'O-SEG'], [1, 2])
+        const rows = stacked(tree)
+        if (rows === undefined) {
+          const all = leaves(tree)
+          expect(all.indexOf('P-SEG')).toBeLessThan(all.indexOf(UNFOLDED('❓ 2 waiting · oldest 2h')))
+        } else expect(rows.map(r => r.plugin)).toEqual(['marvin-progress', 'other', 'marvin'])
+        await ui.press({ key: 'questions-band' })
+        await ui.unmount()
+      }
+    })
+  }
+}
+
+test('band: the age moves on while the list does not change, and the minute timer stops when nothing waits', async ($, on) => {
+  // mock.clock answers clock.now and runs the timers here.
+  const boot = harness(on, ['clock.now'])
+  let draws = 0
+  on('ui.render', ($: any, e: any) => {
+    draws += 1
+    const { Text } = $.ui.resolve(e)
+    return <Text>beneath</Text>
+  })
+  const start = Date.UTC(2026, 10, 26, 14, 3, 27)
+  const clock = mock.clock(on, { now: start })
+  const w = new World([MAIN])
+  w.now = start
+  await seedAged(w, [58 * MIN, ASK('Waiting?')], [10 * MIN, ASK('Newer?')])
+  // Not named `h`: this scope draws JSX, whose factory that is.
+  const engine = await boot($, w)
+  const listings = () => w.runs.filter(r => r.argv.join(' ') === 'git rev-parse --show-toplevel').length
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await band.press({ key: 'questions-band' })
+  const ages = async () => miniRows(ownPart(await band.drawn())).map(r => lines(r).pop()?.text)
+  expect((await bandLine(band)).text).toBe('❓ 2 waiting · oldest 58m')
+  expect(await ages()).toEqual(['58m', '10m'])
+
+  // Five minutes on: no turn ended and the pane is closed, so nothing re-read the list; the ages moved on all the same.
+  const before = listings()
+  await clock.advance(5 * MIN)
+  expect(listings()).toBe(before)
+  expect(engine.opened).toEqual([])
+  expect((await bandLine(band)).text).toBe('❓ 2 waiting · oldest 1h')
+  expect(await ages()).toEqual(['1h', '15m'])
+  // At least once a minute.
+  let seen = draws
+  await clock.advance(MIN)
+  expect(draws).toBeGreaterThan(seen)
+
+  // With nothing waiting or gating the band draws nothing of its own, and the timer is stopped: time passing draws nothing.
+  w.now = clock.now()
+  for (const q of [1, 2]) await answer(w.host() as never, q, 'Keep it')
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
+  expect(await band.find({ key: 'questions-band' })).toBeUndefined()
+  seen = draws
+  await clock.advance(5 * MIN)
+  expect(draws).toBe(seen)
+
+  // A new question starts it again.
+  w.now = clock.now()
+  await seed(w, ASK('Later?'))
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' } as never)
+  expect((await bandLine(band)).text).toBe('❓ 1 waiting · oldest <1m')
+  await clock.advance(3 * MIN)
+  expect((await bandLine(band)).text).toBe('❓ 1 waiting · oldest 3m')
+  await band.press({ key: 'questions-band' })
+  await band.unmount()
+})
+
+test('pane: the ages move on while the pane is open and the list does not change', async ($, on) => {
+  const boot = harness(on, ['clock.now'])
+  const start = Date.UTC(2026, 10, 26, 14, 3, 27)
+  const clock = mock.clock(on, { now: start })
+  const w = new World([MAIN])
+  w.now = start
+  await seedAged(w, [58 * MIN, ASK('Waiting?')])
+  await boot($, w)
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const said = async () => lines(await cardOf(pane, 1)).map(l => l.text)
+  expect(await said()).toContain('58m')
+  await clock.advance(5 * MIN)
+  expect(await said()).toContain('1h')
+  expect(await said()).not.toContain('58m')
+  await pane.unmount()
+})
+
+test('band: the cap keeps two of the band\'s rows, and the origin never costs the brief its room', () => {
+  expect([10, 7, 6, 5, 3, 2, 1, 0, -4].map(bandCap)).toEqual([5, 5, 4, 3, 1, 0, 0, 0, 0])
+  // An engine that names no limit: five rows.
+  for (const none of [undefined, null, Number.NaN, '9']) expect(bandCap(none)).toBe(5)
+  expect(bandCap(6.9)).toBe(4)
+
+  const row = { q: 1, brief: 'Which auth flow for the mobile client?', status: 'open', trusted: true, opened: '2026-11-26T14:03:27.000Z' } as const
+  const whole = { ...row, issue: 'AOS-291', issueTitle: 'Questions pane', step: 'validate', agent: 'marvin:validator-security' } as const
+  // The issue and the agent while the brief keeps 24 cells (or its own length, when shorter); else the issue; else nothing.
+  expect(originFor(whole, 80)).toBe('AOS-291 · validator security')
+  expect(originFor(whole, 54)).toBe('AOS-291 · validator security')
+  expect(originFor(whole, 53)).toBe('AOS-291')
+  expect(originFor(whole, 33)).toBe('AOS-291')
+  expect(originFor(whole, 32)).toBe('')
+  expect(originFor({ ...whole, brief: 'One?' }, 34)).toBe('AOS-291 · validator security')
+  // Either part alone, and none: never `undefined`, and never the issue's title or the step.
+  expect(originFor({ ...row, agent: 'orchestrator' }, 80)).toBe('orchestrator')
+  expect(originFor({ ...row, agent: 'orchestrator' }, 30)).toBe('')
+  expect(originFor({ ...row, issue: 'AOS-7' }, 80)).toBe('AOS-7')
+  expect(originFor(row, 80)).toBe('')
+  expect(originFor({ ...whole, issue: undefined }, 80)).toBe('validator security')
 })
 
 test('band: kept() drops only the engine node and nothing; strings, numbers and arrays from another mod stay', () => {

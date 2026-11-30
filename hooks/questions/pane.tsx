@@ -6,7 +6,10 @@
 // its options and a free-text answer. `answer` records the person's answer,
 // then delivers it (route.ts). `/marvin-questions` toggles the pane; the list
 // refreshes at session start, at each turn's end, when the pane opens, and
-// every 15 s while it is open, which also moves the ages on.
+// every 15 s while it is open. While a question waits or a gate is open a
+// minute's beat redraws the pane and the band, so their ages move on though
+// the list has not changed. `focusQuestion` is where the band's rows land: the
+// pane opened with that question expanded.
 //
 // Desktop and mobile draw the rich card (a frame in the state's colour, the
 // story as an Svg); the terminal and VS Code draw the same card as text.
@@ -31,11 +34,37 @@ const notice = atom({ plugin: 'marvin', key: 'questions.notice' } as const, null
 type $ = EngineInterface
 
 /**
+ * A count moved on once a minute while a question waits or a gate is open. A
+ * drawing that reads it is drawn again at each move, so the ages it shows (taken
+ * from the clock as it draws) move on though the list has not changed.
+ */
+const beat = atom({ plugin: 'marvin', key: 'questions.beat' } as const, 0, { shape: 'beat-1' })
+const BEAT_MS = 60_000
+
+/**
  * The rows in scope, as the band counts them. Read while drawing, it subscribes
  * the band to the list.
  */
 export async function listRows($: $): Promise<QuestionsRow[]> {
   return (await read($, list)).rows
+}
+
+/** Read while drawing, it subscribes the drawing to the minute's beat, so its ages are drawn again as time passes. */
+export async function readBeat($: $): Promise<number> {
+  return read($, beat)
+}
+
+let beating: Timer | undefined
+
+/** Keeps the beat running exactly while a question waits or a gate is open: with neither, the band draws nothing and no wait is being counted. */
+function syncBeat($: $, rows: readonly QuestionsRow[]): void {
+  const isPending = rows.some(r => stateOf(r) === 'waiting' || stateOf(r) === 'gate')
+  if (!isPending) {
+    beating?.cancel()
+    beating = undefined
+    return
+  }
+  beating ??= $.clock.every(BEAT_MS, () => void update($, beat, n => n + 1).catch(() => undefined))
 }
 
 // ── answering ────────────────────────────────────────────────────────────────
@@ -108,6 +137,7 @@ export async function refresh($: $): Promise<void> {
       ...(r.sessionTitle === undefined ? {} : { sessionTitle: r.sessionTitle }),
     }))
     await update($, list, () => ({ isMaster, rows }))
+    syncBeat($, rows)
     // The expanded detail follows its row: gone, it closes; answered or re-trusted, it shows so (no stale options).
     const open = await read($, expanded)
     const row = open === null ? undefined : rows.find(r => r.q === open.q)
@@ -145,10 +175,20 @@ async function toggle($: $, q: number): Promise<void> {
   await update($, notice, () => null)
 }
 
+/**
+ * Opens the pane with Q<q> expanded: where a row of the band lands. A question
+ * already expanded stays so (the same row pressed twice never folds it), and
+ * one resolved meanwhile is said so in the pane.
+ */
+export async function focusQuestion($: $, q: number): Promise<void> {
+  await openPane($)
+  if ((await read($, expanded))?.q !== q) await toggle($, q)
+}
+
 // ── opening, closing, polling ────────────────────────────────────────────────
 
 /** Blank as a surface reads a tab's label: nothing but whitespace and zero-width marks. */
-const BLANK = /^(?:\s|‌|‍|‎|‏|؜|︎|️)*$/
+const BLANK = /^(?:\s|\u200c|\u200d|\u200e|\u200f|\u061c|\ufe0e|\ufe0f)*$/
 
 /**
  * An open of the pane with its tab's title in place: a missing or blank title,
@@ -204,10 +244,10 @@ async function togglePane($: $): Promise<string> {
 const STATES = (Object.keys(WEIGHT) as CardState[]).sort((a, b) => WEIGHT[a] - WEIGHT[b])
 
 /** A state's mark, so the label never rests on colour alone. */
-const GLYPH: Record<CardState, string> = { waiting: '●', gate: '◆', answered: '✓', untrusted: '!' }
+export const GLYPH: Record<CardState, string> = { waiting: '●', gate: '◆', answered: '✓', untrusted: '!' }
 
 /** The states that wait on nobody's answer here are drawn dimmed. */
-const DIMMED: Record<CardState, boolean> = { waiting: false, gate: false, answered: true, untrusted: true }
+export const DIMMED: Record<CardState, boolean> = { waiting: false, gate: false, answered: true, untrusted: true }
 
 /** A state's count in the header: `2 waiting`, `1 gate`, `2 gates`. */
 const counted = (state: CardState, n: number): string =>
@@ -253,9 +293,11 @@ export const registerQuestionsPane = (on: On): void => {
     const open = await read($, expanded)
     const typed = await read($, draft)
     const said = await read($, notice)
-    const now = await $.clock.now()
-    // The stepper at its own size, scaled down where the pane is narrower than it (a cell is about 8px).
-    const storyWidth = Math.max(160, Math.min(STORY_SIZE.width, (e.props.bodyColumns || 40) * 8 - 48))
+    // Reading the beat draws the pane again at each one: the ages below are taken from the clock as it draws.
+    const [now] = await Promise.all([$.clock.now(), readBeat($)])
+    // The stepper at its own size, scaled down where the pane is narrower than it (a cell is about 8px), but
+    // never so far that its labels stop being legible.
+    const storyWidth = Math.max(STORY_SIZE.minWidth, Math.min(STORY_SIZE.width, (e.props.bodyColumns || 40) * 8 - 48))
     const storyHeight = Math.round((storyWidth * STORY_SIZE.height) / STORY_SIZE.width)
 
     const header = () => {
