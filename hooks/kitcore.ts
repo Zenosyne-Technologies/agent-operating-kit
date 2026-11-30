@@ -1,18 +1,26 @@
-// The kit core in the system prompt (AOS-334). In a Marvin project, `prompt.compose` appends one `session`
-// section holding `<repo root>/.marvin/CLAUDE.marvin.md`, so the kit's rules ride every request's system
-// prompt: rebuilt for each thread, never summarised away by a compaction. The consumer CLAUDE.md's @import
-// stays (Codex, people and hosts without mods read it). Guards: a regular file whose real path is inside
-// the repo root, at most 32 KB (over it: skipped, one transcript note per version of the file), read
-// again only when its mtime or size changes. A `bare` render (the one-line prompt) and a `teammate`
-// render (a teammate's copy of its lead's prompt) get nothing; sub-agents take their rules from
-// marvin-subagent-rules.sh. Any failure here answers what `next(e)` composed, unchanged.
+// The kit core in the system prompt (AOS-334). In a Marvin project, `prompt.compose` appends one
+// `session` section holding `<session root>/.marvin/CLAUDE.marvin.md`, so the kit's rules ride every
+// request's system prompt: rebuilt for each thread, never summarised away by a compaction. The consumer
+// CLAUDE.md's @import stays (Codex, people and hosts without mods read it).
 //
-// The fallback for hosts that run no mods is scripts/marvin-session-start.sh, which prints the same file
-// inside a <marvin-kit-core> block. Where this module runs, `classic.SessionStart` marks that hook's input
-// `marvin_kit_core: "module"` on the way down (the classic chain is managed hooks, then hooks modules,
-// then the settings and plugin command hooks, which read the module's `e` as their stdin), and the hook
-// prints none of the core: it never goes in twice. A host whose module never ran sends no mark, and the
-// hook's block is then the only copy.
+// The root is `$.session.root()`, the worktree the session runs in (where CLAUDE.md and its @import are
+// read), not the main checkout `$.session.repo()` names; the working directory when there is none.
+// Guards: a regular file whose real path is inside that root, at most 32 KB (over it: skipped, one
+// transcript note per version of the file), read again only when its mtime or size changes. A `bare`
+// render (the one-line prompt) and a `teammate` render (a teammate's copy of its lead's prompt) get
+// nothing; sub-agents take their rules from marvin-subagent-rules.sh. Any failure here answers what
+// `next(e)` composed, unchanged. An `sdk-preset` render (an SDK host's excludeDynamicSections) gets the
+// section too: that option moves only the engine's own per-person sections (memory, the working
+// directory) into the first user message, and a composed `session` section stays in the system prompt
+// (seen in the prompt snapshot on 2.1.318 and 2.1.330).
+//
+// The fallback for hosts that run no mods is scripts/marvin-session-start.sh: the same file inline when
+// it fits the host's inline limit for hook output, else a directive to Read it. `classic.SessionStart`
+// marks that hook's input `marvin_kit_core: "module"` on the way down (the classic chain is managed
+// hooks, then hooks modules, then the settings and plugin command hooks, which read the module's `e` as
+// their stdin), and the hook then prints none of the core: it never goes in twice. The mark is set only
+// when readKitCore finds the core at the same root, so a mark always means a section; no section, no
+// mark, and the fallback speaks.
 import type { EngineInterface, On } from 'claude-code'
 
 export type KitCoreHost = Pick<EngineInterface, 'fs' | 'session' | 'ui'>
@@ -30,23 +38,23 @@ const norm = (p: string) => trimSlash(p.replace(/\\/g, '/'))
 type Cached = { real: string; mtimeMs: number; size: number; text: string | null }
 let cache: Cached | null = null
 
-/** The repository root (where `.marvin/` is committed), else the working directory. */
-async function repoRoot($: KitCoreHost): Promise<string> {
+/** The session's project root (its worktree, where CLAUDE.md is read), else the working directory. */
+async function sessionRoot($: KitCoreHost): Promise<string> {
   try {
-    const repo = await $.session.repo()
-    if (repo?.root) return trimSlash(repo.root)
+    const root = await $.session.root()
+    if (root) return trimSlash(root)
   } catch {
-    // Not in a repository: the working directory.
+    // No root to read: the working directory.
   }
   return trimSlash(await $.session.cwd())
 }
 
 /**
- * The kit core's text, or null: no file, not a regular file, a real path outside the repo root, or over
+ * The kit core's text, or null: no file, not a regular file, a real path outside the session root, or over
  * 32 KB. A read happens only when the file's mtime or size differs from the cached one.
  */
 export async function readKitCore($: KitCoreHost): Promise<string | null> {
-  const root = await repoRoot($)
+  const root = await sessionRoot($)
   const path = `${root}/${KIT_CORE_REL}`
   if (!(await $.fs.exists(path))) return null
   const rootStat = await $.fs.stat(root, { resolve: true })
@@ -89,6 +97,15 @@ export const registerKitCore = (on: On): void => {
     }
   })
 
-  // The mark the SessionStart fallback reads (scripts/marvin-session-start.sh, section 6).
-  on('classic.SessionStart', ($, e, next) => next({ ...e, [MODULE_MARK]: 'module' } as typeof e))
+  // The mark the SessionStart fallback reads (scripts/marvin-session-start.sh, section 6): only when the
+  // section will be there, so an unreadable, oversized or missing core leaves the fallback to speak.
+  on('classic.SessionStart', async ($, e, next) => {
+    let inForce = false
+    try {
+      inForce = (await readKitCore($)) !== null
+    } catch {
+      inForce = false
+    }
+    return next(inForce ? ({ ...e, [MODULE_MARK]: 'module' } as typeof e) : e)
+  })
 }

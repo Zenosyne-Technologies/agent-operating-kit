@@ -10,7 +10,7 @@ const BASE = [
 ]
 
 type File = { text: string; mtimeMs?: number; real?: string; kind?: 'file' | 'dir' | 'other'; size?: number }
-type Opts = { repo: string | null; cwd?: string; files: Record<string, File>; statThrows?: boolean; repoThrows?: boolean; base?: { id: string; text: string; scope: 'shared' | 'session' }[] }
+type Opts = { repo: string | null; root?: string | null; cwd?: string; files: Record<string, File>; statThrows?: boolean; rootThrows?: boolean; base?: { id: string; text: string; scope: 'shared' | 'session' }[] }
 
 /** Answers the module's `$` calls beneath the plugin, as the engine would, and counts its reads and notes. */
 const world = (on: any, o: Opts) => {
@@ -18,9 +18,12 @@ const world = (on: any, o: Opts) => {
   const logs: string[] = []
   const cwd = o.cwd ?? o.repo ?? '/nowhere'
   const byReal = (p: string) => Object.entries(o.files).find(([k, f]) => (f.real ?? k) === p)?.[1]
-  on('session.repo', () => {
-    if (o.repoThrows) throw new Error('repo lookup failed')
-    return { value: o.repo === null ? null : { root: o.repo, remote: null, internal: false, name: null } }
+  on('session.repo', () => ({ value: o.repo === null ? null : { root: o.repo, remote: null, internal: false, name: null } }))
+  // The session's project root: its own worktree; `root` stands apart from `repo` for a linked worktree.
+  on('session.root', () => {
+    const root = o.root === undefined ? o.repo : o.root
+    if (o.rootThrows || root === null) throw new Error('no session root')
+    return { value: root }
   })
   on('session.cwd', () => ({ value: cwd }))
   on('fs.exists', (_: unknown, e: { path: string }) => ({ value: e.path in o.files }))
@@ -62,14 +65,36 @@ test('kit core: present — one session section appended after the composed ones
   expect(core(r)?.scope).toBe('session')
   expect(core(r)?.text).toContain('Kit-core canary line 7731.')
   expect(core(r)?.text).toContain('Marvin kit core (.marvin/CLAUDE.marvin.md)')
-  // A lean render (the short body) keeps the rules too.
+  // A lean render (the short body) and an SDK host's sdk-preset render keep the rules too.
   expect(ids(await compose($, ['lean']))).toContain(KIT_CORE_ID)
+  expect(ids(await compose($, ['sdk-preset']))).toContain(KIT_CORE_ID)
+  expect(ids(await compose($, ['sdk-preset', 'print']))).toContain(KIT_CORE_ID)
 })
 
-test('kit core: no repository — the working directory is the root', async ($, on) => {
+test('kit core: no session root — the working directory is the root', async ($, on) => {
   const cwd = '/plain/dir'
   world(on, { repo: null, cwd, files: { [`${cwd}/.marvin/CLAUDE.marvin.md`]: { text: CORE } } })
   expect(ids(await compose($, []))).toEqual(['intro', 'memory', KIT_CORE_ID])
+})
+
+test('kit core: a linked worktree reads the session root, never the main checkout', async ($, on) => {
+  const main = '/repo/wt-main'
+  const wt = '/repo/wt-main/.claude/worktrees/feature'
+  const files = {
+    [`${main}/.marvin/CLAUDE.marvin.md`]: { text: 'MAIN CHECKOUT CORE' },
+    [`${wt}/.marvin/CLAUDE.marvin.md`]: { text: CORE },
+  }
+  world(on, { repo: main, root: wt, cwd: wt, files })
+  const text = core(await compose($, []))?.text ?? ''
+  expect(text).toContain('Kit-core canary line 7731.')
+  expect(text).not.toContain('MAIN CHECKOUT CORE')
+})
+
+test('kit core: a core only in the main checkout is not the session\'s — no section', async ($, on) => {
+  const main = '/repo/wt-only-main'
+  const wt = '/repo/wt-only-main/.claude/worktrees/feature'
+  world(on, { repo: main, root: wt, cwd: wt, files: { [`${main}/.marvin/CLAUDE.marvin.md`]: { text: CORE } } })
+  expect((await compose($, [])).sections).toEqual(BASE)
 })
 
 test('kit core: absent — the composed prompt passes through unchanged', async ($, on) => {
@@ -154,9 +179,9 @@ test('kit core: a failed lookup never breaks composition', async ($, on) => {
   expect((await compose($, [])).sections).toEqual(BASE)
 })
 
-test('kit core: a failed repo lookup falls back to the working directory', async ($, on) => {
+test('kit core: a failed root lookup falls back to the working directory', async ($, on) => {
   const cwd = '/repo/norepo'
-  world(on, { repo: '/unused', cwd, repoThrows: true, files: { [`${cwd}/.marvin/CLAUDE.marvin.md`]: { text: CORE } } })
+  world(on, { repo: '/unused', cwd, rootThrows: true, files: { [`${cwd}/.marvin/CLAUDE.marvin.md`]: { text: CORE } } })
   expect(ids(await compose($, []))).toContain(KIT_CORE_ID)
 })
 
@@ -170,17 +195,50 @@ test('kit core: a section already composed under the id is not added twice', asy
 
 // ── the SessionStart fallback, kept quiet where the module runs ──────────────
 
-test('fallback: the module marks the SessionStart input the command hooks read, and passes their answer through', async ($, on) => {
+/** What the command hooks beneath see of the module's mark, per SessionStart source. */
+const markSeen = (on: any) => {
   const seen: unknown[] = []
   const answer = { additionalContext: ['Marvin user-update rules: ...'], sessionTitle: 'kept' }
   on('classic.SessionStart', (_: unknown, e: Record<string, unknown>) => {
     seen.push([e.source, e.marvin_kit_core])
     return answer
   })
+  return { seen, answer }
+}
+
+test('fallback: with the core in force the module marks the input the command hooks read, and passes their answer through', async ($, on) => {
+  const repo = '/repo/mark'
+  world(on, { repo, files: { [`${repo}/.marvin/CLAUDE.marvin.md`]: { text: CORE } } })
+  const { seen, answer } = markSeen(on)
   for (const source of ['startup', 'resume', 'clear', 'compact']) {
     expect(await $.classic.SessionStart({ source } as never)).toEqual(answer)
   }
   expect(seen).toEqual([['startup', 'module'], ['resume', 'module'], ['clear', 'module'], ['compact', 'module']])
+})
+
+test('fallback: no core at the session root — no mark, so the fallback speaks', async ($, on) => {
+  const main = '/repo/mark-none'
+  const wt = '/repo/mark-none/.claude/worktrees/feature'
+  world(on, { repo: main, root: wt, cwd: wt, files: { [`${main}/.marvin/CLAUDE.marvin.md`]: { text: CORE } } })
+  const { seen } = markSeen(on)
+  await $.classic.SessionStart({ source: 'compact' } as never)
+  expect(seen).toEqual([['compact', undefined]])
+})
+
+test('fallback: an oversized or unreadable core — no mark', async ($, on) => {
+  const repo = '/repo/mark-big'
+  world(on, { repo, files: { [`${repo}/.marvin/CLAUDE.marvin.md`]: { text: CORE, size: KIT_CORE_MAX_BYTES + 1 } } })
+  const { seen } = markSeen(on)
+  await $.classic.SessionStart({ source: 'startup' } as never)
+  expect(seen).toEqual([['startup', undefined]])
+})
+
+test('fallback: a failing lookup leaves the input unmarked and still runs the hooks', async ($, on) => {
+  const repo = '/repo/mark-fail'
+  world(on, { repo, statThrows: true, files: { [`${repo}/.marvin/CLAUDE.marvin.md`]: { text: CORE } } })
+  const { seen } = markSeen(on)
+  await $.classic.SessionStart({ source: 'resume' } as never)
+  expect(seen).toEqual([['resume', undefined]])
 })
 
 test('kit core: register hooks prompt.compose and classic.SessionStart once each, and still one session.start', () => {
