@@ -67,7 +67,7 @@ The site is built from `site/` into `docs/` by `scripts/build-docs.sh`; see [Con
 
 **The docs site is built, not hand-edited.** Its sources live in `site/`, with the page registry in `site/pages.json`; the Releases, Settings, Skills & commands and Reference pages are generated from the repo itself. Edit the source, run `bash scripts/build-docs.sh` and commit `docs/` with the change. `bash scripts/build-docs.sh --check` (validate-kit `docs-site`) fails on any stale, missing or orphan output. Screenshots follow `docs/images/README.md`.
 
-Every PR must pass the static release gate and the twenty test suites, plus the two mod gates (`claude plugin validate .`, `claude plugin test .`). CI runs them all on every push to `main`, `develop` and `release/**`, and on every pull request; the mod gates run in their own `mod` job, which is advisory (`continue-on-error`) until its first green run:
+Every PR must pass the static release gate and the twenty test suites, plus the two mod gates (`claude plugin validate .`, `claude plugin test .`). CI runs them all on every push to `main`, `develop` and `release/**`, and on every pull request; the mod gates run in their own `mod` job, blocking on Claude Code 2.1.318 and 2.1.330 (pinned), plus a non-blocking `latest` canary:
 
 ```
 bash scripts/validate-kit.sh
@@ -129,7 +129,7 @@ scripts/test-docker-sweep.sh         fixture suite for the Docker sweep against 
 hooks/user-update-rules.txt          the user-update rules block, defined once — printed by the SessionStart hook, embedded by the output style
 hooks/style-plugins.txt              registry of plugins that inject a competing output style (install/upgrade offer to disable them per user)
 hooks/register.tsx                   the marvin hooks module (named under `modules` in the hook registration); registers the Questions sidebar's parts
-hooks/register.test.ts               test that the module hooks the question tools, run by `claude plugin test .` (CI job `mod`, non-blocking until its first green run)
+hooks/register.test.ts               test that the module hooks the question tools, run by `claude plugin test .` (CI job `mod`, on Claude Code 2.1.318 and 2.1.330)
 hooks/questions/store.ts             the question store: `.marvin/questions/Q<n>.md` files (project-wide numbers claimed atomically in `<git common dir>/marvin-questions/`, never committed; HMAC fingerprint; secret refusal; no read, write or delete through a link; fleet-scoped listing)
 hooks/questions/tools.ts             the model's tools `mcp__marvin__questions_open/get/list/resolve` (schemas in the prompt), served over the store
 hooks/questions/store.test.ts        store suite: numbering, concurrent numbers (one and two worktrees), fingerprint, secret refusal, answer round-trip, resolve, link guards, fleet marker parity
