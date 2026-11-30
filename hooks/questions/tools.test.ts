@@ -166,3 +166,32 @@ test('tools: every gate description says it only mirrors a consent question', as
   )
   expect(open.description).toContain("gate: true only to mirror a consent question already asked with the host's question tool")
 })
+
+test('tools: list returns origin', async ($, on) => {
+  const w = new World()
+  await start($, w, on)
+  const origin = {
+    issue: 'AOS-337',
+    issue_title: 'Questions record their origin',
+    issue_url: 'https://example.atlassian.net/browse/AOS-337',
+    step: 'validate',
+    agent: 'orchestrator',
+    session_title: 'Questions pane visual',
+  }
+  expect(JSON.parse((await call($, OPEN, { ...ASK, ...origin })).result)).toEqual({ q: 1 })
+  expect(JSON.parse((await call($, OPEN, ASK)).result)).toEqual({ q: 2 })
+
+  const rows = JSON.parse((await call($, LIST)).result)
+  expect(rows[0]).toEqual({
+    q: 1, brief: ASK.brief, status: 'open', worktree: '/repo/main', trusted: true,
+    issue: 'AOS-337', issueTitle: origin.issue_title, issueUrl: origin.issue_url,
+    step: 'validate', agent: 'orchestrator', sessionTitle: origin.session_title,
+  })
+  expect(rows[1]).toEqual({ q: 2, brief: ASK.brief, status: 'open', worktree: '/repo/main', trusted: true })
+  expect(JSON.stringify(rows)).not.toContain('opened')
+
+  const refused = await call($, OPEN, { ...ASK, step: 'deploy' })
+  expect(refused.deny).toContain('step')
+  expect((await call($, OPEN, { ...ASK, agent: 'evil' })).deny).toContain('agent')
+  expect((await call($, OPEN, { ...ASK, issue_url: 'http://x' })).deny).toContain('issue_url')
+})

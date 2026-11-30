@@ -8,7 +8,20 @@ export type Host = Pick<EngineInterface, 'fs' | 'process' | 'store' | 'session' 
 
 export type Option = { label: string; detail: string }
 
-export type Question = {
+/** The lifecycle steps a question can come from, in order. */
+export const STEPS = ['plan', 'build', 'validate', 'docs', 'release'] as const
+
+/** Where a question came from: display-only, nothing routes on it. */
+export type Origin = {
+  issue?: string
+  issueTitle?: string
+  issueUrl?: string
+  step?: (typeof STEPS)[number]
+  agent?: string
+  sessionTitle?: string
+}
+
+export type Question = Origin & {
   q: number
   status: 'open' | 'gate' | 'answered'
   brief: string
@@ -25,7 +38,7 @@ export type Question = {
   trusted: boolean
 }
 
-export type OpenInput = {
+export type OpenInput = Origin & {
   brief: string
   context: string
   options: Option[]
@@ -53,6 +66,28 @@ const SECRETS: readonly (readonly [string, RegExp])[] = [
   ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ['password|secret|token', /(password|secret|token)\s*[:=]\s*\S+/i],
 ]
+
+const AGENT = /^(orchestrator|marvin:[a-z0-9][a-z0-9-]*)$/
+const URL_MAX = 300
+const ISSUE_TITLE_MAX = 80
+const SESSION_TITLE_MAX = 60
+
+/** Why an origin is refused, else null: a tracker key, an https url, a known step and agent, bounded titles. */
+export function originProblem(o: Origin): string | null {
+  if (o.issue !== undefined && !EPIC.test(o.issue)) return 'issue must look like a tracker key (AOS-288)'
+  if (o.issueUrl !== undefined && !(o.issueUrl.length <= URL_MAX && /^https:\/\/[^\s\x00-\x1f\x7f]+$/.test(o.issueUrl))) {
+    return `issue_url must be an https URL of at most ${URL_MAX} characters`
+  }
+  if (o.step !== undefined && !STEPS.includes(o.step)) return `step must be one of ${STEPS.join(', ')}`
+  if (o.agent !== undefined && !(o.agent.length <= 40 && AGENT.test(o.agent))) {
+    return 'agent must be orchestrator or marvin:<persona> (at most 40 characters)'
+  }
+  if (o.issueTitle !== undefined && o.issueTitle.length > ISSUE_TITLE_MAX) return `issue_title must be at most ${ISSUE_TITLE_MAX} characters`
+  if (o.sessionTitle !== undefined && o.sessionTitle.length > SESSION_TITLE_MAX) {
+    return `session_title must be at most ${SESSION_TITLE_MAX} characters`
+  }
+  return null
+}
 
 /** The name of the first secret pattern the text matches, else null; never the match. */
 export const secretHit = (text: string): string | null => SECRETS.find(([, re]) => re.test(text))?.[0] ?? null
@@ -326,6 +361,12 @@ type Fields = Omit<Question, 'fp' | 'context' | 'worktree' | 'trusted'>
 const frontmatter = (f: Fields, fp?: string): string => {
   const lines = [`q: ${f.q}`, `status: ${f.status}`, `brief: ${quote(f.brief)}`, `asked_by: ${quote(f.askedBy)}`]
   if (f.epic !== undefined) lines.push(`epic: ${quote(f.epic)}`)
+  if (f.issue !== undefined) lines.push(`issue: ${quote(f.issue)}`)
+  if (f.issueTitle !== undefined) lines.push(`issue_title: ${quote(f.issueTitle)}`)
+  if (f.issueUrl !== undefined) lines.push(`issue_url: ${quote(f.issueUrl)}`)
+  if (f.step !== undefined) lines.push(`step: ${quote(f.step)}`)
+  if (f.agent !== undefined) lines.push(`agent: ${quote(f.agent)}`)
+  if (f.sessionTitle !== undefined) lines.push(`session_title: ${quote(f.sessionTitle)}`)
   lines.push(`opened: ${quote(f.opened)}`, 'options:')
   for (const o of f.options) lines.push(`  - label: ${quote(o.label)}`, `    detail: ${quote(o.detail)}`)
   lines.push(`suggested: ${f.suggested}`)
@@ -386,6 +427,15 @@ const parse = (text: string): Parsed => {
     } else if (key === 'brief') fields.brief = str()
     else if (key === 'asked_by') fields.askedBy = str()
     else if (key === 'epic') fields.epic = str()
+    else if (key === 'issue') fields.issue = str()
+    else if (key === 'issue_title') fields.issueTitle = str()
+    else if (key === 'issue_url') fields.issueUrl = str()
+    else if (key === 'step') {
+      const s = str() as Question['step']
+      if (s !== undefined && STEPS.includes(s)) fields.step = s
+      else isWhole = false
+    } else if (key === 'agent') fields.agent = str()
+    else if (key === 'session_title') fields.sessionTitle = str()
     else if (key === 'opened') fields.opened = str()
     else if (key === 'options' && raw.trim() === '') inOptions = true
     else if (key === 'suggested') fields.suggested = int()
@@ -460,6 +510,12 @@ async function toQuestion($: Host, text: string, worktree: string, n: number): P
     trusted,
   }
   if (f.epic !== undefined) question.epic = f.epic
+  if (f.issue !== undefined) question.issue = f.issue
+  if (f.issueTitle !== undefined) question.issueTitle = f.issueTitle
+  if (f.issueUrl !== undefined) question.issueUrl = f.issueUrl
+  if (f.step !== undefined) question.step = f.step
+  if (f.agent !== undefined) question.agent = f.agent
+  if (f.sessionTitle !== undefined) question.sessionTitle = f.sessionTitle
   if (f.answered !== undefined) question.answered = f.answered
   if (f.answeredAt !== undefined) question.answeredAt = f.answeredAt
   return question
@@ -547,7 +603,9 @@ async function claim($: Host, claims: string, n: number, root: string): Promise<
 /** Writes a new question in the current worktree; refuses, writing nothing, when a text holds a secret. */
 export async function openQuestion($: Host, input: OpenInput, askedBy: string): Promise<{ q: number } | { refused: string }> {
   if (input.epic !== undefined && !EPIC.test(input.epic)) return { refused: 'epic must look like a tracker key (AOS-288)' }
-  const texts = [input.brief, input.context, input.epic ?? '', ...input.options.flatMap(o => [o.label, o.detail])]
+  const problem = originProblem(input)
+  if (problem !== null) return { refused: problem }
+  const texts = [input.brief, input.context, input.epic ?? '', input.issueTitle ?? '', input.sessionTitle ?? '', ...input.options.flatMap(o => [o.label, o.detail])]
   for (const text of texts) {
     const hit = secretHit(text)
     if (hit !== null) return { refused: hit }
@@ -564,6 +622,12 @@ export async function openQuestion($: Host, input: OpenInput, askedBy: string): 
     brief: input.brief,
     askedBy,
     ...(epic === undefined ? {} : { epic }),
+    ...(input.issue === undefined ? {} : { issue: input.issue }),
+    ...(input.issueTitle === undefined ? {} : { issueTitle: input.issueTitle }),
+    ...(input.issueUrl === undefined ? {} : { issueUrl: input.issueUrl }),
+    ...(input.step === undefined ? {} : { step: input.step }),
+    ...(input.agent === undefined ? {} : { agent: input.agent }),
+    ...(input.sessionTitle === undefined ? {} : { sessionTitle: input.sessionTitle }),
     opened: await minute($),
     options: input.options.map(o => ({ label: o.label, detail: o.detail })),
     suggested: input.suggested,

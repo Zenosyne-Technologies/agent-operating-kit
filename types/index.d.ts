@@ -9,6 +9,15 @@ export type QuestionsRow = {
   status: 'open' | 'gate' | 'answered'
   epic?: string
   trusted: boolean
+  /** The ISO timestamp the file's `opened` frontmatter holds. */
+  opened: string
+  /** Where it came from: display-only, set only when the asker gave it. */
+  issue?: string
+  issueTitle?: string
+  issueUrl?: string
+  step?: 'plan' | 'build' | 'validate' | 'docs' | 'release'
+  agent?: string
+  sessionTitle?: string
 }
 
 /** The listed questions, oldest first, and whether this worktree is a fleet master (rows grouped by epic). */

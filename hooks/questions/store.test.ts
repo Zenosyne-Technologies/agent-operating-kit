@@ -483,3 +483,77 @@ test('store: an escape past U+10FFFF makes its file untrusted, and the rest stil
     [30, false],
   ])
 })
+
+const ORIGIN = {
+  issue: 'AOS-337',
+  issueTitle: 'Questions record their origin',
+  issueUrl: 'https://example.atlassian.net/browse/AOS-337',
+  step: 'build' as const,
+  agent: 'marvin:developer',
+  sessionTitle: 'Questions pane visual',
+}
+
+test('store: origin round-trip', async () => {
+  const w = new World()
+  const $ = w.host()
+  const { q } = (await openQuestion($, { ...ASK, ...ORIGIN }, 'session-A')) as { q: number }
+  const text = w.files.get(w.q('/repo/main', q))!
+
+  for (const line of [
+    'issue: "AOS-337"',
+    'issue_title: "Questions record their origin"',
+    'issue_url: "https://example.atlassian.net/browse/AOS-337"',
+    'step: "build"',
+    'agent: "marvin:developer"',
+    'session_title: "Questions pane visual"',
+  ]) {
+    expect(text).toContain(`\n${line}\n`)
+  }
+  const back = (await readQuestion($, q))!
+  expect(back).toMatchObject(ORIGIN)
+  expect(back.trusted).toBe(true)
+
+  const bare = (await readQuestion($, ((await openQuestion($, ASK, 'session-A')) as { q: number }).q))!
+  for (const k of Object.keys(ORIGIN)) expect(k in bare).toBe(false)
+})
+
+test('store: origin validation', async () => {
+  const w = new World()
+  const $ = w.host()
+  const bad: Record<string, unknown>[] = [
+    { issue: 'AOS 1' },
+    { issueUrl: 'javascript:alert(1)' },
+    { issueUrl: 'http://x' },
+    { issueUrl: 'https://' + 'a'.repeat(300) },
+    { step: 'deploy' },
+    { agent: 'evil' },
+    { agent: 'marvin:' + 'a'.repeat(40) },
+    { issueTitle: 'x'.repeat(81) },
+    { sessionTitle: 'x'.repeat(61) },
+  ]
+  for (const o of bad) {
+    const out = await openQuestion($, { ...ASK, ...o } as never, 'session-A')
+    expect(out, JSON.stringify(o)).toHaveProperty('refused')
+  }
+  expect([...w.files.keys()].filter(f => f.endsWith('.md'))).toEqual([])
+  expect(await openQuestion($, { ...ASK, agent: 'orchestrator', step: 'docs' }, 'session-A')).toEqual({ q: 1 })
+})
+
+test('store: fingerprint covers origin', async () => {
+  const w = new World()
+  const $ = w.host()
+  const { q } = (await openQuestion($, { ...ASK, ...ORIGIN }, 'session-A')) as { q: number }
+  const path = w.q('/repo/main', q)
+  w.files.set(path, w.files.get(path)!.replace('step: "build"', 'step: "docs"'))
+
+  const all = await listQuestions($)
+  expect(all.map(x => [x.q, x.step, x.trusted])).toEqual([[q, 'docs', false]])
+})
+
+test('store: secret in origin', async () => {
+  const w = new World()
+  const $ = w.host()
+  expect(await openQuestion($, { ...ASK, issueTitle: 'token: abc123' }, 'session-A')).toHaveProperty('refused')
+  expect(await openQuestion($, { ...ASK, sessionTitle: 'password=hunter2' }, 'session-A')).toHaveProperty('refused')
+  expect([...w.files.keys()].filter(f => f.endsWith('.md'))).toEqual([])
+})

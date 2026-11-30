@@ -84,12 +84,19 @@ export async function refresh($: $): Promise<void> {
   try {
     // Both throw when the listing fails (no work tree, the worktree list, the store), so the last list stays.
     const isMaster = (await fleetRole($)) === 'master'
-    const rows: QuestionsRow[] = (await listQuestionsStrict($)).map(({ q, brief, status, epic, trusted }) => ({
-      q,
-      brief,
-      status,
-      ...(epic === undefined ? {} : { epic }),
-      trusted,
+    const rows: QuestionsRow[] = (await listQuestionsStrict($)).map(r => ({
+      q: r.q,
+      brief: r.brief,
+      status: r.status,
+      ...(r.epic === undefined ? {} : { epic: r.epic }),
+      trusted: r.trusted,
+      opened: r.opened,
+      ...(r.issue === undefined ? {} : { issue: r.issue }),
+      ...(r.issueTitle === undefined ? {} : { issueTitle: r.issueTitle }),
+      ...(r.issueUrl === undefined ? {} : { issueUrl: r.issueUrl }),
+      ...(r.step === undefined ? {} : { step: r.step }),
+      ...(r.agent === undefined ? {} : { agent: r.agent }),
+      ...(r.sessionTitle === undefined ? {} : { sessionTitle: r.sessionTitle }),
     }))
     await update($, list, () => ({ isMaster, rows }))
     // The expanded detail follows its row: gone, it closes; answered or re-trusted, it shows so (no stale options).
