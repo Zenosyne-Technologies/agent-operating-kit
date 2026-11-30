@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="generator" content="marvin build-docs">
+<title>v0.46.1 — a shorter, visual documentation site - Marvin</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="../index.html">Marvin</a>
+<a class="gh-link" href="https://github.com/Zenosyne-Technologies/agent-operating-kit">GitHub</a>
+</header>
+<div class="layout">
+<aside class="sidebar">
+<details class="toc">
+<summary>Contents</summary>
+<nav aria-label="Contents">
+<ul class="tree">
+<li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.46.1.html" aria-current="page">v0.46.1</a><ul class="tree__headings"><li><a href="#release-upgrade">Upgrade</a></li><li><a href="#release-changes">Changes</a></li></ul></li><li><a href="../releases/v0.46.0.html">v0.46.0</a></li><li><a href="../releases/v0.45.1.html">v0.45.1</a></li><li><a href="../releases/v0.45.0.html">v0.45.0</a></li><li><a href="../releases/v0.44.0.html">v0.44.0</a></li></ul></li>
+</ul>
+</nav>
+</details>
+</aside>
+<main id="main">
+<h1 id="v0-46-1-a-shorter-visual-documentation-site">v0.46.1 — a shorter, visual documentation site</h1>
+<p><strong>Consumers:</strong> there are no consumer-visible changes. Update the plugin; nothing needs to run in the project. See <code>upgrades/v0.46.1.md</code>.</p>
+<p><strong>Why.</strong> The architect found the site far too dense for the people who read it. Getting started was one page of about 4,500 words, and the concept pages ran up to 1,650 words of prose. The site's readers are mostly humans, so each page now keeps the essentials, leads with a picture, and links to the GitHub guide for depth.</p>
+<p><strong>What changed.</strong></p>
+<ul>
+<li><strong>Contents tree on every page</strong>, generated from the page registry: the whole site, grouped into Start, Concepts, Reference, Mods and Releases. The current page is expanded to its headings, and a scroll-spy highlights the active heading. Releases lists the five newest plus the full index. On phones the tree folds behind a "Contents" toggle. The top navigation bar is replaced by the brand and a GitHub link.</li>
+<li><strong>Hand pages rewritten diagram-first.</strong> Home dropped from 1,654 to about 300 words. Getting started is now six Start pages of 200–440 words: Install, First session, PM tools, Upgrading, Hooks, and Windows &amp; portability. Every concept page and mod page now keeps under about 400 words of prose beside its diagrams.</li>
+<li><strong>Generated pages condensed.</strong> Settings, Skills &amp; commands and the guide index show one line per item, each linking to GitHub for detail. The guide index is retitled "Guides"; its anchors are unchanged.</li>
+<li><strong>Inspector and staircase.</strong> The persona inspector stays hidden until you pick a persona, and closes with the close button or Esc. The escalation staircase is redrawn so no persona name breaks mid-word.</li>
+<li><strong>Fact-check.</strong> Ten statements were corrected against their source guides during the rewrite.</li>
+</ul>
+<p><strong>Acceptance.</strong> Documentation, checked (repo rule 10):</p>
+<ul>
+<li>README: the guide index is renamed "Guides" where the README names it. No file was added outside <code>site/</code> (the README's <code>site/</code> row covers the new Start pages). Gate and suite counts are unchanged.</li>
+<li>The site: regenerated with <code>scripts/build-docs.sh</code> on this branch; <code>--check</code> exits 0.</li>
+<li>CLAUDE.md and AGENTS.md: no rule changed. PROJECT-INFO template and skills: no setting changed.</li>
+<li><code>upgrades/v0.46.1.md</code> and the <code>CHANGELOG.md</code> section.</li>
+<li>Gates: <code>validate-kit.sh</code> all checks, every <code>scripts/test-*.sh</code>, and <code>build-docs.sh --check</code>, run on <code>release/0.46.1</code>. The new <code>one-line-empty</code> guard is mutation-tested inside <code>test-build-docs.sh</code>. No migration script or template changed.</li>
+<li>Browser check of every page at 1280 and 375: no sideways page scroll, the tree is correct on each page, the toggle works on phones, and no diagram breaks a word mid-way.</li>
+<li><strong>Pending:</strong> live acceptance after Pages rebuilds <code>main</code>.</li>
+</ul>
+<p>This note's <code>scope:</code> was derived over <code>v0.46.0..HEAD</code> (<code>git log --no-merges</code>), <code>AOS-</code> prefixes deduplicated.</p>
+<section class="release-block release-block--upgrade">
+<h2 id="release-upgrade">Upgrade</h2>
+<p>No consumer-visible changes.</p>
+<ul>
+<li>Update the plugin. There is nothing to run in the project: no installed file changes, no new settings and no migration script.</li>
+<li>The documentation site (https://zenosyne-technologies.github.io/agent-operating-kit/) is shorter and more visual. Every page now has a contents tree on the left, and Getting started is split into short Start pages.</li>
+</ul>
+</section>
+<section class="release-block release-block--changes">
+<h2 id="release-changes">Changes</h2>
+<h3 id="changes-added">Added</h3>
+<ul>
+<li>Docs site: a contents tree on the left of every page. It shows the whole site, with the current page expanded to its headings, and it folds behind a "Contents" toggle on phones.</li>
+<li>Getting started is split into short Start pages: Install, First session, PM tools, Upgrading, Hooks, and Windows &amp; portability.</li>
+</ul>
+<h3 id="changes-changed">Changed</h3>
+<ul>
+<li>Docs site: every hand page is rewritten short and visual, diagram first. Settings, Skills &amp; commands and the guide index (now titled "Guides") show one line per item and link to GitHub for the detail.</li>
+<li>Docs site: the persona inspector stays hidden until you pick a persona; Esc or the close button dismisses it. The escalation staircase is redrawn so persona names never break mid-word.</li>
+</ul>
+<h3 id="changes-fixed">Fixed</h3>
+<ul>
+<li>Docs site: 10 statements were corrected against their source guides during the rewrite.</li>
+</ul>
+<h3 id="changes-action-needed">Action needed</h3>
+<ul>
+<li>None.</li>
+</ul>
+</section>
+
+</main>
+</div>
+<footer class="site-footer"><p>Marvin, the Agentic Operating System.</p></footer>
+<script src="../assets/site.js" defer></script>
+</body>
+</html>
