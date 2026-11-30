@@ -9,6 +9,7 @@ import {
   STEPS,
   listQuestions,
   openQuestion,
+  originOf,
   originProblem,
   readQuestionFile,
   resolveQuestion,
@@ -107,16 +108,6 @@ const ORIGIN_KEYS = [
   ['agent', 'agent'],
   ['session_title', 'sessionTitle'],
 ] as const
-
-/** The origin keys a row has set, nothing else of it. */
-const originOf = ({ issue, issueTitle, issueUrl, step, agent, sessionTitle }: Origin): Origin => ({
-  ...(issue === undefined ? {} : { issue }),
-  ...(issueTitle === undefined ? {} : { issueTitle }),
-  ...(issueUrl === undefined ? {} : { issueUrl }),
-  ...(step === undefined ? {} : { step }),
-  ...(agent === undefined ? {} : { agent }),
-  ...(sessionTitle === undefined ? {} : { sessionTitle }),
-})
 
 /** The open tool's input, or why it is refused. */
 const openInput = (e: Record<string, unknown>): OpenInput | string => {

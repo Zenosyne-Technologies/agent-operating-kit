@@ -78,6 +78,7 @@ export function originProblem(o: Origin): string | null {
   if (o.issueUrl !== undefined && !(o.issueUrl.length <= URL_MAX && /^https:\/\/[^\s\x00-\x1f\x7f]+$/.test(o.issueUrl))) {
     return `issue_url must be an https URL of at most ${URL_MAX} characters`
   }
+  if (o.issueUrl !== undefined && /^https:\/\/[^/?#]*@/.test(o.issueUrl)) return 'issue_url must not carry userinfo (user:pass@host)'
   if (o.step !== undefined && !STEPS.includes(o.step)) return `step must be one of ${STEPS.join(', ')}`
   if (o.agent !== undefined && !(o.agent.length <= 40 && AGENT.test(o.agent))) {
     return 'agent must be orchestrator or marvin:<persona> (at most 40 characters)'
@@ -88,6 +89,16 @@ export function originProblem(o: Origin): string | null {
   }
   return null
 }
+
+/** The origin keys a value has set, nothing else of it. */
+export const originOf = ({ issue, issueTitle, issueUrl, step, agent, sessionTitle }: Origin): Origin => ({
+  ...(issue === undefined ? {} : { issue }),
+  ...(issueTitle === undefined ? {} : { issueTitle }),
+  ...(issueUrl === undefined ? {} : { issueUrl }),
+  ...(step === undefined ? {} : { step }),
+  ...(agent === undefined ? {} : { agent }),
+  ...(sessionTitle === undefined ? {} : { sessionTitle }),
+})
 
 /** The name of the first secret pattern the text matches, else null; never the match. */
 export const secretHit = (text: string): string | null => SECRETS.find(([, re]) => re.test(text))?.[0] ?? null
@@ -605,7 +616,7 @@ export async function openQuestion($: Host, input: OpenInput, askedBy: string): 
   if (input.epic !== undefined && !EPIC.test(input.epic)) return { refused: 'epic must look like a tracker key (AOS-288)' }
   const problem = originProblem(input)
   if (problem !== null) return { refused: problem }
-  const texts = [input.brief, input.context, input.epic ?? '', input.issueTitle ?? '', input.sessionTitle ?? '', ...input.options.flatMap(o => [o.label, o.detail])]
+  const texts = [input.brief, input.context, input.epic ?? '', ...Object.values(originOf(input)), ...input.options.flatMap(o => [o.label, o.detail])]
   for (const text of texts) {
     const hit = secretHit(text)
     if (hit !== null) return { refused: hit }

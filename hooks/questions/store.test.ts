@@ -525,6 +525,7 @@ test('store: origin validation', async () => {
     { issueUrl: 'javascript:alert(1)' },
     { issueUrl: 'http://x' },
     { issueUrl: 'https://' + 'a'.repeat(300) },
+    { issueUrl: 'https://user:pass@example.com/x' },
     { step: 'deploy' },
     { agent: 'evil' },
     { agent: 'marvin:' + 'a'.repeat(40) },
@@ -555,5 +556,7 @@ test('store: secret in origin', async () => {
   const $ = w.host()
   expect(await openQuestion($, { ...ASK, issueTitle: 'token: abc123' }, 'session-A')).toHaveProperty('refused')
   expect(await openQuestion($, { ...ASK, sessionTitle: 'password=hunter2' }, 'session-A')).toHaveProperty('refused')
+  expect(await openQuestion($, { ...ASK, issueUrl: 'https://x.test/?token=abc123' }, 'session-A')).toEqual({ refused: 'password|secret|token' })
+  expect(await openQuestion($, { ...ASK, issueUrl: 'https://x.test/sk-abcdefghijklmnopqrstu' }, 'session-A')).toEqual({ refused: 'sk-' })
   expect([...w.files.keys()].filter(f => f.endsWith('.md'))).toEqual([])
 })
