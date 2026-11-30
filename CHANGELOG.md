@@ -2,6 +2,22 @@
 
 What changed in each Marvin release, newest first, in fixed categories — Action needed is what you must do after upgrading. Ask Marvin "what's new" (`/marvin:whats-new`) for the changes between your project's version and the latest. Full release notes: `docs/release-notes/`.
 
+## [0.46.1] — 2026-11-30
+
+### Added
+- Docs site: a contents tree on the left of every page. It shows the whole site, with the current page expanded to its headings, and it folds behind a "Contents" toggle on phones.
+- Getting started is split into short Start pages: Install, First session, PM tools, Upgrading, Hooks, and Windows & portability.
+
+### Changed
+- Docs site: every hand page is rewritten short and visual, diagram first. Settings, Skills & commands and the guide index (now titled "Guides") show one line per item and link to GitHub for the detail.
+- Docs site: the persona inspector stays hidden until you pick a persona; Esc or the close button dismisses it. The escalation staircase is redrawn so persona names never break mid-word.
+
+### Fixed
+- Docs site: 10 statements were corrected against their source guides during the rewrite.
+
+### Action needed
+- None.
+
 ## [0.46.0] — 2026-11-30
 
 ### Added
