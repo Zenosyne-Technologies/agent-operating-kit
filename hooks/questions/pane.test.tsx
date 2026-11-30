@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { bandCap, kept, originFor, questionsLast } from './band'
+import { bandCap, bandSummary, kept, originFor, questionsLast } from './band'
 import { STORY } from './card'
 import { answer, opening, TITLE, withTitle } from './pane'
 import { listQuestions, listQuestionsStrict, openQuestion, type OpenInput } from './store'
@@ -1716,6 +1716,13 @@ test('pane: the ages move on while the pane is open and the list does not change
   await pane.unmount()
 })
 
+test('band: the oldest wait is the one the pane sorts first', () => {
+  const now = Date.UTC(2026, 10, 30, 12)
+  const row = (q: number, opened: string) => ({ q, brief: 'b', status: 'open' as const, trusted: true, opened })
+  // An unparsable time counts as newest, as in the pane's order: the real wait is the oldest.
+  expect(bandSummary([row(1, 'garbage'), row(2, new Date(now - 3 * 3600_000).toISOString())], now)?.text).toBe('❓ 2 waiting · oldest 3h')
+})
+
 test('band: the cap keeps two of the band\'s rows, and the origin never costs the brief its room', () => {
   expect([10, 7, 6, 5, 3, 2, 1, 0, -4].map(bandCap)).toEqual([5, 5, 4, 3, 1, 0, 0, 0, 0])
   // An engine that names no limit: five rows.
@@ -2113,9 +2120,15 @@ test('widget: open', { plugins: [seatProbe] }, async ($, on) => {
   await runCommand($)
   expect(h.opened).toHaveLength(4)
   expect(h.placements[3]).toBeUndefined()
-  // Anything else typed after the name toggles too, as before.
-  await runCommand($, 'please')
-  expect(h.closed).toEqual([ID, ID])
+  // Anything else typed after the name touches nothing and says so.
+  const opens = h.opened.length
+  const typo = await runCommand($, 'please')
+  expect(typo.text).toBe('Unknown argument "please": /marvin-questions toggles the pane; /marvin-questions widget opens it as a widget.')
+  const long = await runCommand($, 'x'.repeat(60))
+  expect(long.text).toContain(`"${'x'.repeat(40)}"`)
+  expect(long.text).not.toContain('x'.repeat(41))
+  expect(h.closed).toEqual([ID])
+  expect(h.opened).toHaveLength(opens)
   expect(h.placements).toHaveLength(4)
 })
 

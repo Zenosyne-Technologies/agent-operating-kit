@@ -52,7 +52,7 @@ const bandOpen = atom({ plugin: 'marvin', key: 'questions.bandOpen' } as const, 
 export function bandSummary(rows: readonly QuestionsRow[], nowMs: number): { text: string; color: ThemeKey } | null {
   const waiting = rows.filter(r => stateOf(r) === 'waiting')
   if (waiting.length > 0) {
-    const oldest = waiting.reduce((a, b) => (Date.parse(b.opened) < Date.parse(a.opened) ? b : a))
+    const oldest = sortCards(waiting, nowMs)[0]!
     return { text: `❓ ${waiting.length} waiting · oldest ${age(oldest.opened, nowMs)}`, color: COLOR.waiting }
   }
   const gates = rows.filter(r => stateOf(r) === 'gate').length

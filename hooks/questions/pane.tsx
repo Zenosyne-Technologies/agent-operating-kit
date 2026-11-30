@@ -34,7 +34,7 @@ export const PANE = 'marvin-questions'
 export const TITLE = 'Questions'
 const POLL_MS = 15_000
 
-const list = atom({ plugin: 'marvin', key: 'questions.list' } as const, { isMaster: false, rows: [] }, { shape: 'list-1' })
+const list = atom({ plugin: 'marvin', key: 'questions.list' } as const, { isMaster: false, rows: [] }, { shape: 'list-2' })
 const expanded = atom({ plugin: 'marvin', key: 'questions.expanded' } as const, null, { shape: 'expanded-1' })
 const draft = atom({ plugin: 'marvin', key: 'questions.draft' } as const, null, { shape: 'draft-1' })
 const notice = atom({ plugin: 'marvin', key: 'questions.notice' } as const, null, { shape: 'notice-1' })
@@ -617,9 +617,15 @@ export const registerQuestionsPane = (on: On): void => {
   })
 
   // `/marvin-questions`, registered in start.ts under this literal name: plain, it toggles the pane; with
-  // `widget` after the name it opens the pane asking for the widget seat. Anything else typed there toggles.
+  // `widget` after the name it opens the pane asking for the widget seat. Anything else typed there changes
+  // nothing and says so.
   on('command.run', { command: 'marvin-questions' }, async ($, e) => {
-    const isWidget = typeof e.args === 'string' && e.args.trim().toLowerCase() === 'widget'
+    const typed = typeof e.args === 'string' ? e.args.trim() : ''
+    const isWidget = typed.toLowerCase() === 'widget'
+    if (typed !== '' && !isWidget) {
+      const shown = typed.length > 40 ? typed.slice(0, 40) : typed
+      return { text: `Unknown argument "${shown}": /marvin-questions toggles the pane; /marvin-questions widget opens it as a widget.` }
+    }
     try {
       return { text: isWidget ? await openWidget($) : await togglePane($) }
     } catch {
