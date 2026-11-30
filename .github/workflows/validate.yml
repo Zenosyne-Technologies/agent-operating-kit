@@ -85,11 +85,16 @@ jobs:
     # The hooks module (hooks/register.tsx) is validated and tested by the Claude Code CLI itself,
     # on pinned versions: 2.1.318 (the band as one chain) and 2.1.330 (the band as one row per
     # plugin, ordered by AbovePromptList). Raise the newer pin only after the suite passes on it.
+    # A third, non-blocking `latest` leg is the canary that shows the next engine change early.
     runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.canary == true }}
     strategy:
       fail-fast: false
       matrix:
         claude-code: ['2.1.318', '2.1.330']
+        include:
+          - claude-code: latest
+            canary: true
     name: mod (Claude Code ${{ matrix.claude-code }})
     steps:
       - uses: actions/checkout@v4

@@ -67,7 +67,7 @@ The site is built from `site/` into `docs/` by `scripts/build-docs.sh`; see [Con
 
 **The docs site is built, not hand-edited.** Its sources live in `site/`, with the page registry in `site/pages.json`; the Releases, Settings, Skills & commands and Reference pages are generated from the repo itself. Edit the source, run `bash scripts/build-docs.sh` and commit `docs/` with the change. `bash scripts/build-docs.sh --check` (validate-kit `docs-site`) fails on any stale, missing or orphan output. Screenshots follow `docs/images/README.md`.
 
-Every PR must pass the static release gate and the twenty test suites, plus the two mod gates (`claude plugin validate .`, `claude plugin test .`). CI runs them all on every push to `main`, `develop` and `release/**`, and on every pull request; the mod gates run in their own `mod` job, on Claude Code 2.1.318 and 2.1.330 (pinned):
+Every PR must pass the static release gate and the twenty test suites, plus the two mod gates (`claude plugin validate .`, `claude plugin test .`). CI runs them all on every push to `main`, `develop` and `release/**`, and on every pull request; the mod gates run in their own `mod` job, blocking on Claude Code 2.1.318 and 2.1.330 (pinned), plus a non-blocking `latest` canary:
 
 ```
 bash scripts/validate-kit.sh

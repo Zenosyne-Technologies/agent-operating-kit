@@ -113,7 +113,7 @@ const beneath = (on: any) =>
 /** Runs `/marvin-questions` as the person would. `CommandRunInput` gained required fields in
  * Claude Code 2.1.330 (`args`, `origin`, `presentation`) that the test kit fills; the input is
  * spelled loosely so it type-checks on every engine. */
-const runCommand = ($: any) => $.command.run({ command: 'marvin-questions' } as never)
+const runCommand = ($: any) => $.command.run({ command: 'marvin-questions' })
 
 const texts = async (ui: any) => (await ui.findAll({})).map((x: { text?: string }) => x.text ?? '').filter((t: string) => t !== '')
 
@@ -395,6 +395,8 @@ test('band: the row order moves only this plugin\'s rows last, the rest kept as 
   expect(questionsLast([{ plugin: 'progress' }, { plugin: 'marvin' }], 'marvin').map(r => r.plugin)).toEqual(['progress', 'marvin'])
   expect(questionsLast([{ plugin: 'progress' }], 'marvin')).toEqual([{ plugin: 'progress' }])
   expect(questionsLast([], 'marvin')).toEqual([])
+  // An installed plugin may be named with its marketplace; a different plugin sharing the prefix is not ours.
+  expect(questionsLast([{ plugin: 'marvin@emprove' }, { plugin: 'marvin-progress' }], 'marvin').map(r => r.plugin)).toEqual(['marvin-progress', 'marvin@emprove'])
 })
 
 test('band: N=1 reads in the singular', async ($, on) => {
