@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { bandCap, kept, originFor, questionsLast } from './band'
 import { STORY } from './card'
-import { answer, TITLE, withTitle } from './pane'
+import { answer, opening, TITLE, withTitle } from './pane'
 import { listQuestions, listQuestionsStrict, openQuestion, type OpenInput } from './store'
 import { MINI_SIZE, STORY_COLOR } from './story'
 import { World } from './test-world'
@@ -63,8 +63,12 @@ type Engine = {
   panes: Set<string>
   /** The title each `ui.open` reached the engine with. */
   titles: (string | undefined)[]
+  /** The seat each `ui.open` reached the engine asking for (`placement`; undefined when it named none). */
+  placements: unknown[]
   submits: string[]
   commands: string[]
+  /** The hint each command was registered with: what the typeahead shows dim after its name. */
+  hints: (string | undefined)[]
   submitFails: boolean
 }
 
@@ -74,7 +78,7 @@ type Engine = {
  * prompt submits. `boot` swaps in a world and starts the session on it.
  */
 const harness = (on: any, skip: string[] = []) => {
-  const h: Engine = { w: new World([MAIN]), opened: [], closed: [], panes: new Set(), titles: [], submits: [], commands: [], submitFails: false }
+  const h: Engine = { w: new World([MAIN]), opened: [], closed: [], panes: new Set(), titles: [], placements: [], submits: [], commands: [], hints: [], submitFails: false }
   const handlers = new Map<string, (_: unknown, e: unknown) => unknown>()
   const take = (w: World) => {
     handlers.clear()
@@ -84,8 +88,18 @@ const harness = (on: any, skip: string[] = []) => {
   for (const event of handlers.keys()) {
     if (!skip.includes(event)) on(event, (_: unknown, e: unknown) => handlers.get(event)!(_, e))
   }
-  on('command.register', (_: unknown, e: { name: string }) => (h.commands.push(e.name), { value: { command: e.name } }))
-  on('ui.open', (_: unknown, e: { id: string; title?: string }) => (h.opened.push(e.id), h.titles.push(e.title), h.panes.add(e.id), { value: { isPlaced: true } }))
+  on('command.register', (_: unknown, e: { name: string; argumentHint?: string }) => {
+    h.commands.push(e.name)
+    h.hints.push(e.argumentHint)
+    return { value: { command: e.name } }
+  })
+  on('ui.open', (_: unknown, e: { id: string; title?: string; placement?: unknown }) => {
+    h.opened.push(e.id)
+    h.titles.push(e.title)
+    h.placements.push(e.placement)
+    h.panes.add(e.id)
+    return { value: { isPlaced: true } }
+  })
   on('ui.close', (_: unknown, e: { id: string }) => (h.closed.push(e.id), h.panes.delete(e.id), { value: undefined }))
   on('ui.panes', () => ({
     value: [...h.panes].map(id => ({ id, title: 'Questions', isShown: true, isFocused: false, isPlaced: true })),
@@ -100,7 +114,7 @@ const harness = (on: any, skip: string[] = []) => {
 
   const boot = async ($: any, w: World): Promise<Engine> => {
     take(w)
-    Object.assign(h, { w, opened: [], closed: [], panes: new Set(), titles: [], submits: [], commands: [], submitFails: false })
+    Object.assign(h, { w, opened: [], closed: [], panes: new Set(), titles: [], placements: [], submits: [], commands: [], hints: [], submitFails: false })
     await $.session.start({ cwd: w.current, surface: 'terminal', isInteractive: true })
     return h
   }
@@ -114,10 +128,23 @@ const beneath = (on: any) =>
     return <Text>beneath</Text>
   })
 
-/** Runs `/marvin-questions` as the person would. `CommandRunInput` gained required fields in
- * Claude Code 2.1.330 (`args`, `origin`, `presentation`) that the test kit fills; the input is
- * spelled loosely so it type-checks on every engine. */
-const runCommand = ($: any) => $.command.run({ command: 'marvin-questions' })
+/** Runs `/marvin-questions` as the person would, with what they typed after the name when `args` is given.
+ * `CommandRunInput` gained required fields in Claude Code 2.1.330 (`args`, `origin`, `presentation`) that the
+ * test kit fills; the input is spelled loosely so it type-checks on every engine. */
+const runCommand = ($: any, args?: string): Promise<{ text?: string }> =>
+  $.command.run({ command: 'marvin-questions', ...(args === undefined ? {} : { args }) })
+
+/**
+ * Waits, in real time and never long, until `ready` holds. The test clock does not wait for what a timer's
+ * callback started (`advance` resolves once the event loop settled, and a refresh crosses to the world and
+ * back many times), so a test that reads what a tick drew waits for the drawing, then asserts.
+ */
+const eventually = async (ready: () => boolean | Promise<boolean>, ms = 2_000): Promise<void> => {
+  // The test environment has the timer; the engine's types (no DOM, no Node) do not name it.
+  const { setTimeout: later } = globalThis as unknown as { setTimeout: (run: () => void, ms: number) => unknown }
+  const end = Date.now() + ms
+  while (!(await ready()) && Date.now() < end) await new Promise<void>(done => later(done, 2))
+}
 
 const texts = async (ui: any) => (await ui.findAll({})).map((x: { text?: string }) => x.text ?? '').filter((t: string) => t !== '')
 
@@ -1718,6 +1745,398 @@ test('band: kept() drops only the engine node and nothing; strings, numbers and 
   for (const other of ['other-mod', 7, [1, 2], { type: 'Text' }]) expect(kept(other)).toBe(other)
 })
 
+test('band: two overlapping presses of a row leave its question expanded', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  // Holds one read of the expanded question (the `at`-th since it was armed) until `release`: where the first
+  // press is paused while the second runs whole. What is read once released is the value as it then stands.
+  let seen = 0
+  let at = 0
+  let release = () => {}
+  let reached = () => {}
+  ;(on as any)('state.get', async (_: unknown, e: { key?: string }, next: (e: unknown) => unknown) => {
+    if (e.key === 'questions.expanded' && ++seen === at) {
+      reached()
+      await new Promise<void>(go => (release = go))
+    }
+    return next(e)
+  })
+  const expandedTwo = async (surface: (typeof BAND_SURFACES)[number]) => {
+    const pane = await $.ui.mount({ ...PANE, surface })
+    const isExpanded = (await pane.find({ type: 'Input', key: 'answer:2' })) !== undefined
+    await pane.unmount()
+    return isExpanded
+  }
+  for (const surface of BAND_SURFACES) {
+    // hold 0: the two presses together, nothing paused. hold N: the first paused at its Nth read of the
+    // expanded question (one of them is where it would decide to fold) while the second opens the question.
+    for (const hold of [0, 1, 2, 3, 4, 5]) {
+      const w = new World([MAIN])
+      await seed(w, ASK('One?'), ASK('Two?'))
+      await boot($, w)
+      const band = await $.ui.mount({ ...BAND, surface })
+      await band.press({ key: 'questions-band' })
+      seen = 0
+      at = hold
+      const paused = new Promise<void>(yes => (reached = yes))
+      const first = band.press({ key: 'band-q:2' })
+      if (hold > 0) await Promise.race([paused, first])
+      // Only the first press is ever paused: past this point no read is held.
+      at = 0
+      await band.press({ key: 'band-q:2' })
+      release()
+      await first
+      expect({ surface, hold, isExpanded: await expandedTwo(surface) }).toEqual({ surface, hold, isExpanded: true })
+      await band.press({ key: 'questions-band' })
+      await band.unmount()
+    }
+  }
+})
+
+// ── the pane as a desktop widget ─────────────────────────────────────────────
+
+/**
+ * The pane's render input in a widget's seat. `placement: 'widget'` and `anchoredEdges` are from Claude Code
+ * 2.1.330; an older engine's types name neither, so the props are spelled loosely (the mount takes them as given).
+ */
+const widget = (anchoredEdges?: readonly string[], over: Record<string, unknown> = {}): any => ({
+  ...PANE,
+  props: { ...PANE.props, placement: 'widget', bodyColumns: 36, ...(anchoredEdges === undefined ? {} : { anchoredEdges }), ...over },
+})
+
+const keyed = (tree: unknown, key: string): Drawn | undefined => walk(tree).find(n => n.props?.key === key)
+
+/** The glance's one-line rows, in the order drawn. */
+const glanceRows = (tree: unknown): Drawn[] => walk(tree).filter(n => n.type === 'Box' && /^glance-row:\d+$/.test(String(n.props?.key ?? '')))
+
+/** A drawn tree as one string, to compare two drawings by: every element, prop and word, a handler's own number left out (each draw mints new ones). */
+const look = (tree: unknown): string => JSON.stringify(tree, (name, value) => (name === 'handle' ? 0 : value))
+
+/** What a person would have to click, and what only the full pane draws. */
+const NOT_A_GLANCE = ['Button', 'Input', 'Link', 'Markdown', 'Svg', 'Select']
+
+test('widget: glance', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seedAged(
+      w,
+      [3 * HOUR, ASK('Which auth flow?', ORIGIN)],
+      [2 * DAY, ASK('Ship the docs now?')],
+      [26 * HOUR, ASK('Cut the release?', { gate: true })],
+      [5 * MIN, ASK('Rename the atom?')],
+      [HOUR, ASK('Keep the CSV export?')],
+      [4 * HOUR, ASK('Re-run at max?', { gate: true })],
+      [30 * HOUR, ASK('Long answered?')],
+      [HOUR, ASK('Hand-edited?')],
+    )
+    await answer(w.host() as never, 7, 'Keep it')
+    tamper(w, 8)
+    await boot($, w)
+    // A question expanded in the full pane, with a draft typed: none of it reaches the glance.
+    const full = await $.ui.mount({ ...PANE, surface })
+    await full.press({ key: 'q:1' })
+    await full.input({ key: 'answer:1', text: 'Only in stag', kind: 'change' })
+    expect(await full.find({ type: 'Input', key: 'answer:1' })).toBeDefined()
+    await full.unmount()
+
+    const ui = await $.ui.mount({ ...widget([]), surface })
+    const tree = await ui.drawn()
+    // The counts, each in its state's colour. What waits on the person leads, and stands out; the oldest
+    // wait is beside it, highlighted once it is a day or more.
+    const head = keyed(tree, 'glance-head')!
+    expect(lines(head).map(l => l.text)).toEqual(['4 waiting · 2 gates', '4 waiting', ' · ', '2 gates', 'oldest 2d'])
+    const chip = (part: Drawn | undefined, text: string) => lines(part).find(l => l.text === text)?.props
+    expect(chip(head, '4 waiting')).toMatchObject({ color: 'warning', weight: 'semibold' })
+    expect(chip(head, '2 gates')).toMatchObject({ color: 'permission', weight: 'semibold' })
+    expect(chip(head, 'oldest 2d')).toMatchObject({ color: 'warning', weight: 'bold' })
+    // What waits on nobody is counted too, dimmed, on the last line: one line, cut at its end if it must be.
+    const rest = keyed(tree, 'glance-rest')
+    expect(shown(rest)).toBe('1 answered · 1 not opened here')
+    expect(chip(rest, '1 answered')).toMatchObject({ color: 'success', dimColor: true })
+    expect(chip(rest, '1 not opened here')).toMatchObject({ color: 'error', dimColor: true })
+    expect(chip(rest, '1 answered · 1 not opened here')).toMatchObject({ wrap: 'truncate-end' })
+
+    // The three questions that have waited longest, the longest first: one line each.
+    const rows = glanceRows(tree)
+    expect(rows.map(r => r.props?.key)).toEqual(['glance-row:2', 'glance-row:1', 'glance-row:5'])
+    expect(rows.map(shown)).toEqual(['● Q2 Ship the docs now?2d', '● Q1 Which auth flow?3h', '● Q5 Keep the CSV export?1h'])
+    const first = lines(rows[0])
+    expect(first.find(l => l.text === '●')?.props).toMatchObject({ color: 'warning' })
+    expect(first.find(l => l.text === ' Q2 ')?.props).toMatchObject({ weight: 'semibold' })
+    expect(first.find(l => l.text === '● Q2 Ship the docs now?')?.props).toMatchObject({ wrap: 'truncate-end' })
+    expect(first.find(l => l.text === '2d')?.props).toMatchObject({ color: 'warning', weight: 'bold' })
+    expect(lines(rows[1]).find(l => l.text === '3h')?.props).toMatchObject({ dimColor: true })
+    // Six wait or gate, three are listed.
+    expect(shown(keyed(tree, 'glance-more'))).toBe('+3 more')
+    expect(shown(keyed(tree, 'glance-foot'))).toBe('+3 more1 answered · 1 not opened here')
+    expect(shown(tree)).toBe(`${shown(head)}${rows.map(shown).join('')}${shown(keyed(tree, 'glance-foot'))}`)
+
+    // Nothing to click (a click may not reach a widget), and nothing of the full pane: no card, no detail.
+    expect(walk(tree).filter(n => NOT_A_GLANCE.includes(n.type))).toHaveLength(0)
+    expect(keyed(tree, 'questions-head')).toBeUndefined()
+    expect(walk(tree).some(n => /^(row|q|opt|answer):/.test(String(n.props?.key ?? '')))).toBe(false)
+    expect(shown(tree)).not.toContain('Context for')
+    expect(shown(tree)).not.toContain('Only in stag')
+    await ui.unmount()
+
+    // Fewer than three waiting: gates fill the rows, the longest wait first, each with a gate's mark.
+    const few = new World([MAIN])
+    await seedAged(few, [HOUR, ASK('Gate one?', { gate: true })], [2 * HOUR, ASK('Waiting?')], [3 * HOUR, ASK('Gate two?', { gate: true })], [4 * HOUR, ASK('Gate three?', { gate: true })])
+    await boot($, few)
+    const filled = await $.ui.mount({ ...widget([]), surface })
+    const filledTree = await filled.drawn()
+    expect(glanceRows(filledTree).map(shown)).toEqual(['● Q2 Waiting?2h', '◆ Q4 Gate three?4h', '◆ Q3 Gate two?3h'])
+    expect(lines(glanceRows(filledTree)[1]).find(l => l.text === '◆')?.props).toMatchObject({ color: 'permission' })
+    expect(shown(keyed(filledTree, 'glance-head'))).toBe('1 waiting · 3 gatesoldest 2h')
+    expect(lines(keyed(filledTree, 'glance-head')).find(l => l.text === 'oldest 2h')?.props).toMatchObject({ dimColor: true })
+    expect(shown(keyed(filledTree, 'glance-foot'))).toBe('+1 more')
+    expect(keyed(filledTree, 'glance-rest')).toBeUndefined()
+    await filled.unmount()
+
+    // Gates only: they are listed, and no oldest wait is claimed (as the pane's header and the band say it).
+    const gates = new World([MAIN])
+    await seedAged(gates, [HOUR, ASK('Gate one?', { gate: true })], [26 * HOUR, ASK('Gate two?', { gate: true })])
+    await boot($, gates)
+    const gated = await $.ui.mount({ ...widget([]), surface })
+    const gatedTree = await gated.drawn()
+    expect(glanceRows(gatedTree).map(shown)).toEqual(['◆ Q2 Gate two?1d', '◆ Q1 Gate one?1h'])
+    expect(lines(glanceRows(gatedTree)[0]).find(l => l.text === '1d')?.props).toMatchObject({ color: 'permission', weight: 'bold' })
+    expect(shown(keyed(gatedTree, 'glance-head'))).toBe('2 gates')
+    expect(shown(gatedTree)).not.toContain('oldest')
+    // Nothing more waits and nothing else is counted: no last line.
+    expect(keyed(gatedTree, 'glance-foot')).toBeUndefined()
+    await gated.unmount()
+
+    // Nothing waiting or gated (an answered question is Marvin's to act on): one calm line, and nothing else.
+    const idle = new World([MAIN])
+    await seedAged(idle, [HOUR, ASK('Done?')])
+    await answer(idle.host() as never, 1, 'Keep it')
+    await boot($, idle)
+    for (const edges of [[], ['bottom', 'right']]) {
+      const quiet = await $.ui.mount({ ...widget(edges), surface })
+      const quietTree = await quiet.drawn()
+      expect(lines(quietTree)).toEqual([{ text: 'Nothing waiting on you.', props: { dimColor: true } }])
+      expect(walk(quietTree).filter(n => NOT_A_GLANCE.includes(n.type))).toHaveLength(0)
+      await quiet.unmount()
+    }
+    const empty = new World([MAIN])
+    await boot($, empty)
+    const none = await $.ui.mount({ ...widget([]), surface })
+    expect(shown(await none.drawn())).toBe('Nothing waiting on you.')
+    await none.unmount()
+  }
+})
+
+test('widget: rail and corner', async ($, on) => {
+  const boot = harness(on)
+  const brief = `Should the mobile client keep the device-code flow ${'and every fallback it has today '.repeat(3)}or move?`
+  const seats = [
+    // The session rail (the column beside the chat), and what reads as it: no edges named, or none of the four.
+    { edges: [], form: 'rail' },
+    { edges: undefined, form: 'rail' },
+    { edges: ['middle'], form: 'rail' },
+    // Anchored on an edge of the chat area (a corner, or stacked on another widget there): it lies over the chat.
+    { edges: ['bottom', 'right'], form: 'corner' },
+    { edges: ['right'], form: 'corner' },
+    { edges: ['bottom', 'left'], form: 'corner' },
+    { edges: ['top', 'middle', 'right'], form: 'corner' },
+  ] as const
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seedAged(w, [3 * HOUR, ASK(brief)], [2 * HOUR, ASK('Two?')], [HOUR, ASK('Three?')], [MIN, ASK('Four?')], [5 * HOUR, ASK('Done?')])
+    await answer(w.host() as never, 5, 'Keep it')
+    await boot($, w)
+    for (const seat of seats) {
+      const ui = await $.ui.mount({ ...widget(seat.edges, { bodyColumns: 28 }), surface })
+      const tree = await ui.drawn()
+      const said = { seat: seat.edges, surface }
+
+      // Both seats lay out the same three one-line rows. A brief too long for the seat is cut at its end; the
+      // age keeps its room (a Box that does not shrink, beside the brief's that does).
+      const rows = glanceRows(tree)
+      expect(rows.map(r => r.props?.key)).toEqual(['glance-row:1', 'glance-row:2', 'glance-row:3'])
+      for (const row of rows) expect(row.props).toMatchObject({ flexDirection: 'row', justifyContent: 'space-between' })
+      const cut = lines(rows[0]).find(l => l.text === `● Q1 ${brief}`)
+      expect(cut?.props).toMatchObject({ wrap: 'truncate-end' })
+      expect(walk(rows[0]).find(n => n.type === 'Box' && n.props?.flexShrink === 1 && shown(n) === `● Q1 ${brief}`)).toBeDefined()
+      expect(walk(rows[0]).find(n => n.type === 'Box' && n.props?.flexShrink === 0 && shown(n) === '3h')).toBeDefined()
+      // The first line is the same in every seat: the counts at its start, the oldest wait held at its end, and
+      // where the seat is too narrow for both the oldest wait moves under the counts (neither is ever cut).
+      const head = keyed(tree, 'glance-head')!
+      expect(head.props).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' })
+      expect(shown(head)).toBe('4 waitingoldest 3h')
+      expect(walk(head).find(n => n.type === 'Box' && n.props?.flexShrink === 0 && shown(n) === 'oldest 3h')).toBeDefined()
+
+      const root = keyed(tree, 'questions-glance')!
+      const form = { ...said, hasFoot: keyed(tree, 'glance-foot') !== undefined, says: shown(tree).replace(brief, '…') }
+      if (seat.form === 'rail') {
+        // The rail has the room: a gap under the counts, and a last line for how many more wait and what else is counted.
+        // (The gap is a step name, sized by each surface on its own scale; VS Code's tree carries it already in rows, and `sm` is none.)
+        expect(root.props).toMatchObject({ flexDirection: 'column', rowGap: surface === 'vscode' ? 0 : 'sm' })
+        expect(form).toEqual({ ...said, hasFoot: true, says: '4 waitingoldest 3h● Q1 …3h● Q2 Two?2h● Q3 Three?1h+1 more1 answered' })
+        expect(keyed(tree, 'glance-foot')!.props).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' })
+      } else {
+        // Over the chat it is as short as it can be: no gap, no last line, only what waits on the person.
+        expect(root.props).toMatchObject({ flexDirection: 'column' })
+        expect(root.props?.rowGap).toBeUndefined()
+        expect(form).toEqual({ ...said, hasFoot: false, says: '4 waitingoldest 3h● Q1 …3h● Q2 Two?2h● Q3 Three?1h' })
+      }
+      expect(walk(tree).filter(n => NOT_A_GLANCE.includes(n.type))).toHaveLength(0)
+      await ui.unmount()
+    }
+  }
+})
+
+test('widget: dock unchanged', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seedAged(w, [3 * HOUR, ASK('Which auth flow?', ORIGIN)], [HOUR, ASK('Cut the release?', { gate: true })])
+    await boot($, w)
+    for (const placement of ['dock', 'inline'] as const) {
+      // A seat that is no widget draws the full card pane, whatever else the props carry.
+      const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, placement, anchoredEdges: ['bottom', 'right'] } } as never)
+      const tree = await ui.drawn()
+      expect(keyed(tree, 'questions-head')).toBeDefined()
+      expect(shown(keyed(tree, 'questions-head'))).toContain('1 waiting · 1 gate')
+      expect(await order(ui)).toEqual(['Q1 Which auth flow?', 'Q2 Cut the release?'])
+      expect(lines(await cardOf(ui, 1)).map(l => l.text)).toContain(CRUMBS)
+      expect(walk(tree).filter(n => n.type === 'Svg')).toHaveLength(RICH(surface) ? 2 : 0)
+      expect(keyed(tree, 'questions-glance')).toBeUndefined()
+      expect(glanceRows(tree)).toHaveLength(0)
+      // And it works as it did: a card expands to its options and the answer field, and folds again.
+      await ui.press({ key: 'q:1' })
+      expect(await ui.find({ type: 'Input', key: 'answer:1' })).toBeDefined()
+      expect((await ui.findAll({ type: 'Button', text: /^(Keep|Change) it/ })).length).toBe(2)
+      await ui.press({ key: 'q:1' })
+      expect(await ui.find({ type: 'Input' })).toBeUndefined()
+      await ui.unmount()
+    }
+    // The two seats draw the same tree.
+    const docked = await $.ui.mount({ ...PANE, surface })
+    const dockLook = look(await docked.drawn())
+    await docked.unmount()
+    const inline = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, placement: 'inline' } })
+    expect(look(await inline.drawn())).toBe(dockLook)
+    await inline.unmount()
+  }
+})
+
+test('widget: old engine', async ($, on) => {
+  const boot = harness(on)
+  const { placement: _seat, ...unseated } = PANE.props
+  for (const surface of SURFACES) {
+    const w = new World([MAIN])
+    await seedAged(w, [3 * HOUR, ASK('Which auth flow?', ORIGIN)], [HOUR, ASK('Cut the release?', { gate: true })])
+    await boot($, w)
+    const docked = await $.ui.mount({ ...PANE, surface })
+    const dockTree = await docked.drawn()
+    await docked.unmount()
+    expect(keyed(dockTree, 'row:1')).toBeDefined()
+    // An engine before 2.1.330 names no seat a widget and may name none: no `placement`, or any value that
+    // is not `widget`, draws exactly what the dock draws, anchored edges or not.
+    const others: Record<string, unknown>[] = [
+      unseated,
+      { ...unseated, anchoredEdges: [] },
+      { ...PANE.props, placement: 'floating' },
+      { ...PANE.props, placement: 'Widget' },
+      { ...PANE.props, placement: null },
+      { ...PANE.props, placement: ['widget'] },
+    ]
+    for (const props of others) {
+      const ui = await $.ui.mount({ ...PANE, surface, props } as never)
+      const tree = await ui.drawn()
+      expect({ props, same: look(tree) === look(dockTree) }).toEqual({ props, same: true })
+      expect(keyed(tree, 'questions-glance')).toBeUndefined()
+      await ui.unmount()
+    }
+    // Only the engine's own word for the seat draws the glance.
+    const glance = await $.ui.mount({ ...widget(), surface })
+    expect(keyed(await glance.drawn(), 'questions-glance')).toBeDefined()
+    await glance.unmount()
+  }
+})
+
+// Stands for any plugin asking for the widget seat: what reaches the engine from its open says whether this
+// engine carries the word at all (an engine before 2.1.330 drops it, and the pane opens as it always did).
+const seatProbe = {
+  name: 'seat-probe',
+  register(on: any) {
+    on('command.run', { command: 'seat-probe' }, async ($: any) => {
+      await $.ui.open({ id: 'seat-probe', placement: 'widget' })
+      return { text: 'opened' }
+    })
+  },
+}
+
+test('widget: open', { plugins: [seatProbe] }, async ($, on) => {
+  const boot = harness(on)
+  const w = new World([MAIN])
+  await seed(w, ASK('One?'))
+  let h = await boot($, w)
+  await ($ as any).command.run({ command: 'seat-probe' })
+  const asked = h.placements[0] === 'widget' ? 'widget' : undefined
+  h = await boot($, w)
+  // The one command, and the word it takes shown after its name where commands are listed.
+  expect(h.commands).toEqual(['marvin-questions'])
+  expect(h.hints).toEqual(['[widget]'])
+
+  // What the open asks for: the same id and title as ever, and the widget seat only when asked.
+  expect(opening()).toEqual({ id: ID, title: 'Questions' })
+  expect(opening({ widget: false })).toEqual({ id: ID, title: 'Questions' })
+  expect(opening({ widget: true })).toEqual({ id: ID, title: 'Questions', placement: 'widget' })
+
+  // `/marvin-questions widget` opens the pane asking for the widget seat, through the same titled open.
+  const opened = await runCommand($, 'widget')
+  expect(h.opened).toEqual([ID])
+  expect(h.titles).toEqual(['Questions'])
+  expect(h.placements).toEqual([asked])
+  expect(h.panes.has(ID)).toBe(true)
+  expect(opened.text).toMatch(/widget/)
+
+  // Already open: it asks again for the widget seat, and never closes the pane (whatever the spelling).
+  for (const typed of [' Widget ', 'WIDGET']) {
+    const again = await runCommand($, typed)
+    expect(again.text).toMatch(/already open/)
+  }
+  expect(h.opened).toEqual([ID, ID, ID])
+  expect(h.titles).toEqual(['Questions', 'Questions', 'Questions'])
+  expect(h.placements).toEqual([asked, asked, asked])
+  expect(h.closed).toEqual([])
+  expect(h.panes.has(ID)).toBe(true)
+
+  // The plain command is the toggle it was: it closes the open pane, and opens it naming no seat.
+  await runCommand($)
+  expect(h.closed).toEqual([ID])
+  expect(h.panes.has(ID)).toBe(false)
+  await runCommand($)
+  expect(h.opened).toHaveLength(4)
+  expect(h.placements[3]).toBeUndefined()
+  // Anything else typed after the name toggles too, as before.
+  await runCommand($, 'please')
+  expect(h.closed).toEqual([ID, ID])
+  expect(h.placements).toHaveLength(4)
+})
+
+test('widget: the ages move on while nothing else changes', async ($, on) => {
+  const boot = harness(on, ['clock.now'])
+  const start = Date.UTC(2026, 10, 26, 14, 3, 27)
+  const clock = mock.clock(on, { now: start })
+  const w = new World([MAIN])
+  w.now = start
+  await seedAged(w, [58 * MIN, ASK('Waiting?')])
+  await boot($, w)
+  const ui = await $.ui.mount({ ...widget([]), surface: 'desktop' })
+  const said = async () => lines(await ui.drawn()).map(l => l.text)
+  expect(glanceRows(await ui.drawn()).map(shown)).toEqual(['● Q1 Waiting?58m'])
+  expect(await said()).toEqual(expect.arrayContaining(['oldest 58m', '58m']))
+  await clock.advance(5 * MIN)
+  expect(await said()).toEqual(expect.arrayContaining(['oldest 1h', '1h']))
+  expect(await said()).not.toContain('58m')
+  await ui.unmount()
+})
+
 test('command: /marvin-questions toggles the pane', async ($, on) => {
   const boot = harness(on)
   const w = new World([MAIN])
@@ -1750,6 +2169,8 @@ test('poll: refreshes every 15 s while the pane is open, and stops when it close
   await seed(w, ASK('Asked while the pane was open?'))
   let before = listings()
   await clock.advance(15_000)
+  // The tick's refresh is under way, not awaited by the clock: wait for what it draws, then assert.
+  await eventually(async () => (await band.find({ text: /^❓ 1 waiting · oldest / })) !== undefined)
   expect(listings()).toBeGreaterThan(before)
   expect(await band.find({ text: /^❓ 1 waiting · oldest / })).toBeDefined()
 

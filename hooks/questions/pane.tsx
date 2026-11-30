@@ -13,6 +13,14 @@
 //
 // Desktop and mobile draw the rich card (a frame in the state's colour, the
 // story as an Svg); the terminal and VS Code draw the same card as text.
+//
+// Seated as a widget (the desktop app's small form of a pane, in the session
+// rail beside the chat or a corner of it; `placement: 'widget'` on the render
+// props, from Claude Code 2.1.330) the same hook draws a glance instead: the
+// counts, the oldest wait and the three questions that have waited longest,
+// one line each, nothing that needs a click. `/marvin-questions widget` opens
+// the pane asking for that seat; a surface with no widgets opens the full pane.
+// Any other seat, or none named (an older engine), draws the full pane.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, Timer } from 'claude-code'
 
@@ -56,10 +64,12 @@ export async function readBeat($: $): Promise<number> {
 
 let beating: Timer | undefined
 
+/** Whether a question waits on the person: one waiting for an answer, or a gate open in the prompt. */
+const isPending = (r: QuestionsRow): boolean => stateOf(r) === 'waiting' || stateOf(r) === 'gate'
+
 /** Keeps the beat running exactly while a question waits or a gate is open: with neither, the band draws nothing and no wait is being counted. */
 function syncBeat($: $, rows: readonly QuestionsRow[]): void {
-  const isPending = rows.some(r => stateOf(r) === 'waiting' || stateOf(r) === 'gate')
-  if (!isPending) {
+  if (!rows.some(isPending)) {
     beating?.cancel()
     beating = undefined
     return
@@ -157,12 +167,12 @@ export async function resetPane($: $): Promise<void> {
   await update($, notice, () => null)
 }
 
-async function toggle($: $, q: number): Promise<void> {
-  const open = await read($, expanded)
-  if (open?.q === q) {
-    await update($, expanded, () => null)
-    return
-  }
+/**
+ * Expands Q<q>: reads its file and shows its context, its options and the
+ * answer field (any other question folds, one is expanded at a time). One
+ * resolved meanwhile is said so in the pane. It never folds Q<q>.
+ */
+async function expand($: $, q: number): Promise<void> {
   const found = await readQuestion($, q).catch(() => null)
   if (found === null) {
     await update($, notice, () => ({ q, text: SAID.gone(q), tone: 'warn' as const }))
@@ -175,14 +185,24 @@ async function toggle($: $, q: number): Promise<void> {
   await update($, notice, () => null)
 }
 
+/** A card's own press: folds Q<q> when it is the one expanded, else expands it. */
+async function toggle($: $, q: number): Promise<void> {
+  if ((await read($, expanded))?.q === q) {
+    await update($, expanded, () => null)
+    return
+  }
+  await expand($, q)
+}
+
 /**
- * Opens the pane with Q<q> expanded: where a row of the band lands. A question
- * already expanded stays so (the same row pressed twice never folds it), and
- * one resolved meanwhile is said so in the pane.
+ * Opens the pane with Q<q> expanded: where a row of the band lands. It only
+ * ever expands: the same row pressed twice, however close together, leaves the
+ * question expanded (a press never reads the fold to decide), and one resolved
+ * meanwhile is said so in the pane.
  */
 export async function focusQuestion($: $, q: number): Promise<void> {
   await openPane($)
-  if ((await read($, expanded))?.q !== q) await toggle($, q)
+  await expand($, q)
 }
 
 // ── opening, closing, polling ────────────────────────────────────────────────
@@ -221,9 +241,28 @@ async function tick($: $): Promise<void> {
   await refresh($)
 }
 
-/** Opens the pane, refreshes the list, and polls while it stays open. */
-export async function openPane($: $): Promise<void> {
-  await $.ui.open({ id: PANE, title: TITLE })
+/** How the pane is opened: `widget` asks the surface to start it in a widget's seat. */
+export type Opening = { widget?: boolean }
+
+/**
+ * What an open of the pane hands the engine: its id and its tab's title, and
+ * for a widget `placement: 'widget'` (from Claude Code 2.1.330). That is a
+ * request the surface decides: the desktop app starts the pane as a widget, a
+ * surface with no widgets opens the full pane, and an older engine drops the
+ * word. A surface reads it when it first shows the pane, so asked of a pane
+ * already seated it may change nothing; no call moves a widget.
+ */
+export const opening = (how: Opening = {}): { id: string; title: string; placement?: 'widget' } => ({
+  id: PANE,
+  title: TITLE,
+  ...(how.widget === true ? { placement: 'widget' as const } : {}),
+})
+
+/** Opens the pane (as a widget when asked), refreshes the list, and polls while it stays open. */
+export async function openPane($: $, how: Opening = {}): Promise<void> {
+  // Held in a name of its own: an engine before 2.1.330 has no `placement` in its types, and takes the open all the same.
+  const pane = opening(how)
+  await $.ui.open(pane)
   await refresh($)
   poll ??= $.clock.every(POLL_MS, () => void tick($))
 }
@@ -236,6 +275,18 @@ async function togglePane($: $): Promise<string> {
   }
   await openPane($)
   return 'Questions pane opened.'
+}
+
+/**
+ * `/marvin-questions widget`: opens the pane asking for the widget seat. An
+ * open pane is asked again and never closed (the plain command closes it).
+ */
+async function openWidget($: $): Promise<string> {
+  const wasOpen = await isOpen($).catch(() => false)
+  await openPane($, { widget: true })
+  return wasOpen
+    ? 'Questions pane is already open: asked again for the widget seat. If it did not move, minimize it in the app, or close it with /marvin-questions and run /marvin-questions widget.'
+    : 'Questions pane opened as a widget (the desktop app; a surface without widgets shows the full pane).'
 }
 
 // ── drawing ──────────────────────────────────────────────────────────────────
@@ -252,6 +303,21 @@ export const DIMMED: Record<CardState, boolean> = { waiting: false, gate: false,
 /** A state's count in the header: `2 waiting`, `1 gate`, `2 gates`. */
 const counted = (state: CardState, n: number): string =>
   state === 'gate' ? `${n} ${n === 1 ? 'gate' : 'gates'}` : state === 'untrusted' ? `${n} ${LABEL.untrusted}` : `${n} ${state}`
+
+/** The most questions a widget's glance lists. */
+const GLANCE_ROWS = 3
+
+const EDGES = ['top', 'right', 'bottom', 'left'] as const
+type Edge = (typeof EDGES)[number]
+
+/**
+ * The edges of the chat area a widget is anchored on, as the render props say
+ * them (`anchoredEdges`): `["bottom", "right"]` in that corner, `["right"]`
+ * stacked on another widget there, none in the session rail (the column beside
+ * the chat). Anything that is not one of the four edges is ignored, and no list
+ * at all reads as the rail.
+ */
+const anchoredOn = (edges: unknown): Edge[] => (Array.isArray(edges) ? EDGES.filter(edge => edges.includes(edge)) : [])
 
 /** A label that already ends with the marker keeps it alone: the pane never doubles it. */
 const RECOMMENDED = /\(recommended\)\s*$/i
@@ -290,6 +356,111 @@ export const registerQuestionsPane = (on: On): void => {
     const isRich = e.surface === 'desktop' || e.surface === 'mobile'
     const Svg = isRich && 'Svg' in els ? els.Svg : undefined
     const value = await read($, list)
+
+    // A state's count as a chip in its colour (what waits on the person stands out, the rest is dimmed), and a
+    // row of them for the states that have any.
+    const count = (state: CardState) => value.rows.filter(r => stateOf(r) === state).length
+    const chip = (state: CardState) => (
+      <Text color={COLOR[state]} {...(DIMMED[state] ? { dimColor: true } : { weight: 'semibold' as const })}>
+        {counted(state, count(state))}
+      </Text>
+    )
+    const chips = (states: CardState[]) =>
+      states.filter(s => count(s) > 0).flatMap((s, i) => (i === 0 ? [chip(s)] : [<Text dimColor> · </Text>, chip(s)]))
+    /** `oldest <age>` for the question that has waited longest (sortCards puts it first among the waiting), highlighted from a day on. */
+    const oldestWait = (now: number) => {
+      const oldest = sortCards(
+        value.rows.filter(r => stateOf(r) === 'waiting'),
+        now,
+      )[0]
+      return oldest === undefined ? null : (
+        <Text {...(isStale(oldest.opened, now) ? { color: COLOR.waiting, weight: 'bold' as const } : { dimColor: true })}>
+          {`oldest ${age(oldest.opened, now)}`}
+        </Text>
+      )
+    }
+
+    /**
+     * What a widget draws: read in one look, and whole without a click (a click may not reach a widget, so
+     * there is no Button, no Input and no Link). The counts and the oldest wait, then the questions that
+     * have waited longest, one line each: the state's mark, `Q<n>`, the brief cut at its end, the age.
+     *
+     * One skeleton in every seat, so it reads the same wherever the person moves it: the counts that wait
+     * on them at the start of the first line and the oldest wait at its end, the rows under it, each age at
+     * its row's end. The seat sets how much room it takes. In the session rail (no anchored edge) it is a
+     * tile in a column of its own: a gap under the counts, and a last quiet line for how many more wait and
+     * for the counts that wait on nobody (answered, not opened here). Anchored on an edge of the chat area
+     * (a corner, or stacked on another widget there) it lies over the chat, so it is as short as it can
+     * be: no gap, no last line, only what waits on the person.
+     */
+    const glance = (now: number, isRail: boolean) => {
+      // sortCards puts the waiting before the gates and the longest wait first: gates fill the rows the waiting leave.
+      const pending = sortCards(value.rows.filter(isPending), now)
+      if (pending.length === 0) {
+        return (
+          <Box key="questions-glance" flexDirection="column">
+            <Text dimColor>Nothing waiting on you.</Text>
+          </Box>
+        )
+      }
+      const listed = pending.slice(0, GLANCE_ROWS)
+      const more = pending.length - listed.length
+      const oldest = oldestWait(now)
+      const rest = chips(STATES.filter(s => DIMMED[s]))
+      const line = (r: QuestionsRow) => {
+        const state = stateOf(r)
+        return (
+          <Box key={`glance-row:${r.q}`} flexDirection="row" justifyContent="space-between" columnGap={2}>
+            <Box flexShrink={1}>
+              <Text wrap="truncate-end">
+                <Text color={COLOR[state]}>{GLYPH[state]}</Text>
+                <Text weight="semibold">{` Q${r.q} `}</Text>
+                {r.brief}
+              </Text>
+            </Box>
+            <Box flexShrink={0}>
+              <Text {...(isStale(r.opened, now) ? { color: COLOR[state], weight: 'bold' as const } : { dimColor: true })}>{age(r.opened, now)}</Text>
+            </Box>
+          </Box>
+        )
+      }
+      return (
+        <Box key="questions-glance" flexDirection="column" {...(isRail ? { rowGap: 'sm' as const } : {})}>
+          {/* The counts are never cut: where the seat is too narrow for one line, the oldest wait moves under them. */}
+          <Box key="glance-head" flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={2}>
+            <Box flexShrink={1}>
+              <Text>{chips(STATES.filter(s => !DIMMED[s]))}</Text>
+            </Box>
+            {oldest !== null && <Box flexShrink={0}>{oldest}</Box>}
+          </Box>
+          <Box flexDirection="column">{listed.map(line)}</Box>
+          {isRail && (more > 0 || rest.length > 0) && (
+            <Box key="glance-foot" flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={2}>
+              {more > 0 && (
+                <Box key="glance-more" flexShrink={0}>
+                  <Text dimColor>{`+${more} more`}</Text>
+                </Box>
+              )}
+              {rest.length > 0 && (
+                <Box key="glance-rest" flexShrink={1}>
+                  <Text wrap="truncate-end">{rest}</Text>
+                </Box>
+              )}
+            </Box>
+          )}
+        </Box>
+      )
+    }
+
+    // The seat, as the engine names it (from 2.1.330; before it `dock`, `inline` or no word at all). Only
+    // `widget` draws the glance: a missing word and any other value draw the full pane, as a dock.
+    const seat = e.props as { placement?: unknown; anchoredEdges?: unknown }
+    if (seat.placement === 'widget') {
+      // Reading the beat draws the glance again at each one: its ages are taken from the clock as it draws.
+      const [now] = await Promise.all([$.clock.now(), readBeat($)])
+      return glance(now, anchoredOn(seat.anchoredEdges).length === 0)
+    }
+
     const open = await read($, expanded)
     const typed = await read($, draft)
     const said = await read($, notice)
@@ -301,33 +472,15 @@ export const registerQuestionsPane = (on: On): void => {
     const storyHeight = Math.round((storyWidth * STORY_SIZE.height) / STORY_SIZE.width)
 
     const header = () => {
-      const count = (state: CardState) => value.rows.filter(r => stateOf(r) === state).length
-      const chip = (state: CardState) => (
-        <Text color={COLOR[state]} {...(DIMMED[state] ? { dimColor: true } : { weight: 'semibold' as const })}>
-          {counted(state, count(state))}
-        </Text>
-      )
-      const chips = (states: CardState[]) =>
-        states.filter(s => count(s) > 0).flatMap((s, i) => (i === 0 ? [chip(s)] : [<Text dimColor> · </Text>, chip(s)]))
-      const isPending = count('waiting') + count('gate') > 0
-      // sortCards puts the longest wait first among cards of one state.
-      const oldest = sortCards(
-        value.rows.filter(r => stateOf(r) === 'waiting'),
-        now,
-      )[0]
+      const hasPending = count('waiting') + count('gate') > 0
+      const oldest = oldestWait(now)
       const rest = chips(STATES.filter(s => DIMMED[s]))
       // No count is ever cut: where the pane is too narrow for one row, the oldest age moves under the counts.
       return (
         <Box key="questions-head" flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={2}>
-          <Box flexShrink={1}>{isPending ? <Text>{chips(STATES)}</Text> : <Text dimColor>Nothing waiting on you.</Text>}</Box>
-          {isPending && oldest !== undefined && (
-            <Box flexShrink={0}>
-              <Text {...(isStale(oldest.opened, now) ? { color: COLOR.waiting, weight: 'bold' as const } : { dimColor: true })}>
-                {`oldest ${age(oldest.opened, now)}`}
-              </Text>
-            </Box>
-          )}
-          {!isPending && rest.length > 0 && (
+          <Box flexShrink={1}>{hasPending ? <Text>{chips(STATES)}</Text> : <Text dimColor>Nothing waiting on you.</Text>}</Box>
+          {hasPending && oldest !== null && <Box flexShrink={0}>{oldest}</Box>}
+          {!hasPending && rest.length > 0 && (
             <Box flexShrink={0}>
               <Text>{rest}</Text>
             </Box>
@@ -463,12 +616,14 @@ export const registerQuestionsPane = (on: On): void => {
     return next(e)
   })
 
-  // `/marvin-questions`, registered in start.ts under this literal name.
-  on('command.run', { command: 'marvin-questions' }, async $ => {
+  // `/marvin-questions`, registered in start.ts under this literal name: plain, it toggles the pane; with
+  // `widget` after the name it opens the pane asking for the widget seat. Anything else typed there toggles.
+  on('command.run', { command: 'marvin-questions' }, async ($, e) => {
+    const isWidget = typeof e.args === 'string' && e.args.trim().toLowerCase() === 'widget'
     try {
-      return { text: await togglePane($) }
+      return { text: isWidget ? await openWidget($) : await togglePane($) }
     } catch {
-      return { text: 'The Questions pane could not be toggled.' }
+      return { text: isWidget ? 'The Questions pane could not be opened as a widget.' : 'The Questions pane could not be toggled.' }
     }
   })
 }

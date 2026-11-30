@@ -16,7 +16,13 @@ export const registerQuestionsStart = (on: On): void => {
     const steps = [
       () => registerToolSpecs($),
       () => writeSessionMarker($),
-      () => $.command.register({ name: 'marvin-questions', description: "Show or hide the Questions sidebar (Marvin's open questions)" }),
+      // The hint names the one word the command takes: `/marvin-questions widget` opens the pane as a desktop widget.
+      () =>
+        $.command.register({
+          name: 'marvin-questions',
+          description: "Show or hide the Questions sidebar (Marvin's open questions)",
+          argumentHint: '[widget]',
+        }),
       () => resetPane($),
       () => refresh($),
       () => publishPersonas($),
