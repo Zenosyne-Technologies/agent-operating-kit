@@ -17,7 +17,8 @@
 //   marvin's row holds this segment alone. The `AbovePromptList` hook below moves
 //   this plugin's row to the end; marvin-progress's own list hook moves its row
 //   first, and the two compose.
-// On older engines no `AbovePromptList` is raised. So each engine gets the order from one of the two.
+// On older engines no `AbovePromptList` is raised. So each engine gets the order from one of the two:
+// the one-row chain on 2.1.318, the list hook from 2.1.330.
 // On 2.1.318 `claude plugin validate` warns that the `AbovePromptList` hook never
 // runs: that is expected, not a regression.
 import type { On } from 'claude-code'

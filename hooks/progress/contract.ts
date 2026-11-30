@@ -62,5 +62,7 @@ export const MOTIONS: readonly string[] = ['walk', 'turn', 'tap', 'run', 'sweep'
 export const STEP_TEXT =
   'Progress reporting: before other work, call `mcp__marvin-progress__step` with `total` (your plan in 3-8 steps) and `done: 0`; call it again with `done` and a few-word `note` as each step finishes. It only draws a progress bar and is never part of your final message.'
 
-// One row above the prompt: progress draws [mine][next], the open-questions sidebar [next][mine].
+// Band order, true on both Claude Code band models. 2.1.318: one shared chain, one row; progress
+// draws [mine][next], the open-questions sidebar [next][mine]. 2.1.330+: one row per plugin in an
+// `AbovePromptList`; progress's list hook moves its row first, marvin's moves its row last.
 export const BAND_ORDER = { progress: 'first', questions: 'last' } as const
