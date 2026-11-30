@@ -67,7 +67,7 @@ The site is built from `site/` into `docs/` by `scripts/build-docs.sh`; see [Con
 
 **The docs site is built, not hand-edited.** Its sources live in `site/`, with the page registry in `site/pages.json`; the Releases, Settings, Skills & commands and Reference pages are generated from the repo itself. Edit the source, run `bash scripts/build-docs.sh` and commit `docs/` with the change. `bash scripts/build-docs.sh --check` (validate-kit `docs-site`) fails on any stale, missing or orphan output. Screenshots follow `docs/images/README.md`.
 
-Every PR must pass the static release gate and the twenty test suites, all of which CI runs on every push to `main`, `develop` and `release/**`, and on every pull request:
+Every PR must pass the static release gate and the twenty test suites, plus the two mod gates (`claude plugin validate .`, `claude plugin test .`). CI runs them all on every push to `main`, `develop` and `release/**`, and on every pull request; the mod gates run in their own `mod` job, which is advisory (`continue-on-error`) until its first green run:
 
 ```
 bash scripts/validate-kit.sh
@@ -91,6 +91,8 @@ bash scripts/test-codex.sh
 bash scripts/test-codeguard.sh
 bash scripts/test-placeholder-check.sh
 bash scripts/test-build-docs.sh
+claude plugin validate .
+claude plugin test .
 ```
 
 The static gate's twenty-seven checks: known placeholders only · template line budgets · manifests parse and the version is semver · the label registry's header matches its newest changelog row · this README's inventory matches the tracked payload in both directions · every tracker folder ships its full file set · no plugin-root references leak into the payload · the current version's upgrade notes exist · every consumer-bound template document carries its standard's header keys (`doc-headers`, fail-by-default) · the repo's own release note for the current version exists with a valid header and a scope that resolves to at least one issue key · the `.docs/` estate is self-contained — nothing under `templates/docs/` references `.marvin/` or names Marvin (`docs-self-contained`, fail-by-default) · no tracked file embeds a contributor's local home path — `/Users/<name>` or `/home/<name>` (`no-local-paths`, fail-by-default) · concrete model names appear in no template outside `model-profile.md` and `model-profile-codex.md` — whole-word, case-insensitive, plus `gpt-<digit>` anywhere (`model-names`, fail-by-default) · the kit core carries only upgrade-renderable placeholders and imports nothing, and the `CLAUDE.md` stub carries no kit rule and ends with the bare import (`kit-core-split`) · every shipped persona in `agents/` is in the install skill's persona list and is a legal `relevance:` value (`personas`) · `CHANGELOG.md` carries the current version's section, in the six fixed categories, one-line bullets only (`changelog`) · the user-update rules block is defined once and the Marvin output style embeds it verbatim (`style-sync`) · every hook script is registered under its event, the sub-agent hooks scoped to `^marvin:`, the brief lint to the Agent tool, the Docker lint to Bash and the ticket lint to the tracker-write tools (`hooks-registered`) · the hook library's default context window equals the orchestrator window of every profile table in the model profile (`profile-window`) · every profile table in the model profile has the same column header and the same five tier rows (`profile-parity`) · the briefing template carries the per-session run layout literal the run-state hook gates on (`runs-layout`) · the briefing's prune allowlist quotes the hook library's session and key regexes verbatim (`run-patterns`) · every routed fleet event carries its `**E-<event>**` tag exactly once in both `fleet.md` and `fleet-child.md`, and the two guides' tag sets are equal (`fleet-pairs`) · the free-text `PROJECT-INFO.md` keys are quoted scalars (`frontmatter-quoting`) · every `claude plugin marketplace add` of a Zenosyne-Technologies repo names the emprove marketplace (`marketplace`) · the CodeGuard grading sentence is byte-identical in `codeguard.md`, the security stage of `validation-agent.md` and the Codex security lane (`codeguard-grading`) · the GitHub Pages site in `docs/` is exactly what `site/` builds to, with no stale, missing or orphan output (`docs-site`, via `scripts/build-docs.sh --check`).
@@ -126,6 +128,22 @@ scripts/marvin-docker-sweep.sh       removes throwaway Docker resources of finis
 scripts/test-docker-sweep.sh         fixture suite for the Docker sweep against a fake docker, incl. inline mutation checks (CI runs it too)
 hooks/user-update-rules.txt          the user-update rules block, defined once — printed by the SessionStart hook, embedded by the output style
 hooks/style-plugins.txt              registry of plugins that inject a competing output style (install/upgrade offer to disable them per user)
+hooks/register.tsx                   the marvin hooks module (named under `modules` in the hook registration); registers the Questions sidebar's parts
+hooks/register.test.ts               test that the module hooks the question tools, run by `claude plugin test .` (CI job `mod`, non-blocking until its first green run)
+hooks/questions/store.ts             the question store: `.marvin/questions/Q<n>.md` files (project-wide numbers claimed atomically in `<git common dir>/marvin-questions/`, never committed; HMAC fingerprint; secret refusal; no read, write or delete through a link; fleet-scoped listing)
+hooks/questions/tools.ts             the model's tools `mcp__marvin__questions_open/get/list/resolve` (schemas in the prompt), served over the store
+hooks/questions/store.test.ts        store suite: numbering, concurrent numbers (one and two worktrees), fingerprint, secret refusal, answer round-trip, resolve, link guards, fleet marker parity
+hooks/questions/tools.test.ts        tools suite through the engine: registration, open/get, input refusal, list scope, resolve
+hooks/questions/guard.ts             the write guard: denies the model's Write, Edit, MultiEdit and Bash calls that would write into any worktree's `.marvin/questions/` (only the mod writes there; reads, `git add` and commit stay allowed)
+hooks/questions/guard.test.ts        guard suite: deny and allow fixtures for the tools and Bash forms, plus the hook end to end
+hooks/questions/route.ts             answer routing: `deliverAnswer` sends an answer to the asking session, a fleet master's own session (relay), a live successor session (`<git dir>/marvin-session`, written at session start, never committed) or the current session as an orphan
+hooks/questions/route.test.ts        routing suite: one test per branch, the not-running fall-through, no send toward a child on the relay, the session marker and its link refusal
+hooks/questions/start.ts             the plugin's one session.start hook: registers the four tools, writes the session marker, registers `/marvin-questions`, clears the pane's state and reads the first list (each step on its own)
+hooks/questions/pane.tsx             the Questions pane (`marvin-questions`): open questions oldest first (by epic for a fleet master), expand to context, options (Recommended) and a free-text answer; `answer` records then delivers; `/marvin-questions` toggles it; refreshed at session start, turn end, pane open and every 15 s while open
+hooks/questions/band.tsx             the prompt band row `❓ <N> open questions` (drawn after the band's other rows, nothing at N = 0); a click opens the pane
+hooks/questions/pane.test.tsx        pane and band suite on every surface: lists, expand, answer by option and by text, gate refuses, untrusted, stale answer, secret refused, saved-not-delivered, fleet groups, band N=2/N=1/N=0, the command toggle, the poll, refresh on turn end
+hooks/questions/test-world.ts        test-only in-memory repo of worktrees answering the store's `$` calls (never imported by the module)
+types/index.d.ts                     the plugin's state contract (`PluginState.marvin`), named by the manifest's `types` field
 output-styles/marvin.md              the Marvin output style (marvin:marvin), selected per project by outputStyle
 scripts/lib/marvin-hook-lib.sh       shared hook library — bounded streaming JSON walker, transcript readers, window resolution and level ladder, the effective `enabledPlugins` reader (`mh_enabled_plugins`)
 scripts/test-hook-lib.sh             unit suite for the hook library, incl. inline mutation checks (CI runs it too)
@@ -195,6 +213,8 @@ templates/
     fleet-child.md                 fleet child — the doorbell line, the sending half of every routed event, relay verification, shared files, the compaction budget, the epic merge gate
     tidying.md                     Docker labels, naming, who removes what and when, the backstop sweep, binary logging off for throwaway databases
     user-updates.md                orchestrator-to-user message formats — emoji legend, shipped table, issue callout, Next / Open questions tail
+    session-names.md               session titles — identity by role, the live state prefix and its precedence, the stage list, rename-on-change, the fleet's sidebar group, the silent fallback
+    questions.md                   the Questions sidebar protocol — when to open a question, brief/context/options, the no-secrets patterns, `Q<n> answer:` and orphan handling, consent mirrors, the commit rule, the fallback without the mod
     handbooks.md                   three-audience Obsidian handbook system — page format, discovery by sources, index rule
   docs/                            the .docs/ taxonomy seeds — every folder gets one lowercase index.md
     index.md                       root index: crawl entry point, sub-folder table, where-a-new-document-goes rule

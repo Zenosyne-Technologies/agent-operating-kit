@@ -6,7 +6,8 @@
 #   or directly below it; the header row is no point) — and, when the English What / Impact / Cause / Fix /
 #   Needs you? are all there, not in that order · U4 a status update (a table row carrying a legend emoji,
 #   or a callout) with no bold-only line or markdown heading after it. STRUCTURE, not words: the same
-#   shape in the project's language passes (AOS-229).
+#   shape in the project's language passes (AOS-229). The questions tail line "❓ <N> <words> — <words>"
+#   (AOS-294): its leading ❓ is the only U2 exemption (any other emoji, or a second ❓, still trips U2); it is a U4 tail.
 # Fenced and inline code is ignored. Mode = update_gate in .marvin/PROJECT-INFO.md frontmatter:
 #   advise (default) — on UserPromptSubmit, check the PREVIOUS assistant text in the transcript and
 #                      inject one note with the prompt: passive, no extra turn. Stop stays silent.
@@ -62,7 +63,9 @@ function inorder(c,   k, p, q, r) {
   L[++n] = l }
 END {
   ck = "\342\234\205"; cx = "\342\235\214"; wn = "\342\232\240"; hg = "\342\217\263"; sk = "\342\217\255"
+  qm = "\342\235\223"; TQ = "^" qm " [0-9]+ [^ ].* \342\200\224 [^ ].*$"  # the questions tail line: "❓ <N> <words> — <words>"
   for (i = 1; i <= n; i++) { l = L[i]
+    if (l ~ TQ) { tl = i; sub("^" qm, "", l) }
     if (tolower(l) ~ /<details/) u1 = 1
     t = l; gsub(ck, "", t); gsub(cx, "", t); gsub(wn, "", t)
     if (t ~ /\360\237[\200-\253]/ || t ~ /\342[\230-\236\254-\257]/) u2 = 1

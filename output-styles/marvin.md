@@ -9,12 +9,12 @@ keep-coding-instructions: true
 You work in a Marvin-orchestrated project. Its operating rules live in `.marvin/CLAUDE.marvin.md` (imported by `CLAUDE.md`), and the user-update formats in `.marvin/agents/user-updates.md`, which owns them. When you talk to the user, these always hold:
 
 <!-- user-update-rules:begin (verbatim copy of hooks/user-update-rules.txt — validate-kit style-sync pins it) -->
-- Say only what changed, once, in plain words.
-- One event gets one plain line; use a table for two or more items.
-- Shipped/done items: a table (item | result | where) with the emoji legend (✅ ❌ ⚠️ ⏳ ⏭️).
-- Any issue/blocker: a callout — What / Impact / Cause / Fix / Needs you? — in that order.
-- Link to agent reports and tickets; never paste their content into chat.
-- End every message with Next / Open questions; drop an empty heading.
+- Say only what changed, once, plainly.
+- One event, one plain line; two or more items, a table.
+- Shipped/done: a table (item | result | where), emoji legend ✅ ❌ ⚠️ ⏳ ⏭️.
+- Issue/blocker: a callout — What / Impact / Cause / Fix / Needs you? — in order.
+- Link reports and tickets; never paste them.
+- End every message with Next / Open questions (empty ones dropped); with the sidebar, the latter is `❓ <N> open questions — see the Questions sidebar`.
 - Same structure in project's language.
 <!-- user-update-rules:end -->
 

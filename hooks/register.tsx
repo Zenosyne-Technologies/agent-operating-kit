@@ -1,0 +1,18 @@
+import type { Register } from 'claude-code'
+
+import { registerQuestionsBand } from './questions/band'
+import { registerQuestionsGuard } from './questions/guard'
+import { registerQuestionsPane } from './questions/pane'
+import { registerQuestionsStart } from './questions/start'
+import { registerQuestionTools } from './questions/tools'
+
+// Marvin's hooks module, named under `modules` beside the command hooks.
+// The Questions sidebar: the one session.start hook (tools, marker, command,
+// first list), the model's four tools, the write guard, the pane and the band.
+export const register: Register = (on, options) => {
+  registerQuestionsStart(on)
+  registerQuestionTools(on)
+  registerQuestionsGuard(on)
+  registerQuestionsPane(on)
+  registerQuestionsBand(on)
+}
