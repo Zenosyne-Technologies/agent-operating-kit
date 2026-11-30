@@ -52,7 +52,7 @@ At session start and on every reload the marvin plugin publishes `marvin.persona
 
 ## Shared band
 
-Every mod drawing above the prompt in a Marvin session draws one row of its own segment plus `await next(e)`: progress first (`[mine][next]`), the open-questions sidebar last (`[next][mine]`). A mod with nothing to show returns `next(e)`. Claude Code's own placeholder (a `next(e)` of `{ type: 'engine' }`) is dropped, never nested. The questions segment is never cut.
+Every mod drawing above the prompt in a Marvin session draws its own segment, progress before the open-questions sidebar. Where Claude Code hands every mod one shared row, a segment is drawn with `await next(e)` beside it: progress first (`[mine][next]`), the sidebar last (`[next][mine]`). Where it gives each mod a band row of its own, stacked by `AbovePromptList`, the progress mod hooks that list to keep its row above the sidebar's. A mod with nothing to show returns `next(e)`. Claude Code's own placeholder (a `next(e)` of `{ type: 'engine' }`) is dropped, never nested. The questions segment is never cut.
 
 ## Fleet seam
 
