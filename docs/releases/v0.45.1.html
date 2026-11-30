@@ -40,8 +40,8 @@
 <li><code>claude plugin validate .</code> and <code>claude plugin test .</code> give 81/81 with no type errors on both Claude Code 2.1.318 and 2.1.330, run locally. The 2.1.330 build already on the machine was used; nothing was downloaded.</li>
 <li>Mutation: with the reorder removed, the band test fails on 2.1.330.</li>
 <li><code>scripts/validate-kit.sh</code>, the 20 <code>scripts/test-*.sh</code> suites and <code>build-docs.sh --check</code> pass.</li>
-<li>The CI <code>mod</code> job on the <code>release/0.45.1</code> push: see the result recorded at the cut.</li>
-<li>Versions between 2.1.318 and 2.1.330 are not verified.</li>
+<li>CI on the <code>release/0.45.1</code> push (<code>e09fe9a</code>, run 46400782053) passed: <code>static-checks</code>, <code>mod (Claude Code 2.1.318)</code>, <code>mod (Claude Code 2.1.330)</code>, and the <code>latest</code> canary on 2.1.332, each 81/81 with validation passing. <code>windows</code> failed as before; it is continue-on-error (AOS-227).</li>
+<li>Verified on 2.1.318, 2.1.330 and 2.1.332. Versions between 2.1.318 and 2.1.330 are not verified.</li>
 </ul>
 <p>This note's <code>scope:</code> was derived over <code>v0.45.0..HEAD</code> (<code>git log --no-merges</code>), each subject's leading key deduplicated.</p>
 <section class="release-block release-block--upgrade">
