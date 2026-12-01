@@ -28,9 +28,7 @@ Show no secrets, tokens or private project content: scratch project, scratch key
 2. **`agents.png`**: `/marvin-agents` open with a Running section (several personas, each its own crab, with model, gate strip, step bar, context, cost and time), a Planned section and a collapsed Done section.
 3. **`avatar-declaration.png`**: a persona's definition file with its `avatar`, `avatar_color` and `avatar_motion` frontmatter lines next to that persona's crab in the pane.
 4. **`fleet.png`**: a fleet master with `/marvin-fleet` open: a child showing `⚑ waiting for you` with its question line first, another child with `❓n`, and the band's fleet segment.
-5. **`agent-hover.png`** (desktop app, marvin-progress 0.2.0 or later): `/marvin-agents` with the pointer resting on a running validator's card. Its tier-coloured chip reads `marvin:validator-… · <tier>`, and `▸ Details` shows at the card's right edge.
-6. **`agent-card.png`**: the same card after pressing `▸ Details`, open with Task, Dispatch, Gate, Persona, Model, Steps (with its bar), Time, Spend, Report and `▾ Hide`.
-7. **`crab-hover.png`** (optional): the collapsed strip with the pointer on one crab, showing that crab's chip.
+5. **`agent-card.png`** (desktop app, marvin-progress 0.2.1 or later): a running validator's card in `/marvin-agents` after pressing `▸ Details`, open with Task, Dispatch, Gate, Persona, Model, Steps (with its bar), Time, Spend, Report and `▾ Hide`.
 
 ## Caption lines (paste into this folder's `captions.md`, one per PNG you add)
 
@@ -39,9 +37,7 @@ Show no secrets, tokens or private project content: scratch project, scratch key
 - agents.png: The agents panel — each persona as its own crab, with model, gate, steps, context, cost and time.
 - avatar-declaration.png: A persona declares its avatar in its own frontmatter.
 - fleet.png: A fleet master's view of its children, with a blocked child first.
-- agent-hover.png: Hover an agent's card to see its persona and tier.
 - agent-card.png: Press Details for what the agent is working on: task, gate, steps, time, spend and its run report.
-- crab-hover.png: In the collapsed strip, each crab names itself.
 ```
 
 ## Interactive checks while you are there (note the result of each)
