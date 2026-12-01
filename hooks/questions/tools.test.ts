@@ -196,11 +196,13 @@ test('tools: list returns origin', async ($, on) => {
   const rows = JSON.parse((await call($, LIST)).result)
   expect(rows[0]).toEqual({
     q: 1, brief: ASK.brief, status: 'open', worktree: '/repo/main', trusted: true,
-    issue: 'AOS-337', issueTitle: origin.issue_title, issueUrl: origin.issue_url,
-    step: 'validate', agent: 'orchestrator', sessionTitle: origin.session_title,
+    ...origin,
   })
+  expect(Object.keys(rows[0]).sort()).toEqual(
+    ['q', 'brief', 'status', 'worktree', 'trusted', ...Object.keys(origin)].sort(),
+  )
   expect(rows[1]).toEqual({ q: 2, brief: ASK.brief, status: 'open', worktree: '/repo/main', trusted: true })
-  expect(JSON.stringify(rows)).not.toContain('opened')
+  expect(Object.keys(rows[1]).sort()).toEqual(['brief', 'q', 'status', 'trusted', 'worktree'])
 
   const refused = await call($, OPEN, { ...ASK, step: 'deploy' })
   expect(refused.deny).toContain('step')
