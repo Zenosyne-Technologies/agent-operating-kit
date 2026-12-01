@@ -12,6 +12,9 @@ const write = (tool: string, file_path: string) => ({ tool, file_path }) as neve
 const bash = (command: string) => ({ tool: 'Bash', command }) as never
 const verdict = (e: never, cwd = WT, wts = WTS) => isQuestionsWrite(e, wts, cwd)
 
+// Seventeen `cd`s: more directories than the guard follows one by one.
+const HOPS = Array.from({ length: 17 }, (_, i) => `cd /tmp/d${i + 1};`).join(' ')
+
 const DENY_BASH = [
   'echo x > .marvin/questions/Q2.md',
   'echo x >> .marvin/questions/Q2.md',
@@ -309,6 +312,43 @@ const DENY_BASH = [
   'cp x "$(cd .marvin && pwd)"/"$F"',
   // a heredoc before its command: the delimiter is not the command word
   "<<'EOF' python3 -\nopen('.marvin/questions/Q2.md','w')\nEOF",
+  // AOS-346 round 3: both readings of a substitution (a `case x in x)` parts them)
+  'echo $(case x in x) cp x .marvin/questions/Q9.md;; esac)',
+  'echo $(case x in x|y) cp x .marvin/questions/Q9.md;; esac)',
+  'cat <(case x in x) cp x .marvin/questions/Q9.md;; esac)',
+  'echo $(case x in *) cd .marvin;; esac; cp x questions/Q9.md)',
+  'x=$(case x in x) cp x .marvin/questions/Q9.md;; esac)',
+  'echo `case x in x) cp x .marvin/questions/Q9.md;; esac`',
+  "echo `echo '`'; cp x .marvin/questions/Q9.md",
+  // a heredoc fed to an interpreter inside an open substitution
+  "x=$(bash <<'EOF'\ncp x .marvin/questions/Q9.md\nEOF\n)",
+  "x=`bash <<'EOF'\ncp x .marvin/questions/Q9.md\nEOF\n`",
+  "cat <(bash <<'EOF'\ncp x .marvin/questions/Q9.md\nEOF\n)",
+  "x=$(python3 <<'EOF'\nopen('.marvin/questions/Q9.md','w').write('x')\nEOF\n)",
+  "x=$(cat <<'EOF' | bash\ncp x .marvin/questions/Q9.md\nEOF\n)",
+  "x=$(echo; bash <<'EOF'\ncp x .marvin/questions/Q9.md\nEOF\n)",
+  "echo $(true) $(bash <<'EOF'\ncp x .marvin/questions/Q9.md\nEOF\n)",
+  // a long cd history keeps the newest directories, and refuses past the cap
+  `${HOPS} cd .marvin; cd -; cd -; cp /tmp/x questions/Q9.md`,
+  `${HOPS} cd .marvin; cd /tmp; cd -; cp /tmp/x questions/Q9.md`,
+  `${HOPS} pushd .marvin; pushd /tmp; popd; cp /tmp/x questions/Q9.md`,
+  `${HOPS} cd .marvin/questions; cd /tmp; cd -; cp /tmp/x Q9.md`,
+  // a substitution that spells the name in pieces
+  'cp x "$(printf %s .mar; printf vin/questions)"/Q9.md',
+  'cp x "$(echo vin/questions | sed s/^/.mar/)"/Q9.md',
+  'cp x "$(printf %s .mar; printf vin)"/questions/Q9.md',
+  'cp x "$(cat /tmp/p)$(echo vin/questions)"/Q9.md',
+  'cp x "$(echo .mar)$(cat /tmp/q)"/Q9.md',
+  // a real array assignment is bound unreadably (the cut reading's `Q=$(` is not one)
+  'A=.mar; Q=(${A}vin/questions); cp x $Q/Q9.md',
+  'Q=(.marvin/questions); cp x $Q/Q9.md',
+  'declare -a Q=(.marvin/questions); cp x ${Q[0]}/Q9.md',
+  // a redirect target that opens with `&` came from a quote: a path
+  "mkdir -p '&'; echo x > '&/../.marvin/questions/Q9.md'",
+  "echo x >> '&/../.marvin/questions/Q9.md'",
+  // a quoted `)` inside a heredoc body's substitution
+  'cat <<EOF\n$(echo ")"; cp x .marvin/questions/Q9.md)\nEOF',
+  "cat <<EOF\n$(echo ')'; cp x .marvin/questions/Q9.md)\nEOF",
   // `>&`, `&>` redirect; `<&N` does not end the command
   'echo x >& .marvin/questions/Q9.md',
   'echo x &> .marvin/questions/Q9.md',
@@ -456,6 +496,12 @@ const ALLOW_BASH = [
   'echo x 2>&1 >/tmp/x',
   'cd /tmp; cd -; cp x questions/Q1.md',
   'cat <<EOF | sh\necho hi\nEOF',
+  // AOS-346 round 3: required allows beside the new rules
+  'cp x $(ls .marvin/runs | head -1)',
+  'echo x > "$(git rev-parse --show-toplevel)/.marvin/runs/x.txt"',
+  "x=$(cat <<'EOF'\nhello\nEOF\n); echo \"$x\" > /tmp/out",
+  'y=$(git log --oneline | head -1); echo "$y" > "$TMPDIR/l"',
+  `${Array.from({ length: 17 }, (_, i) => `cd /tmp/d${i + 1};`).join(' ')} cd /tmp; cp /tmp/x questions/Q9.md`,
   // KNOWN LIMITATION (declared): a variable from the environment is the user's, not the model's; a path
   // that opens with one and goes on with literal segments is read through the pair check only. The model
   // cannot set the environment of a later Bash call; everything a command binds itself is tracked.
