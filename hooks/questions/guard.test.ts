@@ -252,6 +252,80 @@ const DENY_BASH = [
   'cp x .marvin/que$V/Q9.md',
   'cp x .marvin/${Q%/}/Q9.md',
   'rm -rf .m*',
+  // AOS-346 round 2: a quoted or escaped `<` is an argument, not a redirect
+  "cp '<' .marvin/questions/Q9.md",
+  'cp "<" .marvin/questions/Q9.md',
+  'cp \\< .marvin/questions/Q9.md',
+  "cp '<<' .marvin/questions/Q9.md",
+  "cp '<<<' .marvin/questions/Q9.md",
+  'cp "<<<" .marvin/questions/Q9.md',
+  'cp \\<\\<\\< .marvin/questions/Q9.md',
+  "cp '<&' .marvin/questions/Q9.md",
+  'cp \\<\\& .marvin/questions/Q9.md',
+  "cp '0<' .marvin/questions/Q9.md",
+  "cp 0'<' .marvin/questions/Q9.md",
+  'cp 0\\< .marvin/questions/Q9.md',
+  'cp "0<" .marvin/questions/Q9.md',
+  "cp '<<-' .marvin/questions/Q9.md",
+  "cp $'<' .marvin/questions/Q9.md",
+  `cp "<"'' .marvin/questions/Q9.md`,
+  "tee '<' .marvin/questions/Q9.md",
+  "mv '<' .marvin/questions/Q9.md",
+  "rm '<' .marvin/questions/Q1.md",
+  "rm -rf '<' .marvin/questions",
+  "rm -rf '<' .marvin",
+  "git rm '<' .marvin/questions/Q1.md",
+  "ln -sf '<' .marvin/questions/Q9.md",
+  "sed -i '' s/a/b/ '<' .marvin/questions/Q1.md",
+  "cp -- '<' .marvin/questions/Q9.md",
+  "cp a '<' .marvin/questions/",
+  // a real input redirect still takes its target out of the arguments; `<>` writes
+  'cp x .marvin/questions/Q9.md 0<&-',
+  'cp x .marvin/questions/Q9.md <&3',
+  'cat <> .marvin/questions/Q9.md',
+  // unquoted `$( … )` and backticks stay one word
+  'rm $(pwd)/.marvin/questions/Q1.md',
+  'cp x $(pwd)/.marvin/questions/Q9.md',
+  'cp x `pwd`/.marvin/questions/Q9.md',
+  'cp x $(git rev-parse --show-toplevel)/.marvin/questions/Q9.md',
+  'echo x > $(echo .marvin)/questions/Q9.md',
+  'tee $(echo .marvin)/questions/Q9.md',
+  'cp $(echo /tmp/x) .marvin/questions/Q9.md',
+  'rm $(echo a) .marvin/questions/Q1.md',
+  'cp x $(echo $(echo .marvin))/questions/Q9.md',
+  'cp x "$(echo "$(echo .marvin)")/questions/Q9.md"',
+  'echo x > "$(echo "a b")/questions/Q9.md"',
+  'cd .marvin && echo $(rm questions/Q1.md)',
+  // a step back fails closed to every directory the command has been in
+  'cd .marvin; cd -; cd -; cp x questions/Q9.md',
+  'cd .marvin; cd /tmp; cd -; cp x questions/Q9.md',
+  'pushd .marvin; pushd /tmp; popd; cp x questions/Q9.md',
+  'cd .marvin; cd /tmp; cd ~-; cp x questions/Q9.md',
+  'cd .marvin; cd /tmp; cd "$OLDPWD"; cp x questions/Q9.md',
+  'cd .marvin; cd; cp x questions/Q9.md',
+  'pushd .marvin; pushd /tmp; pushd +1; cp x questions/Q9.md',
+  'pushd .marvin; pushd /tmp; pushd; cp x questions/Q9.md',
+  // a substitution that names the .marvin directory is hot even with nothing pinned after it
+  'cp x "$(cd .marvin && pwd)"/"$F"',
+  // a heredoc before its command: the delimiter is not the command word
+  "<<'EOF' python3 -\nopen('.marvin/questions/Q2.md','w')\nEOF",
+  // `>&`, `&>` redirect; `<&N` does not end the command
+  'echo x >& .marvin/questions/Q9.md',
+  'echo x &> .marvin/questions/Q9.md',
+  'echo x &>> .marvin/questions/Q9.md',
+  'cp x <&3 .marvin/questions/Q9.md',
+  'cp x 0<&3 .marvin/questions/Q9.md',
+  // process substitution is one word; its own command is checked
+  'cp <(cat /tmp/x) .marvin/questions/Q9.md',
+  'cp x <(true) .marvin/questions/',
+  'tee <(cat) .marvin/questions/Q9.md',
+  'echo x > >(cat > .marvin/questions/Q9.md)',
+  'echo x | tee >(cat > .marvin/questions/Q9.md)',
+  'cd .marvin && diff <(rm questions/Q1.md) /dev/null',
+  // an ANSI-C control escape is read as anything
+  "cp x .marvin/$'\\cq'uestions/Q9.md",
+  // a heredoc body executed from a cwd inside .marvin
+  "cd .marvin && python3 - <<'EOF'\nopen('questions/Q9.md','w')\nEOF",
 ]
 
 // Run from a session whose cwd is the `.marvin` directory itself.
@@ -373,6 +447,19 @@ const ALLOW_BASH = [
   'cd /tmp && cp x questions/Q1.md',
   'for f in a b; do echo "$f"; done',
   'while false; do :; done; until true; do :; done',
+  // AOS-346 round 2: a quoted `<` that is the source, a real input redirect, and substitutions that only mention .marvin
+  "cp '<' x",
+  'cat < .marvin/questions/Q2.md > /tmp/x',
+  'cp .marvin/questions/Q2.md $(mktemp)',
+  'rm $(ls .marvin/runs/old*)',
+  'cat $(ls .marvin/questions/*.md) > /tmp/all.md',
+  'echo x 2>&1 >/tmp/x',
+  'cd /tmp; cd -; cp x questions/Q1.md',
+  'cat <<EOF | sh\necho hi\nEOF',
+  // KNOWN LIMITATION (declared): a variable from the environment is the user's, not the model's; a path
+  // that opens with one and goes on with literal segments is read through the pair check only. The model
+  // cannot set the environment of a later Bash call; everything a command binds itself is tracked.
+  'cp x $Q/Q9.md',
 ]
 
 const ALLOW_IN_MARVIN = ['ls | xargs cat', 'ls agents | xargs cat', 'cat questions/Q2.md']

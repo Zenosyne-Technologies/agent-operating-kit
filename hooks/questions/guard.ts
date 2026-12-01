@@ -268,6 +268,18 @@ function expansion(text: string, ctx: Ctx, subHot: SubHot, depth: number): { alt
   return { alts, hot }
 }
 
+/**
+ * A `$( … )` or backtick in a write target is hot when its text names the folder, or names the
+ * `.marvin` directory itself (`$(cd .marvin && pwd)`). A mere mention (`$(ls .marvin/runs)`) is not.
+ */
+const subNames: SubHot = inner =>
+  namesFolder(inner) ||
+  splitTokens(inner).some(tok => {
+    const segs = squash(norm(mask(tok)))
+    const last = segs[segs.length - 1]
+    return last !== undefined && !hasExp(last) && endsAs(last, MARVIN)
+  })
+
 /** The word with every expansion masked as OPQ (no context: each one could be anything). */
 const mask = (raw: string): string => expand(raw, EMPTY, () => false).variants[0]!
 
@@ -311,7 +323,7 @@ const underFolder = (raw: string, cwd: string, worktrees: string[], ctx: Ctx = E
   if (raw === '') return false
   // The command names the directory and writes to a path that is only unassigned variables: refuse it.
   if (ctx.namesDir && unboundVars(raw, ctx)) return true
-  const { variants, hot } = expand(raw, ctx, mentions)
+  const { variants, hot } = expand(raw, ctx, subNames)
   if (hot) return true
   const c = norm(cwd)
   return variants.some(v => {
@@ -330,7 +342,7 @@ const underFolder = (raw: string, cwd: string, worktrees: string[], ctx: Ctx = E
 /** True when the path is the folder's parent `.marvin`, a worktree root, or anything above one. */
 const isAncestor = (raw: string, cwd: string, worktrees: string[], ctx: Ctx = EMPTY): boolean => {
   if (raw === '') return false
-  const { variants, hot } = expand(raw, ctx, mentions)
+  const { variants, hot } = expand(raw, ctx, subNames)
   if (hot) return true
   return variants.some(v => {
     const p = norm(v)
@@ -363,20 +375,24 @@ const isExecutor = (words: string[]) => {
 
 /** For each heredoc on a header line, in order: whether its body is executed (fed to a shell or interpreter, here or down the pipe). */
 function executedFlags(header: string): boolean[] {
-  const segs: { words: string[]; pipe: boolean }[] = []
+  const segs: { words: string[]; pipe: boolean; docs: number }[] = []
   let cur: string[] = []
-  for (const t of tokenize(header)) {
-    if (t.kind === 'word') cur.push(t.text)
+  let docs = 0
+  const toks = tokenize(header)
+  toks.forEach((t, k) => {
+    // A heredoc's delimiter is the redirect's target, not a word of the command.
+    if (t.kind === 'word' && !(toks[k - 1]?.kind === 'redir' && toks[k - 1]!.text.startsWith('<<'))) cur.push(t.text)
+    else if (t.kind === 'redir' && (t.text === '<<' || t.text === '<<-')) docs++
     else if (t.kind === 'sep') {
-      segs.push({ words: cur, pipe: t.text === '|' })
+      segs.push({ words: cur, pipe: t.text === '|', docs })
       cur = []
+      docs = 0
     }
-  }
-  segs.push({ words: cur, pipe: false })
+  })
+  segs.push({ words: cur, pipe: false, docs })
   const flags: boolean[] = []
   segs.forEach((seg, i) => {
-    for (const w of seg.words) {
-      if (!w.startsWith('<<') || w.startsWith('<<<')) continue
+    for (let d = 0; d < seg.docs; d++) {
       let j = i
       let run = isExecutor(segs[j]!.words)
       while (!run && segs[j]!.pipe && j + 1 < segs.length) run = isExecutor(segs[++j]!.words)
@@ -460,8 +476,10 @@ function prepare(src: string): { text: string; subs: string[]; bodies: Body[] } 
       i++
       stack.push({ m: 'a', depth: 2 })
       continue
-    } else if (c === '(') stack.push({ m: 'p' })
-    else if (c === ')' && top.m === 'p') {
+    } else if (c === '(') {
+      // A process substitution `<( … )` / `>( … )` is a command of its own, like `$( … )`.
+      stack.push(/[<>]$/.test(out) ? { m: 'p', from: out.length + 1 } : { m: 'p' })
+    } else if (c === ')' && top.m === 'p') {
       if (top.from !== undefined) subs.push(out.slice(top.from))
       stack.pop()
     } else if (c === '<' && src[i + 1] === '<' && src[i + 2] === '<') {
@@ -563,9 +581,26 @@ export const dequoted = (command: string): string =>
 
 type Tok = { kind: 'word' | 'sep' | 'redir'; text: string }
 
-const REDIRS = ['&>>', '&>', '>>', '>|', '>']
+const REDIRS = ['&>>', '&>', '>>', '>&', '>|', '>']
+// Input redirects; `<>` opens its target for writing too.
+const IN_REDIRS = ['<<<', '<<-', '<<', '<>', '<&', '<']
 
-/** Words, command separators and output redirects of a command string; quotes and backslashes honoured. */
+/** End of the double-quoted string opening at `s[i]`: a `"` inside `$( … )` or a backtick does not close it. */
+const dqEnd = (s: string, i: number): number => {
+  for (let j = i + 1; j < s.length; j++) {
+    const c = s[j]!
+    if (c === '\\') j++
+    else if (c === '"') return j
+    else if (c === '`' || (c === '$' && (s[j + 1] === '(' || s[j + 1] === '{'))) j = expEnd(s, j) - 1
+  }
+  return s.length
+}
+
+/**
+ * Words, command separators and redirects of a command string; quotes and backslashes honoured.
+ * Only an unquoted `<` or `>` is a redirect. An expansion (`$( … )`, `${ … }`, a backtick) or a
+ * process substitution (`<( … )`, `>( … )`) stays inside its word, nested ones included.
+ */
 const tokenize = (src: string): Tok[] => {
   const toks: Tok[] = []
   let word = ''
@@ -600,7 +635,7 @@ const tokenize = (src: string): Tok[] => {
       dollar = false
       i = j
     } else if (c === "'" || c === '"') {
-      const end = src.indexOf(c, i + 1)
+      const end = c === '"' ? dqEnd(src, i) : src.indexOf(c, i + 1)
       const stop = end === -1 ? src.length : end
       let body = src.slice(i + 1, stop)
       if (c === '"') body = body.replace(/\\(["\\$`])/g, '$1')
@@ -620,9 +655,28 @@ const tokenize = (src: string): Tok[] => {
       }
       dollar = false
       i++
+    } else if (c === '`' || (c === '$' && (src[i + 1] === '(' || src[i + 1] === '{')) || ((c === '<' || c === '>') && src[i + 1] === '(')) {
+      // One word, not a separator: the substitution's own commands are checked from `prepare`'s list.
+      const end = expEnd(src, i)
+      word += src.slice(i, end)
+      has = true
+      digits = false
+      seam = false
+      dollar = false
+      i = end - 1
     } else if (c === ' ' || c === '\t' || c === '\r') {
       flush()
-    } else if (c === '\n' || c === ';' || c === '(' || c === ')' || c === '`' || (c === '{' && !has && /\s/.test(src[i + 1] ?? ' '))) {
+    } else if (c === '<') {
+      // `0<file`, `0<&-`: the file descriptor digit belongs to the redirect, not to a word.
+      if (has && digits) {
+        word = ''
+        has = false
+      }
+      flush()
+      const redir = IN_REDIRS.find(r => src.startsWith(r, i))!
+      toks.push({ kind: 'redir', text: redir })
+      i += redir.length - 1
+    } else if (c === '\n' || c === ';' || c === '(' || c === ')' || (c === '{' && !has && /\s/.test(src[i + 1] ?? ' '))) {
       flush()
       toks.push({ kind: 'sep', text: c })
     } else if (c === '|' || c === '&') {
@@ -670,7 +724,8 @@ const ansiC = (s: string): string =>
       return n <= 0x10ffff ? String.fromCodePoint(n) : ''
     }
     if (/^[0-7]/.test(e)) return String.fromCharCode(parseInt(e, 8) & 0xff)
-    if (e[0] === 'c' && e.length === 2) return String.fromCharCode(e.charCodeAt(1) & 31)
+    // `\cX` is a control character: read it as an expansion (anything) rather than guess.
+    if (e[0] === 'c' && e.length === 2) return OPQ
     return ANSI[e] ?? e
   })
 
@@ -744,11 +799,6 @@ function context(toks: Tok[], text: string, parent: Ctx): Ctx {
     else if (t.kind === 'sep') flush(t)
   }
   flush()
-  // The tokenizer cuts an unquoted `V=$(…)` or backtick value short: read the whole substitution from the text.
-  for (const m of text.matchAll(/(?:^|[^A-Za-z0-9_$])([A-Za-z_][A-Za-z0-9_]*)="?(?=\$\(|`)/g)) {
-    const at = m.index + m[0].length
-    give(m[1]!, text.slice(at, expEnd(text, at)))
-  }
   // A name used as a bare word (`read V`, `printf -v V`, `mapfile V`, `getopts o V`) may be bound by it.
   for (const w of bareWords) if (!values.has(w)) unknown.add(w)
   const namesDir = words.some(w =>
@@ -887,26 +937,17 @@ const indirect = (words: string[]): boolean => {
   return INTERPRETERS.test(cmd)
 }
 
-/**
- * A simple command's words without its input redirects (`< f`, `<<< s`, `<<EOF`, `<&3`), which the
- * tokenizer leaves as words: their targets are no arguments. (`<>` reaches here as `<`; its `>` is
- * a redirect of its own, and that target is checked as a write.)
- */
-const inputs = (words: string[]): string[] => {
-  const args: string[] = []
-  for (let i = 0; i < words.length; i++) {
-    const m = /^[0-9]*(<<<|<<-?|<&|<)([\s\S]*)$/.exec(words[i]!)
-    if (m === null) args.push(words[i]!)
-    else if (m[2] === '') i++
-  }
-  return args
-}
-
 const MAX_DIRS = 16
 
-/** The directories a `cd` to `target` could land in, from each current one. A target that could hold the folder lands in it. */
-const cdTo = (target: string, dirs: string[], ctx: Ctx): string[] => {
-  const { variants, hot } = expand(target, ctx, mentions)
+/**
+ * The directories a `cd`/`pushd`/`popd` could land in, from each current one. A target that could
+ * hold the folder lands in it. A step back (`cd -`, `popd`, a bare `pushd`, `pushd +N`) or a bare
+ * `cd` could be any directory the command has been in: every one of them. (`cd ~-` and
+ * `cd "$OLDPWD"` are expansions: an opaque directory, so a relative `questions/…` pairs with it.)
+ */
+const cdTo = (head: string, target: string | undefined, dirs: string[], seen: Set<string>, ctx: Ctx): string[] => {
+  if (target === undefined || target === '-' || /^[+-][0-9]+$/.test(target)) return [...seen].slice(0, MAX_DIRS)
+  const { variants, hot } = expand(target, ctx, subNames)
   const next = dirs.flatMap(d => [...variants.map(v => resolve(norm(v), d)), ...(hot ? [`${d}/${QUESTIONS_DIR}`] : [])])
   const unique = [...new Set(next)]
   return unique.length <= MAX_DIRS ? unique : [...unique.slice(0, MAX_DIRS - 1), `${dirs[0]}/${QUESTIONS_DIR}`]
@@ -916,12 +957,17 @@ function bashWrites(command: string, cwd: string, wts: string[], depth = 0, pare
   const { text, subs, bodies } = prepare(command)
   const toks = tokenize(text)
   const ctx = context(toks, text, parent)
-  if (depth < 4 && subs.some(s => bashWrites(s, cwd, wts, depth + 1, ctx))) return true
-  for (const b of bodies) {
-    if (b.exec && namesFolder(dequote(b.text), [cwd], ctx)) return true
-    // An unquoted delimiter lets bash run the body's substitutions.
-    if (!b.quoted && bodySubs(b.text).some(s => namesFolder(dequote(s), [cwd], ctx) || (depth < 4 && bashWrites(s, cwd, wts, depth + 1, ctx)))) return true
+  // Substitutions and heredoc bodies run in a directory the scan below may change: read them from every one it reaches.
+  const inner = (dirs: string[]) => {
+    if (depth < 4 && subs.some(s => dirs.some(d => bashWrites(s, d, wts, depth + 1, ctx)))) return true
+    for (const b of bodies) {
+      if (b.exec && namesFolder(dequote(b.text), dirs, ctx)) return true
+      // An unquoted delimiter lets bash run the body's substitutions.
+      if (!b.quoted && bodySubs(b.text).some(s => namesFolder(dequote(s), dirs, ctx) || (depth < 4 && dirs.some(d => bashWrites(s, d, wts, depth + 1, ctx))))) return true
+    }
+    return false
   }
+  if (inner([cwd])) return true
   let words: string[] = []
   let dirs = [norm(cwd)]
   const seen = new Set(dirs)
@@ -937,7 +983,7 @@ function bashWrites(command: string, cwd: string, wts: string[], depth = 0, pare
     return refuse
   }
   const end = () => {
-    const done = inputs(words)
+    const done = words
     words = []
     if (done.length > 0 && dirs.some(d => commandWrites(done, d, wts, depth, ctx))) return true
     pipeline.push(...done)
@@ -945,9 +991,8 @@ function bashWrites(command: string, cwd: string, wts: string[], depth = 0, pare
     if (isWriter(done)) writer = true
     const w = strip(done)
     const head = w.length > 0 ? base(w[0]!) : ''
-    const to = positional(w.slice(1))[0]
-    if ((head === 'cd' || head === 'pushd') && to !== undefined) {
-      dirs = cdTo(to, dirs, ctx)
+    if (head === 'cd' || head === 'pushd' || head === 'popd') {
+      dirs = cdTo(head, positional(w.slice(1))[0], dirs, seen, ctx)
       for (const d of dirs) seen.add(d)
     }
     return false
@@ -961,13 +1006,16 @@ function bashWrites(command: string, cwd: string, wts: string[], depth = 0, pare
     } else {
       const target = toks[i + 1]
       if (target?.kind === 'word') {
-        if (!target.text.startsWith('&') && dirs.some(d => underFolder(target.text, d, wts, ctx))) return true
+        // An output redirect (and `<>`, which opens for writing) writes its target; a `<`, `<<<`, `<&`, heredoc only reads it.
+        const writes = !t.text.startsWith('<') || t.text === '<>'
+        if (writes && !target.text.startsWith('&') && dirs.some(d => underFolder(target.text, d, wts, ctx))) return true
         // The redirect's target is not an argument: `cp x .marvin/questions/Q 2>/dev/null` still copies into the folder.
         i++
       }
     }
   }
   if (end() || close()) return true
+  if (inner([...seen].filter(d => d !== norm(cwd)))) return true
   // A substitution can build the path of a write command out of sight: refuse when it names the folder.
   return writer && subs.some(s => namesFolder(dequote(s), [...seen], ctx))
 }
