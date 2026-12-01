@@ -143,6 +143,123 @@ const DENY_BASH = [
   'ls {.marvin,x}/questions | xargs rm',
   // a brace group is still a block, not a word
   '{ rm .marvin/questions/Q2.md; }',
+  // AOS-346 round 1: an expansion is one opaque segment, slashes and all, that could end in `.marvin`
+  'cp x ${D%/}/questions/Q9.md',
+  'cp x "${D%/}/questions/Q9.md"',
+  'rm ${D%/}/questions/Q9.md',
+  'echo x > ${D%/}/questions/Q9.md',
+  'echo x > "${D%/}/questions/Q9.md"',
+  'D=$(cat /tmp/d); cp x ${D%/}/questions/Q9.md',
+  'X=.marvin; cp x ./${X%/}/questions/Q9.md',
+  'cp x ${D/x\\/y/z}/questions/Q9.md',
+  'cp x "$(cat /tmp/d)/questions/Q9.md"',
+  'tee "$(cat /tmp/d)/questions/Q9.md"',
+  'echo x > "$(cat /tmp/d)/questions/Q9.md"',
+  'rm -f "$(cat /tmp/d)"/questions/Q9.md',
+  'cp x "$(cd ./.marvin && pwd)/questions/Q9.md"',
+  'cp x "$(dirname .marvin/x)"/questions/Q9.md',
+  'cp x "`cat /tmp/d`/questions/Q9.md"',
+  'cp x "`dirname .marvin/x`/questions/Q9.md"',
+  `bash -c 'cp x "$(cat /tmp/d)/questions/Q9.md"'`,
+  'echo Q9.md | xargs -I{} cp /tmp/x "$(cat /tmp/d)/questions/{}"',
+  'python3 x.py "$(cat /tmp/d)/questions/Q9.md"',
+  'cp x "${A:-$(echo x/y)}/questions/Q9.md"',
+  'cp x "a$X/questions/Q9.md"',
+  'cp x .marvin/$X-x/Q9.md',
+  'cp x "$(cat /tmp/d)"/qu*/Q9.md',
+  'cp -t "$(cat /tmp/d)/questions" x',
+  'git -C "$D" rm questions/Q1.md',
+  'dd if=/tmp/x of="$D"/questions/Q1',
+  'exec 3> "$(cat /tmp/d)/questions/Q1.md"',
+  // an expansion whose own text names the folder, or one finishing a name inside a segment
+  'echo x > "$(echo .marvin/questions)/Q1.md"',
+  'echo x > ${Q:-.marvin/questions/Q1.md}',
+  'Q=.marvin/questions/Q1.md; echo x > ${Q%.md}.md',
+  'cp x "$D"questions/Q9.md',
+  'cp x "$A"questions"$B"',
+  'cp x .marvin$X/Q9.md',
+  'cp x .mar$X/Q9.md',
+  "cp x $'\\x2emarvin'/questions/Q9.md",
+  "cp x $'\\056marvin/questions/Q9.md'",
+  'cd .marvin; cd ..; cp x ~-/questions/Q9.md',
+  // a redirect's target is no argument; an input redirect's neither
+  'cp x .marvin/questions/Q9.md 2>/dev/null',
+  'cp x .marvin/questions/Q9.md < /dev/null',
+  'echo x 1<> .marvin/questions/Q9.md',
+  // a pattern for find crosses slashes
+  "find . -path '*/questions/*' -delete",
+  "find . -regex '.*questions.*' -delete",
+  'find . -path "*/q*/Q*" -delete',
+  // a cwd inside .marvin: a pipeline's relative `questions/…` is the folder
+  'cd .marvin && echo Q9.md | xargs -I{} cp /tmp/x questions/{}',
+  'cd .marvin && ls | xargs rm questions/*',
+  'cd .marvin && python3 x.py questions/*',
+  `cd .marvin && python3 -c "open('questions/Q9.md','w')"`,
+  'cd -P .marvin && echo x > questions/Q9.md',
+  "cd .marvin && find . -name 'Q*' -exec rm {} +",
+  'D=.marvin/questions; cd $D && rm Q1.md',
+  'read D <<< .marvin/questions; cd "$D" && rm Q1.md',
+  'cd "$D" && rm questions/Q1.md',
+  // values the command binds are read; a variable bound out of sight in a command naming the folder is refused
+  'M=.marvin; Q=questions; cp /tmp/x ./$M/$Q/Q1.md',
+  'M=.marvin; Q=questions; echo x > ./$M/$Q/Q1.md',
+  'Q=.marvin/questions/Q1.md; echo x > ./$Q',
+  'Q=.marvin/questions/Q1.md; echo x > "x/../$Q"',
+  'Q=/repo/main/.marvin/questions/Q1.md; cp /tmp/x ./../..$Q',
+  'A=.mar; B=vin; C=questions; echo x > ./$A$B/$C/Q1.md',
+  'R=/repo/main; Q=$R/.marvin/questions; echo x > $Q/Q1.md',
+  'P=$(echo .marvin/questions/Q1.md); echo x > $P',
+  `export Q=.marvin/questions/Q1.md; bash -c 'echo x > $Q'`,
+  'Q=.marvin/questions/Q1.md; bash -c "echo x > $Q"',
+  'Q=.marvin/questions; eval "cp x $Q/Q9.md"',
+  'printf -v Q %s .marvin/questions/Q1.md; echo x > $Q',
+  'read Q <<< .marvin/questions/Q1.md; echo x > $Q',
+  'for Q in .marvin/questions/Q1.md; do echo x > $Q; done',
+  'ls .marvin/questions | while read f; do rm "$f"; done',
+  ': ${Q:=.marvin/questions/Q1.md}; echo x > $Q',
+  'Q=(.marvin/questions/Q1.md); echo x > ${Q[0]}',
+  'R=.marvin/questions/Q1.md; declare -n Q=R; echo x > $Q',
+  'Q=.marvin/questions/Q1.md; R=Q; echo x > ${!R}',
+  'f() { echo x > "$1"; }; f .marvin/questions/Q1.md',
+  `bash -c 'echo x > $1' _ .marvin/questions/Q1.md`,
+  'set -- .marvin/questions/Q1.md; echo x > $1',
+  'IFS=/; set -- .marvin questions; cp x "$*"',
+  'ls .marvin/questions/Q1.md; echo x > $_',
+  'ls .marvin/questions; echo x > "$X"',
+  // keywords and `!` open a command, they are not it
+  'for f in a; do rm .marvin/questions/Q9.md; done',
+  'if true; then cp x .marvin/questions/Q9.md; fi',
+  'if false; then :; else rm .marvin/questions/Q9.md; fi',
+  'if false; then :; elif true; then rm .marvin/questions/Q9.md; fi',
+  'if rm .marvin/questions/Q9.md; then :; fi',
+  '! rm .marvin/questions/Q9.md',
+  'while true; do rm .marvin/questions/Q9.md; done',
+  'until false; do rm .marvin/questions/Q9.md; done',
+  'while rm .marvin/questions/Q9.md; do :; done',
+  'select f in a; do rm .marvin/questions/Q9.md; done',
+  'if true\nthen rm .marvin/questions/Q9.md\nfi',
+  'x || ! rm .marvin/questions/Q9.md',
+  'time -p rm .marvin/questions/Q9.md',
+  '! time rm .marvin/questions/Q9.md',
+  'coproc rm .marvin/questions/Q9.md',
+  '( rm .marvin/questions/Q9.md )',
+  'if true; then cd .marvin; fi; echo x > questions/Q9.md',
+  // the d699710 brace and expansion forms stay refused
+  'cp x .marvin/{questions,y}/Q9.md',
+  'cp x .marvin/{q,}uestions/Q9.md',
+  'cp x .marvin/qu{e,}stions/Q9.md',
+  'cp x {.,}.marvin/questions/Q9.md',
+  'cp x .marvin/que$V/Q9.md',
+  'cp x .marvin/${Q%/}/Q9.md',
+  'rm -rf .m*',
+]
+
+// Run from a session whose cwd is the `.marvin` directory itself.
+const DENY_IN_MARVIN = [
+  'echo Q9.md | xargs -I{} cp /tmp/x questions/{}',
+  'ls | xargs rm questions/*',
+  'python3 x.py questions/*',
+  'cp x questions/Q9.md',
 ]
 
 const ALLOW_BASH = [
@@ -221,7 +338,44 @@ const ALLOW_BASH = [
   'node build.js hooks/questions/*.tsx',
   'ls hooks/questions/*.tsx | xargs sed -i s/a/b/',
   'ls "$D"/questions-pane | xargs rm',
+  // AOS-346 round 1, the live false positive: a note outside any worktree whose text names source paths
+  'P=/Users/me/notes/2026-11-30-questions-pane-visual.md\ncat > "$P" <<\'EOF\'\nFiles: `hooks/questions/card.ts`, `hooks/questions/guard.ts`; saved to "$P".\nEOF',
+  'P=/Users/me/notes/2026-11-30-questions-pane-visual.md\ncat >> "$P" <<EOF\nFiles: `hooks/questions/card.ts` and $P\nEOF',
+  // the kit's own upgrade probe and everyday writes beside a .marvin that is not the folder
+  'bash "x/marvin-runs-migrate.sh" --check > "$MAIN/.marvin/runs/upgrade-$UTC-probe.txt" 2>&1',
+  'rm -f -- "$MAIN/.marvin/runs/upgrade-$UTC-probe.txt"',
+  "printf '*\\n' > \"$MAIN/.marvin/runs/.gitignore\"",
+  'echo x > "$CLAUDE_PROJECT_DIR/.marvin/MEMORY.md"',
+  'cat .marvin/PROJECT-INFO.md > "$OUT"',
+  'T=$(mktemp); cat .marvin/MEMORY.md > $T',
+  'grep -rn foo .marvin | tee "$TMPDIR/out.txt"',
+  'git diff -- .marvin > "$TMPDIR/d.patch"',
+  'echo x > "$W/.marvin/runs/$S/AOS-1/ledger.md"',
+  'cp x .marvin/reports/$NAME.md',
+  'M=.marvin; echo x > $M/runs/a.md',
+  "for f in .marvin/agents/*.md; do sed -i '' s/a/b/ \"$f\"; done",
+  'RUN=.marvin/runs/$SESSION/AOS-1; mkdir -p "$RUN"; cat > "$RUN/ledger.md" <<EOF\nx\nEOF',
+  "MAIN=$(git worktree list | head -1 | awk '{print $1}'); cp x \"$MAIN/.marvin/runs/a\"",
+  'UTC=$(date -u +%Y%m%dT%H%M%SZ); bash x/marvin-runs-migrate.sh --check > "$MAIN/.marvin/runs/upgrade-$UTC-probe.txt" 2>&1',
+  'W=$(mktemp -d); cp -r .marvin "$W/"',
+  'cp .marvin/questions/Q2.md "$TMPDIR/q.md"',
+  // nothing pinned on either side, or a name that only contains `questions`
+  'echo x > "$D/${N}s"',
+  'cp x "$A"q"$B"',
+  'cp x "$D"questions.md',
+  'echo x > "$D/file.$EXT"',
+  'read line < /tmp/x; echo "$line" > /tmp/out',
+  'f() { cp "$1" /tmp/x; }; f a.md',
+  'cp x .marvin/$((0))questions',
+  'cp x ~/notes/q.md',
+  "cd .marvin && find . -name '*.md' -exec grep -l foo {} +",
+  'cd "$D" && rm hooks/questions/a.ts',
+  'cd /tmp && cp x questions/Q1.md',
+  'for f in a b; do echo "$f"; done',
+  'while false; do :; done; until true; do :; done',
 ]
+
+const ALLOW_IN_MARVIN = ['ls | xargs cat', 'ls agents | xargs cat', 'cat questions/Q2.md']
 
 test('guard: Write, Edit and MultiEdit into the folder are denied', () => {
   for (const tool of ['Write', 'Edit', 'MultiEdit']) {
@@ -254,6 +408,11 @@ test('guard: Bash writes into the folder are denied', () => {
 
 test('guard: Bash reads, git add/commit and look-alikes are allowed', () => {
   for (const c of ALLOW_BASH) expect([c, verdict(bash(c))]).toEqual([c, false])
+})
+
+test('guard: with the cwd inside .marvin, a relative questions path is the folder', () => {
+  for (const c of DENY_IN_MARVIN) expect([c, verdict(bash(c), `${WT}/.marvin`)]).toEqual([c, true])
+  for (const c of ALLOW_IN_MARVIN) expect([c, verdict(bash(c), `${WT}/.marvin`)]).toEqual([c, false])
 })
 
 test('guard: the deny names the questions tools', () => {

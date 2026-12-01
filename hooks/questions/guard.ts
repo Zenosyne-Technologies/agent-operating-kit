@@ -15,43 +15,39 @@ export const GUARD_DENY =
 
 const GIT_TIMEOUT_MS = 3000
 const SEGMENTS = QUESTIONS_DIR.split('/')
+const [MARVIN, QUESTIONS] = SEGMENTS as [string, string]
+
+// One opaque expansion (`$V`, `${…}`, `$(…)`, a backtick) once masked: it may stand for anything, slashes included.
+const OPQ = '\u0001'
+const hasExp = (s: string) => s.includes(OPQ)
 
 const isAbs = (p: string) => p.startsWith('/') || /^[A-Za-z]:\//.test(p)
 
-/** Segments of a path with `.` and empty ones dropped; `..` pops when it can, else stays (relative). */
+/** Segments of a masked path with `.` and empty ones dropped; `..` pops when it can, else stays (relative). */
 const squash = (p: string): string[] => {
   const out: string[] = []
   for (const s of p.split('/')) {
     if (s === '' || s === '.') continue
     if (s === '..' && out.length > 0 && out[out.length - 1] !== '..') {
       // The parent of an expansion is unknown (`$X/..` may be `.marvin`): keep an unknown segment, never pop it.
-      if (hasExp(out[out.length - 1]!)) out[out.length - 1] = '$'
+      if (hasExp(out[out.length - 1]!)) out[out.length - 1] = OPQ
       else out.pop()
     } else out.push(s)
   }
   return out
 }
 
-const hasExp = (s: string) => /[$`]/.test(s)
-
 const resolve = (p: string, cwd: string): string => {
   const abs = isAbs(p) ? p : `${cwd}/${p}`
   return (abs.startsWith('/') ? '/' : '') + squash(abs).join('/')
 }
 
-/** Regex source for a segment once the shell has expanded it: a glob, a variable, a substitution or a brace list stands for what it could become. */
+/** Regex source for a masked segment once the shell has expanded it: a glob, an expansion or a brace list stands for what it could become. */
 const segRe = (s: string): string => {
   let re = ''
   for (let i = 0; i < s.length; i++) {
     const c = s[i]!
-    if (c === '$' || c === '`') {
-      if (c === '`') i = s.indexOf('`', i + 1) === -1 ? s.length : s.indexOf('`', i + 1)
-      else if (s[i + 1] === '{' || s[i + 1] === '(') {
-        const e = s.indexOf(s[i + 1] === '{' ? '}' : ')', i)
-        i = e === -1 ? s.length : e
-      } else while (i + 1 < s.length && /[a-z0-9_@#!]/.test(s[i + 1]!)) i++
-      re += '.*'
-    } else if (c === '*') re += '.*'
+    if (c === OPQ || c === '*') re += '.*'
     else if (c === '?') re += '.'
     else if (c === '[') {
       const e = s.indexOf(']', i + 1)
@@ -73,76 +69,287 @@ const segRe = (s: string): string => {
         re += `(?:${parts.map(segRe).join('|')})`
         i = closed
       }
-    } else re += c.replace(/[.+^()|\\}{]/g, '\\$&')
+    } else re += c.replace(/[.+^$()|\\}{]/g, '\\$&')
   }
   return re
 }
 
-/** A path segment equals `name`, or could once expanded (`q*`, `.m*`, `$Q`, `{questions,x}`). */
+/** A masked segment equals `name`, or could once expanded (`q*`, `.m*`, `{questions,x}`, an expansion). */
 const couldBe = (seg: string, name: string): boolean => {
   if (seg === name) return true
-  if (!/[$`*?[{]/.test(seg)) return false
+  if (!/[\u0001*?[{]/.test(seg)) return false
   try {
     return new RegExp(`^${segRe(seg)}$`).test(name)
   } catch {
-    return false
+    return true
   }
 }
 
-/** A segment that is nothing but an expansion: it stands for anything, so beside another one it says nothing. */
-const bare = (s: string) => s === '$' || /^\$(\{[^}]*\}|\([^)]*\)|[a-z0-9_@#!]+)$/.test(s) || /^`[^`]*`$/.test(s)
+/**
+ * The LAST path component this segment expands to could be `name`. An expansion may hold
+ * slashes, so only what follows the last one is pinned (`a$X` may end in `.marvin`). A plain
+ * glob must open with a dot to match a dot-name; a brace list beside an expansion could be anything.
+ */
+const endsAs = (s: string, name: string): boolean => {
+  const k = s.lastIndexOf(OPQ)
+  if (k === -1) return s === name || ((s.startsWith('.') || s.includes('{')) && couldBe(s, name))
+  return s.includes('{') || couldBe(s.slice(k), name)
+}
+
+/** The FIRST path component this segment expands to could be `name`: only what precedes the first expansion is pinned. */
+const startsAs = (s: string, name: string): boolean => {
+  const k = s.indexOf(OPQ)
+  if (k === -1) return couldBe(s, name)
+  return s.includes('{') || couldBe(s.slice(0, k + 1), name)
+}
+
+/** A segment that is nothing but expansions: it stands for anything, so beside another one it says nothing. */
+const bare = (s: string) => s !== '' && [...s].every(c => c === OPQ)
 
 /**
- * The adjacent `.marvin`, `questions` segments. Either may be a glob or a brace list; the
- * first a literal, a dot-glob or an expansion, the second an expansion too. Two bare
- * expansions side by side (`$D/$F`) are not a pair: only a `.marvin` or a `questions`
- * that is written out, or glob-shaped, makes one.
+ * Adjacent segments that could expand to `.marvin` then `questions`. Where the first ends in an
+ * expansion and the second opens with one (`$D/$F`, `$D/${N}s`) nothing is pinned, so it is not a
+ * pair: only a `.marvin` or a `questions` written out (or glob- or brace-shaped) on one side makes one.
  */
 const hasPair = (segs: string[]) =>
   segs.some((a, i) => {
     const b = segs[i + 1]
-    if (b === undefined || (bare(a) && bare(b))) return false
-    const first = a === SEGMENTS[0] || ((a.startsWith('.') || /[$`{]/.test(a)) && couldBe(a, SEGMENTS[0]!))
-    return first && couldBe(b, SEGMENTS[1]!)
+    if (pairWithin(a)) return true
+    return b !== undefined && !(a.endsWith(OPQ) && b.startsWith(OPQ)) && endsAs(a, MARVIN) && startsAs(b, QUESTIONS)
   })
 
-// A path that opens with a variable can be anything, an absolute path into the folder included.
-const OPEN_VAR = /^\$(\{|[a-z0-9_@#!])/
+/**
+ * One segment that holds an expansion could hold the pair itself: a written-out `questions`
+ * between expansions or after one (`"$D"questions`, `"$A"questions"$B"`: the first ending in
+ * `.marvin/`), or a dot-name an expansion could finish as `.marvin` before going on (`.mar$X`,
+ * `.marvin$X`). A bare expansion alone says nothing.
+ */
+const pairWithin = (s: string): boolean => {
+  if (!hasExp(s) || bare(s)) return false
+  const [head, ...after] = s.split(OPQ)
+  return after.some(p => p !== '' && couldBe(p, QUESTIONS)) || (head!.length >= 2 && head!.startsWith('.') && couldBe(head + OPQ, MARVIN))
+}
 
-/** True when the path (the folder itself or anything below it) is in a worktree's questions folder. Case-insensitive. */
-const underFolder = (raw: string, cwd: string, worktrees: string[], tainted = false): boolean => {
-  const p = raw.replace(/\\/g, '/').toLowerCase()
-  if (p === '') return false
-  const full = resolve(p, cwd.replace(/\\/g, '/').toLowerCase())
-  for (const wt of worktrees) {
-    const folder = `${resolve(wt.replace(/\\/g, '/').toLowerCase(), '/')}/${QUESTIONS_DIR}`
-    if (full === folder || full.startsWith(`${folder}/`)) return true
+// ── expansions ───────────────────────────────────────────────────────────────
+
+/** What the command itself binds, and what it names: the context a path is expanded in. */
+type Ctx = {
+  /** Literal values a variable is assigned (`V=x`, `for V in x y`), each a candidate. */
+  values: Map<string, string[]>
+  /** Variables bound by a form whose value cannot be read (`read V`, `printf -v V`, `V+=`, `${V:=x}`, arrays, namerefs). */
+  unknown: Set<string>
+  /** The command mentions `marvin` or `questions`, or a glob that could be one. */
+  mentions: boolean
+  /** A word names the `.marvin` directory or the questions folder itself (`ls .marvin`). */
+  namesDir: boolean
+}
+
+const EMPTY: Ctx = { values: new Map(), unknown: new Set(), mentions: false, namesDir: false }
+const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/
+const ASSIGN = /^([A-Za-z_][A-Za-z0-9_]*)(\[[^\]]*\])?(\+?)=/
+const MAX_VARIANTS = 64
+
+/** End (exclusive) of the expansion at `s[i]` (a `$` or a backtick); nested `${ }`, `$( )`, backticks and quotes honoured; unbalanced runs to the end. */
+const expEnd = (s: string, i: number): number => {
+  if (s[i] === '`') {
+    for (let j = i + 1; j < s.length; j++) {
+      if (s[j] === '\\') j++
+      else if (s[j] === '`') return j + 1
+    }
+    return s.length
   }
-  // A path that is a variable (or opens with one) cannot be resolved: when the command also names `.marvin`, refuse it.
-  if (tainted && OPEN_VAR.test(p)) return true
-  // An expansion or glob is refused only where it could stand for `.marvin` or `questions` of the pair.
-  return hasPair(squash(p)) || hasPair(squash(full))
+  const open = s[i + 1]
+  if (open !== '(' && open !== '{') {
+    if (/[A-Za-z_]/.test(open ?? '')) {
+      let j = i + 2
+      while (j < s.length && /[A-Za-z0-9_]/.test(s[j]!)) j++
+      return j
+    }
+    return /[0-9@*#?$!_-]/.test(open ?? '') ? i + 2 : i + 1
+  }
+  const close = open === '(' ? ')' : '}'
+  let depth = 0
+  for (let j = i + 1; j < s.length; j++) {
+    const c = s[j]!
+    if (c === '\\') j++
+    else if (c === "'" || c === '"') {
+      const e = s.indexOf(c, j + 1)
+      if (e === -1) return s.length
+      j = e
+    } else if (c === '`' || (c === '$' && (s[j + 1] === '(' || s[j + 1] === '{'))) j = expEnd(s, j) - 1
+    else if (c === open) depth++
+    else if (c === close && --depth === 0) return j + 1
+  }
+  return s.length
+}
+
+/** The text could name `marvin` or `questions`: the words, or a glob segment that could be either. */
+const mentions = (text: string): boolean =>
+  /marvin|questions/i.test(text) ||
+  splitTokens(text).some(tok =>
+    squash(mask(tok).toLowerCase()).some(s => !hasExp(s) && /[*?[{]/.test(s) && (endsAs(s, MARVIN) || couldBe(s, QUESTIONS))),
+  )
+
+/** Whether a `$( … )` or backtick substitution is hot: its own text could hold the folder. */
+type SubHot = (inner: string) => boolean
+
+/**
+ * What a word could become once the shell expands it: every variant, an unknown expansion
+ * masked as OPQ, an assigned variable also tried with each value it is given. `hot` when an
+ * expansion could hold the folder on its own (a special or unreadably-bound variable in a
+ * command that mentions it, an operator expansion or substitution whose text names it).
+ */
+function expand(word: string, ctx: Ctx, subHot: SubHot, depth = 0): { variants: string[]; hot: boolean } {
+  // `~+` (the cwd), `~-` (the previous one) and `~user` are expansions too; a bare `~` is home.
+  const raw = word.replace(/^~(?=[+-]|[A-Za-z_])[^/]*/, OPQ)
+  let variants = ['']
+  let hot = false
+  const add = (alts: string[]) => {
+    const next = [...new Set(variants.flatMap(v => alts.map(a => v + a)))]
+    if (next.length <= MAX_VARIANTS) variants = next
+    else {
+      // Too many to try: refuse rather than guess.
+      hot = true
+      variants = [...new Set(variants.map(v => v + OPQ))]
+    }
+  }
+  let lit = ''
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i]!
+    if (c !== '$' && c !== '`') {
+      lit += c
+      continue
+    }
+    const end = expEnd(raw, i)
+    add([lit])
+    lit = ''
+    const r = expansion(raw.slice(i, end), ctx, subHot, depth)
+    hot ||= r.hot
+    add(r.alts)
+    i = end - 1
+  }
+  add([lit])
+  return { variants, hot }
+}
+
+function expansion(text: string, ctx: Ctx, subHot: SubHot, depth: number): { alts: string[]; hot: boolean } {
+  if (text.startsWith('`')) return { alts: [OPQ], hot: subHot(text.slice(1, text.endsWith('`') && text.length > 1 ? -1 : undefined)) }
+  if (text.startsWith('$(')) return { alts: [OPQ], hot: subHot(text.slice(2, text.endsWith(')') ? -1 : undefined)) }
+  let name = text.slice(1)
+  let op = ''
+  if (text.startsWith('${')) {
+    const inner = text.slice(2, text.endsWith('}') ? -1 : undefined)
+    const m = /^([#!]?)([A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!_-])?([\s\S]*)$/.exec(inner)!
+    // `${#V}` is a number; `${!V}` reads another variable by name, as unknown as a special.
+    if (m[1] === '#' && m[2] !== undefined && m[3] === '') return { alts: [OPQ], hot: false }
+    if (m[1] === '!') return { alts: [OPQ], hot: ctx.mentions || /marvin|questions/i.test(inner) }
+    name = m[2] ?? ''
+    op = m[3]!
+    if (name === '') return { alts: [OPQ], hot: /marvin|questions/i.test(inner) }
+  }
+  if (name === '') return { alts: [OPQ], hot: false }
+  // `$1`, `$@`, `$_` (the last word of the previous command) and the like are bound outside any assignment.
+  const unknown = !IDENT.test(name) || name === '_' || ctx.unknown.has(name)
+  const vals = ctx.values.get(name) ?? []
+  // `${V%/}`, `${V:-word}`, `${V/a/b}`: derived from the value or a word the text spells; refuse when either could hold the folder.
+  if (op !== '') return { alts: [OPQ], hot: /marvin|questions/i.test(op) || (unknown && ctx.mentions) || vals.some(v => /marvin|questions/i.test(v)) }
+  if (unknown) return { alts: [OPQ], hot: ctx.mentions }
+  const alts = [OPQ]
+  let hot = false
+  for (const v of vals) {
+    if (depth >= 3) {
+      hot ||= /marvin|questions/i.test(v)
+      continue
+    }
+    const r = expand(v, ctx, subHot, depth + 1)
+    alts.push(...r.variants)
+    hot ||= r.hot
+  }
+  return { alts, hot }
+}
+
+/** The word with every expansion masked as OPQ (no context: each one could be anything). */
+const mask = (raw: string): string => expand(raw, EMPTY, () => false).variants[0]!
+
+const norm = (s: string) => s.replace(/\\/g, '/').toLowerCase()
+
+/** Tokens of a text split at shell separators, an expansion (spaces and all) kept whole. */
+function splitTokens(text: string): string[] {
+  const out: string[] = []
+  let cur = ''
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!
+    if (c === '$' || c === '`') {
+      const end = expEnd(text, i)
+      cur += text.slice(i, end)
+      i = end - 1
+    } else if (/[\s'"=<>|&;()]/.test(c)) {
+      if (cur !== '') out.push(cur)
+      cur = ''
+    } else cur += c
+  }
+  if (cur !== '') out.push(cur)
+  return out
+}
+
+// A write target that is nothing but variables (`$X`, `"$D/$F"`): it can be anything.
+const WHOLLY_VAR = /^(?:\$(?:\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!_-])|\/)+$/
+const VAR_NAMES = /\$(?:\{[#!]?([A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!_-])|([A-Za-z_][A-Za-z0-9_]*)|([0-9@*#?$!_-]))/g
+
+/** A path of nothing but variables, one of them not assigned by the command itself (the environment's, or bound unreadably). */
+const unboundVars = (raw: string, ctx: Ctx): boolean => {
+  const p = raw.replace(/^(\.\/)+/, '')
+  if (!WHOLLY_VAR.test(p)) return false
+  return [...p.matchAll(VAR_NAMES)].some(m => {
+    const name = m[1] ?? m[2] ?? m[3]!
+    return !IDENT.test(name) || name === '_' || ctx.unknown.has(name) || !ctx.values.has(name)
+  })
+}
+
+/** True when the path (the folder itself or anything below it) is in a worktree's questions folder, or could be once expanded. Case-insensitive. */
+const underFolder = (raw: string, cwd: string, worktrees: string[], ctx: Ctx = EMPTY): boolean => {
+  if (raw === '') return false
+  // The command names the directory and writes to a path that is only unassigned variables: refuse it.
+  if (ctx.namesDir && unboundVars(raw, ctx)) return true
+  const { variants, hot } = expand(raw, ctx, mentions)
+  if (hot) return true
+  const c = norm(cwd)
+  return variants.some(v => {
+    const p = norm(v)
+    if (p === '') return false
+    const full = resolve(p, c)
+    for (const wt of worktrees) {
+      const folder = `${resolve(norm(wt), '/')}/${QUESTIONS_DIR}`
+      if (full === folder || full.startsWith(`${folder}/`)) return true
+    }
+    // An expansion or glob is refused only where it could stand for `.marvin` or `questions` of the pair.
+    return hasPair(squash(p)) || hasPair(squash(full))
+  })
 }
 
 /** True when the path is the folder's parent `.marvin`, a worktree root, or anything above one. */
-const isAncestor = (raw: string, cwd: string, worktrees: string[]): boolean => {
-  const p = raw.replace(/\\/g, '/').toLowerCase()
-  if (p === '') return false
-  const full = resolve(p, cwd.replace(/\\/g, '/').toLowerCase())
-  for (const wt of worktrees) {
-    let dir = resolve(wt.replace(/\\/g, '/').toLowerCase(), '/')
-    if (full === `${dir}/.marvin`) return true
-    for (;;) {
-      if (full === dir) return true
-      const up = dir.slice(0, dir.lastIndexOf('/'))
-      if (up === dir || dir === '' || dir === '/') break
-      dir = up === '' ? '/' : up
+const isAncestor = (raw: string, cwd: string, worktrees: string[], ctx: Ctx = EMPTY): boolean => {
+  if (raw === '') return false
+  const { variants, hot } = expand(raw, ctx, mentions)
+  if (hot) return true
+  return variants.some(v => {
+    const p = norm(v)
+    if (p === '') return false
+    const full = resolve(p, norm(cwd))
+    for (const wt of worktrees) {
+      let dir = resolve(norm(wt), '/')
+      if (full === `${dir}/.marvin`) return true
+      for (;;) {
+        if (full === dir) return true
+        const up = dir.slice(0, dir.lastIndexOf('/'))
+        if (up === dir || dir === '' || dir === '/') break
+        dir = up === '' ? '/' : up
+      }
     }
-  }
-  const last = squash(p).pop()
-  return last !== undefined && last === SEGMENTS[0]
+    const last = squash(p).pop()
+    return last !== undefined && !hasExp(last) && endsAs(last, MARVIN)
+  })
 }
-
 // ── Bash ─────────────────────────────────────────────────────────────────────
 
 type Mode = { m: 'u' | 's' | 'd' | 'p' | 'b' | 'a'; from?: number; depth?: number }
@@ -364,29 +571,54 @@ const tokenize = (src: string): Tok[] => {
   let word = ''
   let has = false
   let digits = true
+  // A quote or a backslash ends a variable name (`"$D"questions` is `$D` then `questions`): brace it so the name stays whole.
+  let seam = false
+  const join = (chunk: string) => {
+    if (/^[A-Za-z0-9_]/.test(chunk)) word = word.replace(/\$([A-Za-z_][A-Za-z0-9_]*)$/, '$${$1}')
+    word += chunk
+  }
   const flush = () => {
     if (has) toks.push({ kind: 'word', text: word })
     word = ''
     has = false
     digits = true
+    seam = false
+    dollar = false
   }
+  // The last character added was a bare `$`: a quote after it is `$'…'` (ANSI-C, escapes decoded) or `$"…"` (a plain string).
+  let dollar = false
   for (let i = 0; i < src.length; i++) {
     const c = src[i]!
-    if (c === "'" || c === '"') {
+    if (c === "'" && dollar) {
+      let j = i + 1
+      while (j < src.length && src[j] !== "'") j += src[j] === '\\' ? 2 : 1
+      word = word.slice(0, -1)
+      join(ansiC(src.slice(i + 1, Math.min(j, src.length))))
+      has = true
+      digits = false
+      seam = true
+      dollar = false
+      i = j
+    } else if (c === "'" || c === '"') {
       const end = src.indexOf(c, i + 1)
       const stop = end === -1 ? src.length : end
       let body = src.slice(i + 1, stop)
       if (c === '"') body = body.replace(/\\(["\\$`])/g, '$1')
-      word += body
+      if (dollar) word = word.slice(0, -1)
+      join(body)
       has = true
       digits = false
+      seam = true
+      dollar = false
       i = stop
     } else if (c === '\\' && i + 1 < src.length) {
       if (src[i + 1] !== '\n') {
-        word += src[i + 1]
+        join(src[i + 1]!)
         has = true
         digits = false
+        seam = true
       }
+      dollar = false
       i++
     } else if (c === ' ' || c === '\t' || c === '\r') {
       flush()
@@ -416,7 +648,10 @@ const tokenize = (src: string): Tok[] => {
       toks.push({ kind: 'redir', text: redir })
       i += redir.length - 1
     } else {
-      word += c
+      if (seam) join(c)
+      else word += c
+      seam = false
+      dollar = c === '$'
       has = true
       if (!/[0-9]/.test(c)) digits = false
     }
@@ -425,7 +660,24 @@ const tokenize = (src: string): Tok[] => {
   return toks
 }
 
+const ANSI: Record<string, string> = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' }
+
+/** The text of an ANSI-C `$'…'` string: `\x2e`, `\056`, `.` and the letter escapes decoded. */
+const ansiC = (s: string): string =>
+  s.replace(/\\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}|c[\s\S]|[\s\S])/g, (_, e: string) => {
+    if (/^[xuU]/.test(e)) {
+      const n = parseInt(e.slice(1), 16)
+      return n <= 0x10ffff ? String.fromCodePoint(n) : ''
+    }
+    if (/^[0-7]/.test(e)) return String.fromCharCode(parseInt(e, 8) & 0xff)
+    if (e[0] === 'c' && e.length === 2) return String.fromCharCode(e.charCodeAt(1) & 31)
+    return ANSI[e] ?? e
+  })
+
+
 const WRAPPERS = new Set(['sudo', 'command', 'env', 'nohup', 'time', 'exec', 'builtin', 'nice', 'doas'])
+// Reserved words that open a compound command or a pipeline: the real command follows them.
+const KEYWORDS = new Set(['!', 'do', 'then', 'else', 'elif', 'if', 'while', 'until', 'coproc', '{', '}'])
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh'])
 const DELETERS = new Set(['rm', 'rmdir', 'truncate', 'unlink', 'shred'])
 const COPIERS = new Set(['cp', 'mv', 'ln', 'install', 'rsync'])
@@ -446,26 +698,84 @@ const positional = (args: string[]) => {
 }
 const isRecursive = (args: string[]) => args.some(a => a === '--recursive' || /^-[A-Za-z]*[rR]/.test(a))
 
-/** The words of a simple command without leading `VAR=x` assignments and wrappers (sudo, env, …). */
+/** The words of a simple command without leading keywords (`do`, `then`, `!` …), `VAR=x` assignments and wrappers (sudo, env, time -p …). */
 const strip = (words: string[]): string[] => {
   let w = words
-  while (w.length > 0 && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]!) || WRAPPERS.has(base(w[0]!)))) w = w.slice(1)
+  while (w.length > 0 && (KEYWORDS.has(w[0]!) || ASSIGN.test(w[0]!) || WRAPPERS.has(base(w[0]!)))) {
+    const head = w[0]!
+    w = w.slice(1)
+    if (head === 'time') while (w[0] === '-p' || w[0] === '--') w = w.slice(1)
+  }
   return w
 }
 
+/** What the command binds and names, on top of what an enclosing command (a `bash -c`, a substitution) already did. */
+function context(toks: Tok[], text: string, parent: Ctx): Ctx {
+  const values = new Map([...parent.values].map(([k, v]) => [k, [...v]] as [string, string[]]))
+  const unknown = new Set(parent.unknown)
+  const bareWords = new Set<string>()
+  const give = (name: string, v: string) => values.set(name, [...(values.get(name) ?? []), v])
+  const words = toks.filter(t => t.kind === 'word').map(t => t.text)
+  let cmd: string[] = []
+  const flush = (next?: Tok) => {
+    let ws = cmd
+    cmd = []
+    while (ws.length > 0 && KEYWORDS.has(ws[0]!)) ws = ws.slice(1)
+    if ((ws[0] === 'for' || ws[0] === 'select') && ws[1] !== undefined && IDENT.test(ws[1])) {
+      if (ws[2] === 'in') for (const v of ws.slice(3)) give(ws[1], v)
+      else unknown.add(ws[1])
+      return
+    }
+    const head = strip(ws)[0]
+    const nameref = head !== undefined && /^(declare|typeset|local)$/.test(head) && ws.some(w => /^-[A-Za-z]*n/.test(w))
+    ws.forEach((w, k) => {
+      const m = ASSIGN.exec(w)
+      if (m) {
+        // `V=(a b)` is an array, `V+=x` appends, `V[i]=x` an element, `declare -n V=x` a nameref: none is a plain value.
+        const array = k === ws.length - 1 && w === m[0] && next?.kind === 'sep' && next.text === '('
+        if (m[2] || m[3] || nameref || array) unknown.add(m[1]!)
+        else give(m[1]!, w.slice(m[0].length))
+      } else if (IDENT.test(w)) bareWords.add(w)
+      for (const d of w.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*):?=/g)) unknown.add(d[1]!)
+    })
+  }
+  for (const t of toks) {
+    if (t.kind === 'word') cmd.push(t.text)
+    else if (t.kind === 'sep') flush(t)
+  }
+  flush()
+  // The tokenizer cuts an unquoted `V=$(…)` or backtick value short: read the whole substitution from the text.
+  for (const m of text.matchAll(/(?:^|[^A-Za-z0-9_$])([A-Za-z_][A-Za-z0-9_]*)="?(?=\$\(|`)/g)) {
+    const at = m.index + m[0].length
+    give(m[1]!, text.slice(at, expEnd(text, at)))
+  }
+  // A name used as a bare word (`read V`, `printf -v V`, `mapfile V`, `getopts o V`) may be bound by it.
+  for (const w of bareWords) if (!values.has(w)) unknown.add(w)
+  const namesDir = words.some(w =>
+    w.split('=').some(piece => {
+      const segs = squash(norm(mask(piece)))
+      const last = segs[segs.length - 1]
+      const prev = segs[segs.length - 2]
+      if (last === undefined || hasExp(last)) return false
+      return endsAs(last, MARVIN) || (prev !== undefined && !hasExp(prev) && endsAs(prev, MARVIN) && startsAs(last, QUESTIONS))
+    }),
+  )
+  return { values, unknown, mentions: parent.mentions || mentions(text), namesDir: parent.namesDir || namesDir }
+}
+
 /** Whether one simple command (its words) writes into a questions folder. */
-function commandWrites(words: string[], cwd: string, wts: string[], depth: number, tainted: boolean): boolean {
+function commandWrites(words: string[], cwd: string, wts: string[], depth: number, ctx: Ctx): boolean {
   const w = strip(words)
   if (w.length === 0) return false
   const cmd = base(w[0]!)
   const args = w.slice(1)
-  const hit = (p: string) => underFolder(p, cwd, wts, tainted)
+  const hit = (p: string) => underFolder(p, cwd, wts, ctx)
   const anyHit = (list: string[]) => positional(list).some(hit)
-  const anyAncestor = (list: string[]) => positional(list).some(p => isAncestor(p, cwd, wts))
+  const anyAncestor = (list: string[]) => positional(list).some(p => isAncestor(p, cwd, wts, ctx))
 
   if (SHELLS.has(cmd)) {
     const i = args.findIndex(a => /^-[A-Za-z]*c$/.test(a))
-    return i !== -1 && args[i + 1] !== undefined && depth < 4 && bashWrites(args[i + 1]!, cwd, wts, depth + 1, tainted)
+    return i !== -1 && args[i + 1] !== undefined && depth < 4 && bashWrites(args[i + 1]!, cwd, wts, depth + 1, ctx)
   }
   if (DELETERS.has(cmd)) return anyHit(args) || ((cmd === 'rmdir' || (cmd === 'rm' && isRecursive(args))) && anyAncestor(args))
   if (cmd === 'tee') return anyHit(args)
@@ -485,7 +795,7 @@ function commandWrites(words: string[], cwd: string, wts: string[], depth: numbe
     const target = paths[paths.length - 1]
     if (target !== undefined && hit(target)) return true
     // A moved-away source removes the question file (or its parent) as surely as rm does.
-    return cmd === 'mv' && paths.slice(0, -1).some(p => hit(p) || isAncestor(p, cwd, wts))
+    return cmd === 'mv' && paths.slice(0, -1).some(p => hit(p) || isAncestor(p, cwd, wts, ctx))
   }
   if (cmd === 'sed' || cmd === 'perl') {
     const inPlace = args.some(a => (cmd === 'sed' ? /^-[A-Za-z]*i/.test(a) || a.startsWith('--in-place') : /^-[A-Za-z0-9]*i/.test(a)))
@@ -496,14 +806,14 @@ function commandWrites(words: string[], cwd: string, wts: string[], depth: numbe
     let i = 0
     for (; i < args.length && args[i]!.startsWith('-'); i++) {
       const a = args[i]!
-      if (a === '-C' && args[i + 1] !== undefined) c = resolve(args[++i]!, c)
+      if (a === '-C' && args[i + 1] !== undefined) c = resolve(norm(mask(args[++i]!)), c)
       else if (a === '-c' || a === '--git-dir' || a === '--work-tree' || a === '--namespace') i++
     }
     const sub = args[i]
     const rest = args.slice(i + 1)
-    const named = (list: string[]) => positional(list).some(p => underFolder(p, c, wts, tainted))
+    const named = (list: string[]) => positional(list).some(p => underFolder(p, c, wts, ctx))
     if (sub === 'rm' || sub === 'mv') {
-      return named(rest) || ((sub === 'mv' || isRecursive(rest)) && positional(rest).some(p => isAncestor(p, c, wts)))
+      return named(rest) || ((sub === 'mv' || isRecursive(rest)) && positional(rest).some(p => isAncestor(p, c, wts, ctx)))
     }
     if (sub !== undefined && GIT_RESTORERS.has(sub)) return named(rest)
     if (sub === 'reset' && rest.includes('--hard')) return named(rest)
@@ -513,15 +823,30 @@ function commandWrites(words: string[], cwd: string, wts: string[], depth: numbe
 
 /**
  * The text names the questions folder, or a glob, brace list or expansion that could reach it:
- * `.marvin/` followed by one, a `.marvin`/`questions` pair, or a glob segment that spells part of `questions`.
+ * `.marvin/` followed by one, a `.marvin`/`questions` pair (read from each directory the text
+ * runs in, so `questions/x` inside `.marvin` counts), or a glob segment that spells part of `questions`.
  * A path or file name that merely contains `questions` (`hooks/questions/*.tsx`, `$D/questions-notes.md`) does not.
  */
-const namesFolder = (text: string): boolean => {
-  const t = text.toLowerCase()
-  if (/\.marvin[\\/]+(questions|[^\s'"/]*[*?{$`[])/.test(t)) return true
-  return t.split(/[\s'"=<>|&;()]+/).some(tok => {
-    const segs = squash(tok.replace(/\\/g, '/'))
-    return hasPair(segs) || segs.some(s => /[*?[{]/.test(s) && !hasExp(s) && s.includes('ques') && couldBe(s, SEGMENTS[1]!))
+const namesFolder = (text: string, dirs: string[] = [], ctx: Ctx = EMPTY): boolean => {
+  if (/\.marvin[\\/]+(questions|[^\s'"/]*[*?{$`[])/i.test(text)) return true
+  // Both readings: expansions kept whole, and the plain split at every separator.
+  const toks = [...splitTokens(text), ...text.split(/[\s'"=<>|&;()]+/)]
+  return toks.some(tok => {
+    if (tok === '') return false
+    // A pipeline's words have lost their quotes (`awk '{print $1}'`): only a substitution or an assigned value can be hot here.
+    const { variants, hot } = expand(tok, { ...ctx, mentions: false }, inner => namesFolder(inner))
+    if (hot) return true
+    return variants.some(v => {
+      const p = norm(v)
+      const segs = squash(p)
+      if (hasPair(segs)) return true
+      if (segs.some(s => /[*?[{]/.test(s) && !hasExp(s) && s.includes('ques') && couldBe(s, QUESTIONS))) return true
+      // A pattern for a tool, not the shell (`find -path '*/questions/*'`, `-regex '.*questions.*'`): `*` crosses
+      // slashes and dots, so it reads as an expansion; `questions` beside one, as a whole component, could be the folder.
+      const loose = p.replace(/\*/g, OPQ)
+      if (hasPair(squash(loose)) || /(?:[?\]}\u0001]|\.\u0001)\/?questions(?:$|\/|[?[{\u0001]|\.\u0001)/.test(loose)) return true
+      return !isAbs(p) && dirs.some(d => hasPair(squash(resolve(p, norm(d)))))
+    })
   })
 }
 
@@ -562,40 +887,69 @@ const indirect = (words: string[]): boolean => {
   return INTERPRETERS.test(cmd)
 }
 
-function bashWrites(command: string, cwd: string, wts: string[], depth = 0, inherited = false): boolean {
-  const { text, subs, bodies } = prepare(command)
-  // A command that names `.marvin` anywhere makes a bare variable as a write target unresolvable: refuse it.
-  const tainted = inherited || tokenize(text).some(t => t.kind === 'word' && /\.marvin/i.test(t.text))
-  if (depth < 4 && subs.some(s => bashWrites(s, cwd, wts, depth + 1, tainted))) return true
-  for (const b of bodies) {
-    if (b.exec && namesFolder(dequote(b.text))) return true
-    // An unquoted delimiter lets bash run the body's substitutions.
-    if (!b.quoted && bodySubs(b.text).some(s => namesFolder(dequote(s)) || (depth < 4 && bashWrites(s, cwd, wts, depth + 1, tainted)))) return true
+/**
+ * A simple command's words without its input redirects (`< f`, `<<< s`, `<<EOF`, `<&3`), which the
+ * tokenizer leaves as words: their targets are no arguments. (`<>` reaches here as `<`; its `>` is
+ * a redirect of its own, and that target is checked as a write.)
+ */
+const inputs = (words: string[]): string[] => {
+  const args: string[] = []
+  for (let i = 0; i < words.length; i++) {
+    const m = /^[0-9]*(<<<|<<-?|<&|<)([\s\S]*)$/.exec(words[i]!)
+    if (m === null) args.push(words[i]!)
+    else if (m[2] === '') i++
   }
+  return args
+}
+
+const MAX_DIRS = 16
+
+/** The directories a `cd` to `target` could land in, from each current one. A target that could hold the folder lands in it. */
+const cdTo = (target: string, dirs: string[], ctx: Ctx): string[] => {
+  const { variants, hot } = expand(target, ctx, mentions)
+  const next = dirs.flatMap(d => [...variants.map(v => resolve(norm(v), d)), ...(hot ? [`${d}/${QUESTIONS_DIR}`] : [])])
+  const unique = [...new Set(next)]
+  return unique.length <= MAX_DIRS ? unique : [...unique.slice(0, MAX_DIRS - 1), `${dirs[0]}/${QUESTIONS_DIR}`]
+}
+
+function bashWrites(command: string, cwd: string, wts: string[], depth = 0, parent: Ctx = EMPTY): boolean {
+  const { text, subs, bodies } = prepare(command)
   const toks = tokenize(text)
+  const ctx = context(toks, text, parent)
+  if (depth < 4 && subs.some(s => bashWrites(s, cwd, wts, depth + 1, ctx))) return true
+  for (const b of bodies) {
+    if (b.exec && namesFolder(dequote(b.text), [cwd], ctx)) return true
+    // An unquoted delimiter lets bash run the body's substitutions.
+    if (!b.quoted && bodySubs(b.text).some(s => namesFolder(dequote(s), [cwd], ctx) || (depth < 4 && bashWrites(s, cwd, wts, depth + 1, ctx)))) return true
+  }
   let words: string[] = []
-  let dir = cwd
+  let dirs = [norm(cwd)]
+  const seen = new Set(dirs)
   let writer = false
   // The pipeline being read: its words, and whether one of its commands is opaque.
   let pipeline: string[] = []
   let opaque = false
   const close = () => {
-    const names = namesFolder(pipeline.join(' ')) || underFolder('.', dir, wts)
+    const names = namesFolder(pipeline.join(' '), dirs, ctx) || dirs.some(d => underFolder('.', d, wts))
     const refuse = opaque && names
     pipeline = []
     opaque = false
     return refuse
   }
   const end = () => {
-    const done = words
+    const done = inputs(words)
     words = []
-    if (done.length > 0 && commandWrites(done, dir, wts, depth, tainted)) return true
+    if (done.length > 0 && dirs.some(d => commandWrites(done, d, wts, depth, ctx))) return true
     pipeline.push(...done)
     if (indirect(done)) opaque = true
-    const cmd = strip(done)[0]
-    if (cmd !== undefined && isWriter(done)) writer = true
-    const head = done.length > 0 ? base(done[0]!) : ''
-    if ((head === 'cd' || head === 'pushd') && done[1] !== undefined && !done[1].startsWith('-')) dir = resolve(done[1], dir)
+    if (isWriter(done)) writer = true
+    const w = strip(done)
+    const head = w.length > 0 ? base(w[0]!) : ''
+    const to = positional(w.slice(1))[0]
+    if ((head === 'cd' || head === 'pushd') && to !== undefined) {
+      dirs = cdTo(to, dirs, ctx)
+      for (const d of dirs) seen.add(d)
+    }
     return false
   }
   for (let i = 0; i < toks.length; i++) {
@@ -606,12 +960,16 @@ function bashWrites(command: string, cwd: string, wts: string[], depth = 0, inhe
       if (t.text !== '|' && close()) return true
     } else {
       const target = toks[i + 1]
-      if (target?.kind === 'word' && !target.text.startsWith('&') && underFolder(target.text, dir, wts, tainted)) return true
+      if (target?.kind === 'word') {
+        if (!target.text.startsWith('&') && dirs.some(d => underFolder(target.text, d, wts, ctx))) return true
+        // The redirect's target is not an argument: `cp x .marvin/questions/Q 2>/dev/null` still copies into the folder.
+        i++
+      }
     }
   }
   if (end() || close()) return true
   // A substitution can build the path of a write command out of sight: refuse when it names the folder.
-  return writer && subs.some(s => namesFolder(dequote(s)))
+  return writer && subs.some(s => namesFolder(dequote(s), [...seen], ctx))
 }
 
 // ── the verdict ──────────────────────────────────────────────────────────────
