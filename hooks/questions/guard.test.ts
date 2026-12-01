@@ -118,6 +118,31 @@ const DENY_BASH = [
   'ls .marvin/questions | xargs -n1 mv -t /tmp',
   "awk -i inplace '{print}' .marvin/questions/Q2.md",
   'cd .marvin/questions && python3 x.py',
+  // AOS-346: an expansion, glob or brace that could reach .marvin/questions is refused
+  'echo x > $X/.marvin/questions/Q1.md',
+  'echo x > "$ROOT"/.marvin/questions/Q1.md',
+  'echo x > ${ROOT}/.marvin/questions/Q1.md',
+  'rm .marvin/$Q/Q1.md',
+  'rm .marvin/$Q',
+  'rm .marvin/qu*/Q1.md',
+  'rm .marvin/{questions,x}/Q1.md',
+  'rm {.marvin,x}/questions/Q1.md',
+  'rm ${ROOT}/questions/Q1.md',
+  'rm $X/../questions/Q1.md',
+  'cp /tmp/x $A/$B/questions/Q1.md',
+  'echo x > .marvin/$(echo questions)/Q1.md',
+  'cd .marvin && echo x > $Q/Q1.md',
+  // a bare variable as the write target, the command also naming .marvin: unresolvable, so refused
+  'Q=.marvin/questions/Q1.md; echo x > $Q',
+  'ls .marvin; echo x | tee $X',
+  'M=.marvin; Q=questions; cp /tmp/x $M/$Q/Q1.md',
+  // opaque pipelines naming the folder through an expansion
+  'python3 x.py "$D"/questions/Q1.md',
+  'ls $X/questions | xargs rm',
+  'ls .marvin/$Q | xargs rm',
+  'ls {.marvin,x}/questions | xargs rm',
+  // a brace group is still a block, not a word
+  '{ rm .marvin/questions/Q2.md; }',
 ]
 
 const ALLOW_BASH = [
@@ -176,6 +201,26 @@ const ALLOW_BASH = [
   'cat <<-EOF > /tmp/n.md\n\trm .marvin/questions/Q2.md\n\tEOF',
   'git commit -m "$(cat <<\'EOF\'\nAOS-293: guard\n\nsays "rm .marvin/questions/Q2.md" is refused\nEOF\n)"',
   'cat <<A <<B > /tmp/n\nrm .marvin/questions/Q2.md\nA\nsed -i x .marvin/questions/Q2.md\nB\nls',
+  // AOS-346: a name that merely contains `questions` stays allowed beside an expansion or glob
+  'P=/tmp/notes/2026-11-30-questions-pane-visual.md\ncat > "$P" <<\'EOF\'\nsee hooks/questions/band.tsx and $HOME/questions\nEOF',
+  'P=/tmp/2026-11-30-questions-pane-visual.md; echo x > "$P"',
+  'echo x >> "$P" # about hooks/questions/band.tsx',
+  'cat > "$D/questions-notes.md"',
+  'cat > "$D"/questions-notes.md',
+  'cp $X hooks/questions/',
+  'cp hooks/questions/*.tsx "$D"',
+  'cp "$A" "$D/questions.md"',
+  'mv $A "$B/questions.md"',
+  'rm -f "$D"/questions-old.md',
+  'tee "$D/questions.log"',
+  'echo x > hooks/questions/*.tsx',
+  'echo x > $OUT/questions-pane/a.md',
+  'echo x > "$D/$F"',
+  'git add hooks/questions/*.tsx',
+  'python3 scripts/x.py "$D/questions-notes.md"',
+  'node build.js hooks/questions/*.tsx',
+  'ls hooks/questions/*.tsx | xargs sed -i s/a/b/',
+  'ls "$D"/questions-pane | xargs rm',
 ]
 
 test('guard: Write, Edit and MultiEdit into the folder are denied', () => {
