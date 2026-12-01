@@ -1,5 +1,0 @@
-- pane-list.png: Every open question in one place, oldest first, in a pane beside the chat.
-- question-expanded.png: A question expands to its context and options; the suggested one is marked.
-- prompt-band.png: A thin band above the prompt counts what is waiting on you; a click opens the pane.
-- gate-read-only.png: A consent gate is mirrored read-only; it is answered only in the question prompt.
-- answered.png: An answer is sent to the session as your words and waits there until Marvin resolves it.
