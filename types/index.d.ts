@@ -9,6 +9,15 @@ export type QuestionsRow = {
   status: 'open' | 'gate' | 'answered'
   epic?: string
   trusted: boolean
+  /** The ISO timestamp the file's `opened` frontmatter holds. */
+  opened: string
+  /** Where it came from: display-only, set only when the asker gave it. */
+  issue?: string
+  issueTitle?: string
+  issueUrl?: string
+  step?: 'plan' | 'build' | 'validate' | 'docs' | 'release'
+  agent?: string
+  sessionTitle?: string
 }
 
 /** The listed questions, oldest first, and whether this worktree is a fleet master (rows grouped by epic). */
@@ -66,6 +75,10 @@ declare module 'claude-code' {
       'questions.draft': Shaped<{ q: number; text: string } | null>
       /** The pane's last word on an answer (sent, already resolved, refused, not delivered). */
       'questions.notice': Shaped<{ q: number; text: string; tone: 'ok' | 'warn' } | null>
+      /** Whether the band's list of questions is unfolded: the person's choice, kept for the session. */
+      'questions.bandOpen': Shaped<boolean>
+      /** A count moved on once a minute while a question waits or a gate is open, so the ages drawn move on. */
+      'questions.beat': Shaped<number>
       /** The persona registry, written by marvin's module only; null when it could not be read. */
       personas: MarvinPersonas | null
     }

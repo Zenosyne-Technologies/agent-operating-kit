@@ -20,6 +20,7 @@ Where `mcp__marvin__questions_open`, `_get`, `_list` and `_resolve` exist (the m
 
 - **brief** — one line, at most 80 characters, ending in `?`.
 - **context** — enough for a fresh session to answer without this chat: what, why now, what each option costs. **No secrets**: `questions_open` refuses a body matching `sk-[A-Za-z0-9]{16,}`, `ghp_[A-Za-z0-9]{20,}`, `xox[bp]-`, `AKIA[0-9A-Z]{16}`, `-----BEGIN [A-Z ]*PRIVATE KEY-----` or `(password|secret|token)\s*[:=]\s*\S+` (case-insensitive) and writes nothing; reword, never disguise.
+- **origin** — pass `issue`, `issue_title`, `issue_url`, `step`, `agent` and `session_title` whenever you know them, so the pane card says where the question came from; leave out any you do not know, never guess (display-only). `issue` is a tracker key (`AOS-291`) or an issue number (`42`).
 - **options** — 2 to 4, each `{label, detail}`; `suggested` is the 1-based recommended one, listed first. Labels stay plain: the pane marks the suggested option.
 
 ## When an answer arrives
