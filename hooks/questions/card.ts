@@ -49,9 +49,11 @@ export const isStale = (openedIso: string, nowMs: number): boolean => elapsed(op
 /** Where the question came from: issue, step, agent — missing parts skipped. */
 export function breadcrumbs(r: QuestionsRow): string[] {
   const out: string[] = []
-  if (r.issue) out.push(r.issueTitle ? `${r.issue} · ${r.issueTitle}` : r.issue)
+  const head = [r.issue, r.issueTitle].filter(Boolean).join(' · ')
+  if (head) out.push(head)
   if (r.step) out.push(r.step)
-  if (r.agent) out.push(r.agent.replace(/^marvin:/, '').replace(/-/g, ' '))
+  const agent = r.agent?.replace(/^marvin:/, '').replace(/-/g, ' ')
+  if (agent) out.push(agent)
   return out
 }
 

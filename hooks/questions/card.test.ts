@@ -38,8 +38,10 @@ test('card: states', () => {
 test('card: age', () => {
   expect(age(ago(0), NOW)).toBe('<1m')
   expect(age(ago(59_999), NOW)).toBe('<1m')
+  expect(age(ago(MIN), NOW)).toBe('1m')
   expect(age(ago(5 * MIN), NOW)).toBe('5m')
   expect(age(ago(59 * MIN + 59_000), NOW)).toBe('59m')
+  expect(age(ago(HOUR), NOW)).toBe('1h')
   expect(age(ago(3 * HOUR), NOW)).toBe('3h')
   expect(age(ago(23 * HOUR + 59 * MIN), NOW)).toBe('23h')
   expect(age(ago(2 * DAY), NOW)).toBe('2d')
@@ -55,6 +57,15 @@ test('card: breadcrumbs', () => {
   expect(breadcrumbs(all)).toEqual(['AOS-291 · Questions pane', 'validate', 'validator security'])
   expect(breadcrumbs(row({ issue: 'AOS-291', agent: 'orchestrator' }))).toEqual(['AOS-291', 'orchestrator'])
   expect(breadcrumbs(row({ step: 'plan' }))).toEqual(['plan'])
+})
+
+test('card: breadcrumbs edges', () => {
+  // a title with no issue is shown alone, not dropped
+  expect(breadcrumbs(row({ issueTitle: 'Questions pane' }))).toEqual(['Questions pane'])
+  expect(breadcrumbs(row({ issueTitle: 'Questions pane', step: 'plan' }))).toEqual(['Questions pane', 'plan'])
+  // a bare `marvin:` agent gives no crumb, never an empty string
+  expect(breadcrumbs(row({ agent: 'marvin:' }))).toEqual([])
+  expect(breadcrumbs(row({ issue: 'AOS-1', agent: 'marvin:' }))).toEqual(['AOS-1'])
 })
 
 test('card: no origin', () => {
@@ -84,4 +95,19 @@ test('card: sort', () => {
   // an unparsable time sorts as newest within its weight; ties fall to q
   expect(order([row({ q: 7, opened: 'junk' }), row({ q: 6, opened: ago(HOUR) })])).toEqual([6, 7])
   expect(order([row({ q: 9, opened: ago(HOUR) }), row({ q: 8, opened: ago(HOUR) })])).toEqual([8, 9])
+})
+
+test('card: sort with a future opened', () => {
+  const order = (rs: QuestionsRow[]) => sortCards(rs, NOW).map((r) => r.q)
+  const rows = [
+    row({ q: 1, opened: ago(HOUR) }),
+    row({ q: 2, opened: ago(-5 * MIN) }),
+    row({ q: 3, opened: ago(3 * HOUR) }),
+    row({ q: 4, status: 'gate', opened: ago(-DAY) }),
+  ]
+  // a future time is zero elapsed: newest within its weight, after every older row
+  expect(order(rows)).toEqual([3, 1, 2, 4])
+  const out = order(rows)
+  expect(out.every((q) => Number.isFinite(q))).toBe(true)
+  expect(out).toHaveLength(4)
 })

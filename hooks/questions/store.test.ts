@@ -570,3 +570,34 @@ test('store: secret in origin', async () => {
   expect(await openQuestion($, { ...ASK, issueUrl: 'https://x.test/sk-abcdefghijklmnopqrstu' }, 'session-A')).toEqual({ refused: 'sk-' })
   expect([...w.files.keys()].filter(f => f.endsWith('.md'))).toEqual([])
 })
+
+test('store: origin title limits are inclusive', async () => {
+  const w = new World()
+  const $ = w.host()
+  expect(await openQuestion($, { ...ASK, issueTitle: 'x'.repeat(80) }, 'session-A')).toEqual({ q: 1 })
+  expect(await openQuestion($, { ...ASK, sessionTitle: 'x'.repeat(60) }, 'session-A')).toEqual({ q: 2 })
+  expect(await openQuestion($, { ...ASK, issueTitle: 'x'.repeat(81) }, 'session-A')).toHaveProperty('refused')
+  expect(await openQuestion($, { ...ASK, sessionTitle: 'x'.repeat(61) }, 'session-A')).toHaveProperty('refused')
+  const rows = await listQuestions($)
+  expect(rows.map(x => [x.q, x.issueTitle?.length, x.sessionTitle?.length, x.trusted])).toEqual([
+    [1, 80, undefined, true],
+    [2, undefined, 60, true],
+  ])
+})
+
+test('store: origin survives markAnswered byte for byte', async () => {
+  const w = new World()
+  const $ = w.host()
+  const { q } = (await openQuestion($, { ...ASK, ...ORIGIN }, 'session-A')) as { q: number }
+  const originLines = (text: string) =>
+    text.split('\n').filter(l => /^(issue|issue_title|issue_url|step|agent|session_title): /.test(l))
+  const before = originLines(w.files.get(w.q('/repo/main', q))!)
+  expect(before).toHaveLength(6)
+
+  expect(await markAnswered($, q, 'Redis')).toBe('ok')
+  expect(originLines(w.files.get(w.q('/repo/main', q))!)).toEqual(before)
+  const read = (await readQuestion($, q))!
+  expect(read.status).toBe('answered')
+  expect(read).toMatchObject(ORIGIN)
+  expect(read.trusted).toBe(true)
+})
