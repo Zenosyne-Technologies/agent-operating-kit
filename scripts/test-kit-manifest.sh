@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# test-kit-manifest.sh — behavioural suite for scripts/marvin-kit-manifest.sh (AOS-353, OWASP AST01/AST07/AST09).
+#
+# Each fixture pins one contract point of the committed kit integrity manifest (.marvin/kit-manifest):
+# record writes the plan's format (header lines, `sha256  <path>` sorted, never itself), refuses any
+# symlink with rc 3; check prints only `changed|missing|extra <path>` or `no-manifest`, rc 0/1/4, and
+# never prints file content. Review Focus 3 (a pulled upgrade, a fresh clone, a worktree) and 4 (CRLF
+# kit files, a CRLF manifest with a trailing newline) read as clean.
+#
+# The mutation section at the bottom reverts one guard at a time in a throwaway copy of the script and
+# requires its named fixture to fail: a mutation the suite survives is a hole, not a pass.
+#
+# Run from anywhere: bash scripts/test-kit-manifest.sh — exit 0 = every fixture and mutation passed.
+set -uo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+TOOL="$SCRIPT_DIR/marvin-kit-manifest.sh"
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/marvin-kitman.XXXXXX") || WORK=""
+if [ -z "${WORK:-}" ] || [ ! -d "${WORK:-}" ]; then
+  printf 'test-kit-manifest: FATAL — scratch directory unavailable (mktemp failed)\n' >&2
+  exit 2
+fi
+trap 'rm -rf "$WORK"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+
+PASSED=0; FAILED=0; CURRENT=""; OUT=""; RC=0
+hd()  { CURRENT="$1"; printf '\n== %s\n' "$1"; }
+ok()  { PASSED=$((PASSED+1)); printf '   ok    %s\n' "$1"; }
+bad() { FAILED=$((FAILED+1)); printf '   FAIL  [%s] %s\n' "$CURRENT" "$1"; }
+chk() { if [ "$1" = 0 ]; then ok "$2"; else bad "$2"; fi; }
+assert_rc()     { if [ "$RC" = "$1" ]; then ok "exit $1${2:+ — $2}"; else bad "exit $RC, want $1${2:+ — $2}"; fi; }
+assert_out()    { printf '%s\n' "$OUT" | grep -Fxq -- "$1"; chk $? "output line: $1"; }
+assert_no_out() { if printf '%s\n' "$OUT" | grep -Fq -- "$1"; then bad "output must not contain: $1"; else ok "output free of: $1"; fi; }
+assert_empty()  { if [ -z "$OUT" ]; then ok "no output${1:+ — $1}"; else bad "expected no output${1:+ — $1}, got: $(printf '%s' "$OUT" | head -1)"; fi; }
+
+# run <tool> <args...> — stdout and stderr together into OUT, rc into RC
+run() { local t="$1"; shift; OUT=$(bash "$t" "$@" 2>&1); RC=$?; }
+
+CANARY="kit-canary-content-5521"
+# mk_kit <dir> — a kit install as install step 5 lays it down: the core plus a cascade with a subfolder
+mk_kit() {
+  rm -rf "$1"; mkdir -p "$1/.marvin/agents/codex"
+  printf '# Marvin — kit core rules\n%s core\n' "$CANARY" > "$1/.marvin/CLAUDE.marvin.md"
+  printf '# Briefing\n%s briefing\n' "$CANARY" > "$1/.marvin/agents/briefing.md"
+  printf '# Guardrails\n%s guardrails\n' "$CANARY" > "$1/.marvin/agents/guardrails.md"
+  printf '# Codex lane\n%s codex\n' "$CANARY" > "$1/.marvin/agents/codex/lane.md"
+  printf -- '---\nkit_version: 0.48.0\n---\n' > "$1/.marvin/PROJECT-INFO.md"
+}
+mk_repo() {  # mk_repo <dir> — mk_kit, recorded and committed
+  mk_kit "$1"
+  bash "$TOOL" record "$1" 0.48.0 >/dev/null 2>&1
+  git -C "$1" init -q && git -C "$1" add -A && git -C "$1" commit -qm kit
+}
+
+# ── record ─────────────────────────────────────────────────────────────────────────────────────
+hd "manifest: record then check clean"
+mk_kit "$WORK/a"
+run "$TOOL" record "$WORK/a" 0.48.0; assert_rc 0 "record"
+M="$WORK/a/.marvin/kit-manifest"
+if [ -f "$M" ]; then ok "manifest written"; else bad "no manifest written"; fi
+[ "$(sed -n 1p "$M")" = "# kit_version: 0.48.0" ]; chk $? "line 1 is the kit_version header"
+sed -n 2p "$M" | grep -Eq '^# recorded: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'; chk $? "line 2 is the UTC recorded header"
+body=$(sed -n '3,$p' "$M")
+[ "$(printf '%s\n' "$body" | grep -cEv '^[0-9a-f]{64}  \.marvin/')" = 0 ]; chk $? "every body line is 'sha256  <repo-relative path>'"
+paths=$(printf '%s\n' "$body" | cut -c67-)
+want=".marvin/CLAUDE.marvin.md
+.marvin/agents/briefing.md
+.marvin/agents/codex/lane.md
+.marvin/agents/guardrails.md"
+[ "$paths" = "$want" ]; chk $? "covers the core and .marvin/agents/** (subfolders too), sorted, nothing else"
+printf '%s\n' "$paths" | grep -q 'kit-manifest'; [ $? = 1 ]; chk $? "never lists itself"
+printf '%s\n' "$paths" | grep -q 'PROJECT-INFO'; [ $? = 1 ]; chk $? "never lists a project-owned file"
+core_hash=$(printf '# Marvin — kit core rules\n%s core\n' "$CANARY" | shasum -a 256 | cut -d' ' -f1)
+grep -Fxq "$core_hash  .marvin/CLAUDE.marvin.md" "$M"; chk $? "the core's line is its sha256"
+grep -Fq "$CANARY" "$M"; [ $? = 1 ]; chk $? "the manifest holds no file content"
+run "$TOOL" check "$WORK/a"; assert_rc 0 "check right after record"; assert_empty "clean"
+cp "$M" "$WORK/first"; sleep 1
+run "$TOOL" record "$WORK/a" 0.48.0
+[ "$(sed '2d' "$M")" = "$(sed '2d' "$WORK/first")" ]; chk $? "stable: a second record differs only in its recorded line"
+
+hd "manifest: changed file"
+mk_repo "$WORK/c"
+printf 'tampered\n' >> "$WORK/c/.marvin/agents/guardrails.md"
+run "$TOOL" check "$WORK/c"; assert_rc 1; assert_out "changed .marvin/agents/guardrails.md"
+[ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" = 1 ]; chk $? "only the drifted file is listed"
+printf 'core edit\n' >> "$WORK/c/.marvin/CLAUDE.marvin.md"
+run "$TOOL" check "$WORK/c"; assert_rc 1; assert_out "changed .marvin/CLAUDE.marvin.md"
+
+hd "manifest: missing file"
+mk_repo "$WORK/m"; rm "$WORK/m/.marvin/agents/briefing.md"
+run "$TOOL" check "$WORK/m"; assert_rc 1; assert_out "missing .marvin/agents/briefing.md"
+
+hd "manifest: extra file"
+mk_repo "$WORK/e"; printf 'planted\n' > "$WORK/e/.marvin/agents/planted.md"
+run "$TOOL" check "$WORK/e"; assert_rc 1; assert_out "extra .marvin/agents/planted.md"
+
+hd "manifest: no manifest → rc 4"
+mk_kit "$WORK/n"
+run "$TOOL" check "$WORK/n"; assert_rc 4; [ "$OUT" = "no-manifest" ]; chk $? "prints exactly: no-manifest"
+run "$TOOL" check "$WORK/not-a-project"; assert_rc 4 "no .marvin at all"
+
+hd "manifest: symlink refused"
+for case in agents-file agents-dir core marvin-dir subdir manifest; do
+  mk_kit "$WORK/s"
+  case "$case" in
+    agents-file) printf 'x\n' > "$WORK/s/elsewhere.md"; ln -s "$WORK/s/elsewhere.md" "$WORK/s/.marvin/agents/link.md" ;;
+    agents-dir) mv "$WORK/s/.marvin/agents" "$WORK/s/real-agents"; ln -s "$WORK/s/real-agents" "$WORK/s/.marvin/agents" ;;
+    core) mv "$WORK/s/.marvin/CLAUDE.marvin.md" "$WORK/s/core.md"; ln -s "$WORK/s/core.md" "$WORK/s/.marvin/CLAUDE.marvin.md" ;;
+    marvin-dir) mv "$WORK/s/.marvin" "$WORK/s/real-marvin"; ln -s "$WORK/s/real-marvin" "$WORK/s/.marvin" ;;
+    subdir) mv "$WORK/s/.marvin/agents/codex" "$WORK/s/real-codex"; ln -s "$WORK/s/real-codex" "$WORK/s/.marvin/agents/codex" ;;
+    manifest) printf 'x\n' > "$WORK/s/target"; ln -s "$WORK/s/target" "$WORK/s/.marvin/kit-manifest" ;;
+  esac
+  run "$TOOL" record "$WORK/s" 0.48.0; assert_rc 3 "a symlinked $case"
+  if [ "$case" = manifest ]; then
+    [ "$(cat "$WORK/s/target")" = x ]; chk $? "the symlink's target is never written"
+  elif [ -e "$WORK/s/.marvin/kit-manifest" ]; then bad "a manifest was written despite the refusal"; else ok "no manifest written"; fi
+done
+mk_repo "$WORK/s2"; rm "$WORK/s2/.marvin/agents/briefing.md"; ln -s "$WORK/s2/.marvin/agents/guardrails.md" "$WORK/s2/.marvin/agents/briefing.md"
+run "$TOOL" check "$WORK/s2"; assert_rc 1 "check: a covered file swapped for a symlink"; assert_out "changed .marvin/agents/briefing.md"
+
+hd "manifest: never prints content"
+mk_repo "$WORK/p"
+printf '%s tampered\n' "$CANARY" >> "$WORK/p/.marvin/agents/briefing.md"; printf '%s\n' "$CANARY" > "$WORK/p/.marvin/agents/new.md"
+rm "$WORK/p/.marvin/agents/guardrails.md"
+run "$TOOL" check "$WORK/p"; assert_rc 1; assert_no_out "$CANARY"
+[ "$(printf '%s\n' "$OUT" | grep -cEv '^(changed|missing|extra) \.marvin/')" = 0 ]; chk $? "every line is changed|missing|extra <path>"
+mkfifo "$WORK/p/.marvin/agents/fifo.md"
+start=$(date +%s); run "$TOOL" check "$WORK/p"; end=$(date +%s)
+[ $((end - start)) -lt 3 ]; chk $? "a FIFO among the kit files is never opened"
+run "$TOOL" record "$WORK/p" 0.48.0; assert_rc 0 "record skips a FIFO"; assert_no_out "$CANARY"
+
+hd "manifest: pulled upgrade is clean"
+mk_repo "$WORK/A"
+git clone -q "$WORK/A" "$WORK/B"
+run "$TOOL" check "$WORK/B"; assert_rc 0 "a fresh clone"; assert_empty
+printf 'upgraded rule\n' >> "$WORK/A/.marvin/agents/briefing.md"; printf 'new guide\n' > "$WORK/A/.marvin/agents/new-guide.md"
+bash "$TOOL" record "$WORK/A" 0.49.0 >/dev/null 2>&1
+git -C "$WORK/A" add -A && git -C "$WORK/A" commit -qm upgrade
+git -C "$WORK/B" pull -q
+run "$TOOL" check "$WORK/B"; assert_rc 0 "files and manifest pulled in one commit"; assert_empty
+
+hd "manifest: line endings"
+mk_repo "$WORK/l"
+sed $'s/$/\r/' "$WORK/l/.marvin/agents/briefing.md" > "$WORK/crlf" && cat "$WORK/crlf" > "$WORK/l/.marvin/agents/briefing.md"
+grep -q $'\r' "$WORK/l/.marvin/agents/briefing.md"; chk $? "fixture: the kit file now has CRLF endings"
+run "$TOOL" check "$WORK/l"; assert_rc 0 "a CRLF copy of a kit file"; assert_empty
+{ sed $'s/$/\r/' "$WORK/l/.marvin/kit-manifest"; printf '\r\n\n'; } > "$WORK/crlfm" && cat "$WORK/crlfm" > "$WORK/l/.marvin/kit-manifest"
+run "$TOOL" check "$WORK/l"; assert_rc 0 "a CRLF manifest with trailing newlines"; assert_empty
+mk_kit "$WORK/l2"; printf 'one\r\ntwo\r' > "$WORK/l2/.marvin/agents/briefing.md"
+bash "$TOOL" record "$WORK/l2" 0.48.0 >/dev/null 2>&1
+h=$(printf 'one\ntwo' | shasum -a 256 | cut -d' ' -f1)
+grep -Fxq "$h  .marvin/agents/briefing.md" "$WORK/l2/.marvin/kit-manifest"; chk $? "recorded hash is the LF-normalised content's (a final CR too)"
+printf 'one\ntwo' > "$WORK/l2/.marvin/agents/briefing.md"
+run "$TOOL" check "$WORK/l2"; assert_rc 0 "the LF copy matches the CRLF recording"
+
+hd "manifest: worktree checkout"
+mk_repo "$WORK/w"
+git -C "$WORK/w" worktree add -q "$WORK/w-tree" -b wt 2>/dev/null
+run "$TOOL" check "$WORK/w-tree"; assert_rc 0 "a git worktree"; assert_empty
+
+hd "manifest: hash tool fallback (shasum else sha256sum)"
+mk_kit "$WORK/h"
+for hide in shasum sha256sum; do
+  bin="$WORK/bin-no-$hide"; mkdir -p "$bin"
+  for f in /bin/* /usr/bin/* /usr/sbin/* /sbin/* /usr/local/bin/* /opt/homebrew/bin/*; do
+    [ -x "$f" ] || continue; b=${f##*/}; [ "$b" = "$hide" ] && continue
+    [ -e "$bin/$b" ] || ln -s "$f" "$bin/$b" 2>/dev/null
+  done
+  other=sha256sum; [ "$hide" = sha256sum ] && other=shasum
+  if ! PATH="$bin" command -v "$other" >/dev/null 2>&1; then ok "no $other on this host — the $hide-hidden leg is skipped"; continue; fi
+  OUT=$(PATH="$bin" bash "$TOOL" record "$WORK/h" 0.48.0 2>&1); RC=$?
+  assert_rc 0 "record with $other only"
+  sed '2d' "$WORK/h/.marvin/kit-manifest" > "$WORK/h-$hide"
+done
+if [ -f "$WORK/h-shasum" ] && [ -f "$WORK/h-sha256sum" ]; then cmp -s "$WORK/h-shasum" "$WORK/h-sha256sum"; chk $? "both tools record the same manifest"; fi
+
+hd "manifest: usage and hostile input"
+run "$TOOL"; assert_rc 2 "no arguments"
+run "$TOOL" record "$WORK/a"; assert_rc 2 "record without a version"
+run "$TOOL" record "$WORK/a" $'0.48.0\n# injected'; assert_rc 2 "a version that is not X.Y.Z"
+mk_repo "$WORK/x"
+printf '%s  ../../etc/passwd\n%s  .marvin/agents/../../outside.md\n' "$(printf 'a%.0s' $(seq 64))" "$(printf 'b%.0s' $(seq 64))" >> "$WORK/x/.marvin/kit-manifest"
+run "$TOOL" check "$WORK/x"; assert_rc 0 "out-of-scope manifest lines are ignored, never followed"; assert_empty
+
+# ── mutations: each guard reverted alone; its fixture must fail ─────────────────────────────────
+mutate() {  # mutate <name> <exact-line> <replacement> — writes $WORK/mut.sh, rc 1 when the line is absent
+  MUT_T="$2" MUT_R="$3" awk '$0 == ENVIRON["MUT_T"] { print ENVIRON["MUT_R"]; n++; next } { print } END { exit(n ? 0 : 1) }' "$TOOL" > "$WORK/mut.sh" \
+    || { bad "mutation $1: target line not found — fix this harness"; return 1; }
+}
+caught() { if [ "$1" = 0 ]; then ok "mutation $2 caught"; else bad "mutation $2 survived"; fi; }
+
+hd "MUT1 the symlink refusal is dropped — 'symlink refused' must catch it"
+if mutate symlink '  refuse_links || exit 3' '  :'; then
+  mk_kit "$WORK/u1"; printf 'x\n' > "$WORK/u1/t"; ln -s "$WORK/u1/t" "$WORK/u1/.marvin/agents/l.md"
+  run "$WORK/mut.sh" record "$WORK/u1" 0.48.0; [ "$RC" != 3 ]; caught $? MUT1-symlink
+fi
+
+hd "MUT2 the CRLF normalisation is dropped — 'line endings' must catch it"
+if mutate crlf '  norm=$(LC_ALL=C sed "s/$CR\$//" -- "$1" 2>/dev/null | $HASH 2>/dev/null) || norm=""' '  norm=$($HASH < "$1" 2>/dev/null) || norm=""'; then
+  mk_repo "$WORK/u2"; sed $'s/$/\r/' "$WORK/u2/.marvin/agents/briefing.md" > "$WORK/crlf2" && cat "$WORK/crlf2" > "$WORK/u2/.marvin/agents/briefing.md"
+  run "$WORK/mut.sh" check "$WORK/u2"; [ "$RC" != 0 ]; caught $? MUT2-crlf
+fi
+
+hd "MUT3 the manifest's CR stripping is dropped — 'line endings' must catch it"
+if mutate manifest-cr '  want=$(head -c "$MAX_MANIFEST" -- "$MANIFEST_REL" 2>/dev/null | tr -d "$CR" | scope_filter)' '  want=$(head -c "$MAX_MANIFEST" -- "$MANIFEST_REL" 2>/dev/null | scope_filter)'; then
+  mk_repo "$WORK/u3"; sed $'s/$/\r/' "$WORK/u3/.marvin/kit-manifest" > "$WORK/crlf3" && cat "$WORK/crlf3" > "$WORK/u3/.marvin/kit-manifest"
+  run "$WORK/mut.sh" check "$WORK/u3"; [ "$RC" != 0 ]; caught $? MUT3-manifest-cr
+fi
+
+hd "MUT4 the scope filter admits any path — 'hostile input' must catch it"
+if mutate scope '    p != core && (index(p, agents) != 1 || p ~ /(^|\/)\.\.?(\/|$)/) { next }' '    0 { next }'; then
+  run "$WORK/mut.sh" check "$WORK/x"; [ "$RC" != 0 ]; caught $? MUT4-scope
+fi
+
+hd "MUT5 the sort is dropped — 'record then check clean' must catch it"
+if mutate sort '  } | LC_ALL=C sort' '  } | cat'; then
+  mk_kit "$WORK/u5"; bash "$WORK/mut.sh" record "$WORK/u5" 0.48.0 >/dev/null 2>&1
+  b=$(sed -n '3,$p' "$WORK/u5/.marvin/kit-manifest" | cut -c67-)
+  [ "$b" != "$want" ]; caught $? MUT5-sort
+fi
+
+hd "MUT6 a non-regular covered path reads as missing, not changed — 'symlink refused' check leg must catch it"
+if mutate nonreg '      if [ -e "$p" ] || [ -L "$p" ]; then kind=changed; fi' '      :'; then
+  run "$WORK/mut.sh" check "$WORK/s2"; printf '%s\n' "$OUT" | grep -Fxq "changed .marvin/agents/briefing.md"; [ $? != 0 ]; caught $? MUT6-nonregular
+fi
+
+printf '\n----\ntest-kit-manifest: %d passed, %d failed\n' "$PASSED" "$FAILED"
+[ "$FAILED" -eq 0 ] || exit 1
+exit 0
