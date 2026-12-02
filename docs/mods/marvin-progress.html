@@ -31,7 +31,7 @@
 </aside>
 <main id="main">
 <h1>Progress panel</h1>
-<p class="lede" id="what">See a Marvin session work: a band for where the run stands, a pane for every sub-agent. It is an optional companion plugin and requires marvin-progress 0.3.1.</p>
+<p class="lede" id="what">See a Marvin session work: a band for where the run stands, a pane for every sub-agent. It is an optional companion plugin and requires marvin-progress 0.3.2.</p>
 
 <div class="diagram" id="see">
 <svg viewBox="0 0 440 250" role="img" aria-label="The progress panel: a band above the prompt with milestone, epic, a task bar, the active task and gate, the crew count, a Show button and the open-questions count last; an agents pane with Running, Planned and Done sections and a gate strip per issue">
@@ -62,7 +62,7 @@
 <li>Click the crew count for the agents pane; the <code>❓</code> band unfolds the <a href="questions-sidebar.html">questions</a>.</li>
 <li>Progress first, <code>❓</code> last. When space runs short, the questions segment is never cut.</li>
 </ul>
-<p class="hint">Renders are illustrative (v0.3.1), not live screenshots. <code>band.png</code> and <code>agents.png</code> are live v0.2.1 shots; v0.3.x live shots follow in AOS-331.</p>
+<p class="hint">Renders are illustrative (v0.3.1, the agents pane v0.3.2), not live screenshots. <code>band.png</code> and <code>agents.png</code> are live v0.2.1 shots; v0.3.x live shots follow in AOS-331.</p>
 
 <h2 id="details">Details</h2>
 <figure class="shot" id="marvin-progress-band-expanded-render-inline"><a class="shot__open" href="#marvin-progress-band-expanded-render"><img loading="lazy" src="../images/marvin-progress/band-expanded-render.png" width="1728" height="720" alt="Illustrative render (v0.3.1): the band expanded in place, tasks as tiles grouped running, waiting and done."></a><figcaption>Illustrative render (v0.3.1): the band expanded in place, tasks as tiles grouped running, waiting and done.</figcaption></figure>
@@ -84,14 +84,18 @@
 </ul>
 
 <h2 id="agents">The agents pane</h2>
-<!-- screenshot slot: agents.png, avatar-declaration.png and agent-card.png belong here once they exist -->
+<figure class="shot" id="marvin-progress-agents-render-inline"><a class="shot__open" href="#marvin-progress-agents-render"><img loading="lazy" src="../images/marvin-progress/agents-render.png" width="1480" height="1505" alt="Illustrative render (v0.3.2): the agents pane, spend by tier in the header, a running tile with its Details open, planned tasks, and done runs with verdict chips under their gate strips."></a><figcaption>Illustrative render (v0.3.2): the agents pane, spend by tier in the header, a running tile with its Details open, planned tasks, and done runs with verdict chips under their gate strips.</figcaption></figure>
+<!-- screenshot slot: agents.png (live), avatar-declaration.png and agent-card.png belong here once they exist -->
 <ul>
 <li><code>/marvin-agents</code> opens and closes it: Running, Planned and Done.</li>
-<li>Rows group under their issue key, with a gate strip.</li>
+<li id="header">The header shows the run's cost, tokens and time, and a bar of spend by tier.</li>
+<li id="running">Running shows every live run as a tile, including a run whose brief names no report path. Before v0.3.2 such a run left Running saying <em>nothing running</em>.</li>
+<li id="done">Done is a ledger: each run with its <code>PASS</code> or <code>FAIL</code> chip, cost and time.</li>
+<li>Rows group under their issue key, whose head carries the gate strip.</li>
 <li>A validator's <code>VERDICT:</code> line ticks the gate or bounces the task to build.</li>
 <li id="avatars">Each persona is its own crab, declared in its own definition file.</li>
 <li id="persona">Each card names its persona and tier, then model and effort: <code>validator-completion · heavy · &lt;model&gt; · medium</code>.</li>
-<li id="cards">Open a card to see the work behind it: task, gate, steps, time, spend and its run report. On desktop, a card's <em>Details</em> button appears on hover.</li>
+<li id="cards">Open a card to see the work behind it: task, gate, steps, time, spend and its run report. <em>Details</em> is always visible, and <em>Collapse</em> in the toolbar closes every open card.</li>
 <li id="steps">Sub-agents report progress through the <code>step</code> tool. It is never part of their final message.</li>
 <li id="pricing">Costs are live estimates, never report figures (<a href="../reference.html#token-economics">token economics</a>).</li>
 </ul>
@@ -126,6 +130,7 @@
 <figure class="shot" id="marvin-progress-band-expanded-render"><a class="shot__open" href="#marvin-progress-band-expanded-render"><img loading="lazy" src="../images/marvin-progress/band-expanded-render.png" width="1728" height="720" alt="Illustrative render (v0.3.1): the band expanded in place, tasks as tiles grouped running, waiting and done."></a><figcaption>Illustrative render (v0.3.1): the band expanded in place, tasks as tiles grouped running, waiting and done.</figcaption><a class="shot__close" href="#g-marvin-progress">Close</a></figure>
 <figure class="shot" id="marvin-progress-idle-expanded-render"><a class="shot__open" href="#marvin-progress-idle-expanded-render"><img loading="lazy" src="../images/marvin-progress/idle-expanded-render.png" width="1728" height="1120" alt="Illustrative render (v0.3.1): the idle band expanded to the last epic&#x27;s summary."></a><figcaption>Illustrative render (v0.3.1): the idle band expanded to the last epic&#x27;s summary.</figcaption><a class="shot__close" href="#g-marvin-progress">Close</a></figure>
 <figure class="shot" id="marvin-progress-widget-render"><a class="shot__open" href="#marvin-progress-widget-render"><img loading="lazy" src="../images/marvin-progress/widget-render.png" width="2120" height="1400" alt="Illustrative render (v0.3.1): the Marvin widget in the Claude desktop side panel, framing is a sketch."></a><figcaption>Illustrative render (v0.3.1): the Marvin widget in the Claude desktop side panel, framing is a sketch.</figcaption><a class="shot__close" href="#g-marvin-progress">Close</a></figure>
+<figure class="shot" id="marvin-progress-agents-render"><a class="shot__open" href="#marvin-progress-agents-render"><img loading="lazy" src="../images/marvin-progress/agents-render.png" width="1480" height="1505" alt="Illustrative render (v0.3.2): the agents pane, spend by tier in the header, a running tile with its Details open, planned tasks, and done runs with verdict chips under their gate strips."></a><figcaption>Illustrative render (v0.3.2): the agents pane, spend by tier in the header, a running tile with its Details open, planned tasks, and done runs with verdict chips under their gate strips.</figcaption><a class="shot__close" href="#g-marvin-progress">Close</a></figure>
 </div>
 </section>
 
