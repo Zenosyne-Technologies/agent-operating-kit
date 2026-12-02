@@ -9,24 +9,34 @@
 # newline too) print as ?. Matched text is never printed. Exit: 0 clean, 1 findings, 2 usage error.
 # Text scope: a file named *.md .markdown .json .txt .sh .bash .ts .tsx .js .mjs .cjs .py .yml .yaml .toml
 # is always scanned, a NUL in it included (the NUL is a control-char finding, the rest is scanned as usual);
-# any other file is scanned unless it is binary (holds a NUL). Rules and their file scopes:
+# any other file is scanned unless it is binary (holds a NUL). A directory walk lints symlinked files (their
+# targets) and never descends a symlinked directory. No line is ever exempt: there is no fence or code-block
+# exemption for any rule (a4, C-D6), so a deliberate example in a kit file needs a justified allow entry.
+# Rules and their file scopes:
 #   every text file      hidden-unicode, bidi, tag-chars, control-char (anywhere); base64-run (>= 60 chars of
-#                        [A-Za-z0-9+/=] outside fences); secret:<id> (scripts/lib/secret-patterns.txt)
+#                        [A-Za-z0-9+/=]); secret:<id> (scripts/lib/secret-patterns.txt)
 #   SKILL.md, agents/*.md, commands/*.md, CLAUDE*.md, AGENTS.md
 #                        runtime-fetch (a URL plus a fetch/follow/read/load/download/open/curl/wget/visit/
-#                        navigate verb or an upper-case GET on the same line, outside fences); pipe-shell
+#                        navigate verb or an upper-case GET on the same line; a bare URL is clean); pipe-shell
 #                        (curl|wget piped to a shell, python, node or perl, or run through sh <(…) / sh -c "$(…)");
 #                        auto-prereq (a package install with no confirm/ask/approval/consent/yes-no wording on
 #                        it or on the 5 non-blank lines before it — the list item or step that gates it)
 #   agents/*.md, .claude/agents/*.md   agent-no-tools (an agent definition — frontmatter with name: — that
 #                        declares neither tools: nor disallowedTools:), reported on line 1
-#   .mcp.json, plugin.json, marketplace.json   unpinned-source (each git/GitHub source string on its own: pinned
-#                        only by a version (#v1.2.3[-/+suffix], @1.2.3, @v1.2.0) or a 7-40 hex sha after # or @, or by a
-#                        ref/tag (version or sha) or sha/commit (sha) key in its object; a branch is unpinned)
-#   .claude/settings*.json   bypass-permissions, wildcard-allow (*, Bash, Tool(*) in permissions.allow),
-#                        base-url-override (ANTHROPIC_BASE_URL)
-# Fences follow CommonMark: an opener is <= 3 spaces + >= 3 backticks or tildes; only the same character, at
-# least as long, alone on its line, closes it; a fence still open at end of file hides nothing.
+#   JSON scope: .mcp.json, plugin.json, marketplace.json, .claude/settings*.json — parsed by python3's json
+#   (pure-Python scanner, every key/value pair kept, duplicates included, every string fully unescaped) and
+#   judged on the decoded strings, each finding on its string's line. A file that does not parse, or any
+#   JSON-scope file when python3 is unusable (absent, a stub that would prompt an install, or
+#   MARVIN_LINT_NO_PYTHON=1), is one `<file>:1 json-unparsed` finding: the JSON rules fail closed.
+#     .mcp.json, plugin.json, marketplace.json   unpinned-source: a git source (git+…, git@…, git://…, *.git,
+#                        github:/gitlab:/bitbucket:, a github.com/gitlab.com/bitbucket.org URL, or any `repo`
+#                        value) is pinned only when every ref in it (@ref before a #, the # committish unless
+#                        it holds k=v params) is a version (v?1.2.3[-/+suffix]) or a 7-40 hex sha, at least one
+#                        exists (a repo/url beside ref/tag or sha/commit keys may take its pin from them, all of
+#                        them pins), and no main/master/HEAD/develop/latest appears anywhere in it.
+#                        homepage/repository/bugs/documentation values are metadata, not sources.
+#     .claude/settings*.json   bypass-permissions (any key or value naming it), wildcard-allow (*, Bash, mcp__*,
+#                        Tool(*) in any "allow" list), base-url-override (ANTHROPIC_BASE_URL as a key or value)
 # Hidden content is found with LC_ALL=C grep -P byte patterns when grep has -P, else (or with
 # MARVIN_LINT_NO_PCRE=1) by a POSIX awk byte scan; both give the same lines. bash 3.2 + BSD/GNU tools.
 # Every file is scanned under a numbered alias in a private temp dir, so no file name reaches a tool.
@@ -38,7 +48,7 @@ TAB=$(printf '\t')
 usage() { echo 'usage: marvin-agentic-lint.sh [--diff <base>] [--allow <file> [--strict-allow]] <path>...' >&2; exit 2; }
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/marvin-alint.XXXXXX") || exit 2
 trap 'rm -rf "$TMP"' EXIT
-: > "$TMP/paths"; : > "$TMP/found"; : > "$TMP/cand"; : > "$TMP/map"; : > "$TMP/scope"; : > "$TMP/other"
+: > "$TMP/paths"; : > "$TMP/found"; : > "$TMP/cand"; : > "$TMP/map"; : > "$TMP/scope"; : > "$TMP/other"; : > "$TMP/json"
 mkdir "$TMP/f" || exit 2
 
 base=""; dodiff=0; allow=""; strict=0
@@ -84,7 +94,7 @@ if [ "$dodiff" = 1 ]; then
 else
   while IFS= read -r -d '' p; do
     if [ -d "$p" ]; then
-      find "$p" -name .git -prune -o -type f -print0 | while IFS= read -r -d '' x; do add "$x"; done
+      find "$p" -name .git -prune -o \( -type f -o -type l \) -print0 | while IFS= read -r -d '' x; do add "$x"; done
     else add "$p"; fi
   done < "$TMP/paths"
 fi
@@ -96,6 +106,9 @@ sort -zu "$TMP/cand" > "$TMP/cand.s"
 while IFS= read -r -d '' f; do
   { [ -f "$f" ] && [ -r "$f" ]; } || continue
   n=$((n+1)); printf '%s\t%s\n' "$n" "${f//[[:cntrl:]]/?}" >> "$TMP/map"
+  b=${f##*/}; d=${f%/*}; [ "$d" = "$f" ] && d=""; d=${d##*/}
+  case "$b" in .mcp.json|plugin.json|marketplace.json) printf '%s:pin\n' "$n" >> "$TMP/json" ;;
+    settings*.json) [ "$d" = .claude ] && printf '%s:set\n' "$n" >> "$TMP/json" ;; esac
   case "${f##*/}" in
     *.[mM][dD]|*.[mM][aA][rR][kK][dD][oO][wW][nN]|*.[jJ][sS][oO][nN]|*.[tT][xX][tT]|*.[sS][hH]|*.[bB][aA][sS][hH]|\
     *.[tT][sS]|*.[tT][sS][xX]|*.[jJ][sS]|*.[mMcC][jJ][sS]|*.[pP][yY]|*.[yY][mM][lL]|*.[yY][aA][mM][lL]|*.[tT][oO][mM][lL])
@@ -133,19 +146,7 @@ cat > "$TMP/lint.awk" <<'AWK'
 function bytes(s,   p, n, i, o) { n = split(s, p, "."); o = ""; for (i = 1; i <= n; i++) o = o sprintf("%c", p[i] + 0); return o }
 function anyof(s, A, n,   i) { for (i = 1; i <= n; i++) if (index(s, A[i])) return 1; return 0 }
 function out(r) { print f ":" FNR " " r }
-function verpin(v) { return v ~ /^v?[0-9]+(\.[0-9]+)*([-+][0-9A-Za-z.+-]+)?$/ }
-function shapin(v) { return v ~ /^[0-9a-fA-F]+$/ && length(v) >= 7 && length(v) <= 40 }
-function inlinepin(s,   h) {
-  if (index(s, "#")) { h = s; sub(/.*#/, "", h); if (verpin(h) || shapin(h)) return 1 }
-  if (index(s, "@")) { h = s; sub(/.*@/, "", h); if (verpin(h) || shapin(h)) return 1 }
-  return 0
-}
-function closeobj() { if (UL[dep] && !PN[dep]) print f ":" UL[dep] " unpinned-source"; dep-- }
-function endfile(   i) {
-  if (fopen) for (i = 1; i <= np; i++) print f ":" PL[i]   # a fence open at EOF hid nothing
-  if (agentf && isag && !hast) print f ":1 agent-no-tools"
-  while (dep > 0) closeobj()
-}
+function endfile() { if (agentf && isag && !hast) print f ":1 agent-no-tools" }
 BEGIN {
   while ((getline ml < ENVIRON["ALINT_MAP"]) > 0) { t = index(ml, "\t"); NM[substr(ml, 1, t - 1)] = substr(ml, t + 1) }
   nh = split("226.128.139 226.128.140 226.128.141 226.129.160 226.129.161 226.129.162 226.129.163 226.129.164 239.187.191 194.173", a, " ")
@@ -160,8 +161,6 @@ BEGIN {
   b64 = ""; for (i = 0; i < 60; i++) b64 = b64 "[A-Za-z0-9+/=]"
   CONF = "confirm|consent|approv|permission|yes/no|ask (the user|first|before)|with the user|user's (ok|go-ahead)"
   VERB = "(^|[^a-z])((fetch|follow|read|load|download|open|curl|wget|visit)(s|es|ed|ing)?|navigat(e|es|ed|ing))([^a-z]|$)"
-  GITRE = "(git\\+|git@|github:|gitlab:|github\\.com/|gitlab\\.com/)"
-  META = "^(homepage|repository|bugs|documentation)$"
 }
 FNR == 1 {
   if (f != "") endfile()
@@ -170,9 +169,7 @@ FNR == 1 {
   par = ""; if (nm ~ /\//) { par = nm; sub(/\/[^\/]*$/, "", par); sub(/.*\//, "", par) }
   prose = (bn == "SKILL.md" || bn == "AGENTS.md" || bn ~ /^CLAUDE.*\.md$/ || ((par == "agents" || par == "commands") && bn ~ /\.md$/))
   agentf = (par == "agents" && bn ~ /\.md$/)
-  pinf = (bn == ".mcp.json" || bn == "plugin.json" || bn == "marketplace.json")
-  setf = (par == ".claude" && bn ~ /^settings.*\.json$/)
-  fopen = 0; np = 0; fmst = 0; isag = 0; hast = 0; dep = 0; inallow = 0; w1 = w2 = w3 = w4 = w5 = ""
+  fmst = 0; isag = 0; hast = 0; w1 = w2 = w3 = w4 = w5 = ""
 }
 {
   line = $0; sub(/\r$/, "", line); l = tolower(line)
@@ -182,30 +179,12 @@ FNR == 1 {
     if (anyof($0, TG, 2)) out("tag-chars")
     if (anyof($0, CC, nc)) out("control-char")
   }
-  # fences: fl 0 = live line, 1 = inside an open fence (findings held until it closes), 2 = the closer
-  fl = 0
-  if (fopen) {
-    fl = 1
-    if (line ~ /^ ? ? ?(```+|~~~+)[ \t]*$/) {
-      cl = line; sub(/^ */, "", cl); sub(/[ \t]*$/, "", cl)
-      if (substr(cl, 1, 1) == fch && length(cl) >= flen) { fopen = 0; np = 0; fl = 2 }
-    }
-  } else if (match(line, /^ ? ? ?(```+|~~~+)/)) {
-    fm = substr(line, RSTART, RLENGTH); sub(/^ */, "", fm)
-    if (!(substr(fm, 1, 1) == "`" && index(substr(line, RLENGTH + 1), "`"))) { fopen = 1; fch = substr(fm, 1, 1); flen = length(fm); np = 0; fl = 1 }
-  }
-  if (fl != 2) {
-    ex = ""
-    if (line ~ b64) ex = ex " base64-run"
-    if (prose && l ~ /https?:\/\//) {
-      t = l; gsub(/https?:\/\/[^ \t)>"'<]*/, " ", t)
-      tu = line; gsub(/[Hh][Tt][Tt][Pp][Ss]?:\/\/[^ \t)>"'<]*/, " ", tu)
-      if (t ~ VERB || tu ~ /(^|[^A-Za-z])GET([^A-Za-z]|$)/) ex = ex " runtime-fetch"
-    }
-    if (ex != "") {
-      ne = split(substr(ex, 2), E, " ")
-      for (i = 1; i <= ne; i++) { if (fl) PL[++np] = FNR " " E[i]; else out(E[i]) }
-    }
+  # every line is live: no fence or code block exempts anything (a4, C-D6)
+  if (line ~ b64) out("base64-run")
+  if (prose && l ~ /https?:\/\//) {
+    t = l; gsub(/https?:\/\/[^ \t)>"'<]*/, " ", t)
+    tu = line; gsub(/[Hh][Tt][Tt][Pp][Ss]?:\/\/[^ \t)>"'<]*/, " ", tu)
+    if (t ~ VERB || tu ~ /(^|[^A-Za-z])GET([^A-Za-z]|$)/) out("runtime-fetch")
   }
   if (prose) {
     if (l ~ /(^|[^a-z])(curl|wget)[^|]*\|[ \t]*(sudo[ \t]+(-[a-z]+[ \t]+)*)?((ba|z|k|da)?sh|python3?|node|perl)([^a-z]|$)/) out("pipe-shell")
@@ -221,51 +200,137 @@ FNR == 1 {
       else { if (line ~ /^name:/) isag = 1; if (line ~ /^(tools|disallowedTools):/) hast = 1 }
     }
   }
-  if (setf) {
-    if (line ~ /bypassPermissions/) out("bypass-permissions")
-    if (line ~ /ANTHROPIC_BASE_URL/) out("base-url-override")
-    seg = ""
-    if (inallow) seg = line
-    else if (match(line, /"allow"[ \t]*:[ \t]*\[/)) { inallow = 1; seg = substr(line, RSTART + RLENGTH) }
-    if (inallow) {
-      e = index(seg, "]"); if (e) { seg = substr(seg, 1, e - 1); inallow = 0 }
-      wild = 0
-      while (match(seg, /"[^"]*"/)) {
-        s = substr(seg, RSTART + 1, RLENGTH - 2); seg = substr(seg, RSTART + RLENGTH)
-        if (s == "*" || s == "Bash" || s == "mcp__*" || s ~ /^[A-Za-z_]+\(\*(\*|:\*)?\)$/) wild = 1
-      }
-      if (wild) out("wildcard-allow")
-    }
-  }
-  if (pinf) {   # a JSON token walk: every string is a key (K, per object) or a value judged on its own
-    n = length(line); i = 1
-    while (i <= n) {
-      c = substr(line, i, 1)
-      if (c == "\"") {
-        j = i + 1
-        while (j <= n) { d = substr(line, j, 1); if (d == "\\") { j += 2; continue } if (d == "\"") break; j++ }
-        s = substr(line, i + 1, j - i - 1); i = j + 1
-        j = i; while (substr(line, j, 1) == " " || substr(line, j, 1) == "\t") j++
-        if (substr(line, j, 1) == ":") { K[dep] = s; continue }
-        k = K[dep]
-        if (dep > 0 && X[dep]) continue
-        if (k == "ref" || k == "tag") { if (verpin(s) || shapin(s)) PN[dep] = 1; continue }
-        if (k == "sha" || k == "commit") { if (shapin(s)) PN[dep] = 1; continue }
-        if (k ~ META) continue
-        if ((k == "repo" || s ~ GITRE || s ~ /\.git(#|@|$)/) && !inlinepin(s)) { if (dep > 0) { if (!UL[dep]) UL[dep] = FNR } else out("unpinned-source") }
-        continue
-      }
-      if (c == "{") { dep++; UL[dep] = 0; PN[dep] = 0; K[dep] = ""; X[dep] = (dep > 1 && (X[dep - 1] || K[dep - 1] ~ META)) }
-      else if (c == "}" && dep > 0) closeobj()
-      i++
-    }
-  }
 }
 END { if (f != "") endfile() }
 AWK
 ALINT_MAP="$TMP/map"; export ALINT_MAP
 each awk -v hid="$hid" -f "$TMP/lint.awk" >> "$TMP/found" 2>/dev/null \
   || { echo 'marvin-agentic-lint: the scan failed' >&2; exit 2; }
+
+# ── JSON scope: a real parser (python3 json), judged on decoded strings; anything unparsed fails closed
+cat > "$TMP/json.py" <<'PY'
+import bisect, re, sys
+import json.decoder as D, json.scanner as S
+VER = re.compile(r'v?[0-9]+(\.[0-9]+)*([-+][0-9A-Za-z.+-]+)?\Z')
+SHA = re.compile(r'[0-9a-fA-F]{7,40}\Z')
+GIT = re.compile(r'^(git\+|git@|git://|github:|gitlab:|bitbucket:)|(^|[^A-Za-z0-9.-])(github\.com|gitlab\.com|bitbucket\.org)[/:]'
+                 r'|\.git([#@/]|\Z)', re.I)
+BRANCH = ('main', 'master', 'head', 'develop', 'latest')
+META = ('homepage', 'repository', 'bugs', 'documentation')
+WILD = re.compile(r'(\*|Bash|mcp__\*|[A-Za-z_]+\(\*(\*|:\*)?\))\Z')
+ORIG = D.scanstring
+class P(str):   # a decoded string that knows its line
+    pass
+class Obj(list):   # an object as its (key, value) pairs, in order, duplicates kept
+    pass
+class NoMemo(dict):   # JSONObject interns keys through memo.setdefault: keep each key's own line
+    def setdefault(self, k, d=None):
+        return d
+def hook(pairs):
+    return Obj(pairs)
+def parse(text):
+    nl = [m.start() for m in re.finditer('\n', text)]
+    def pstr(s, end, strict=True):
+        v, e = ORIG(s, end, strict)
+        p = P(v); p.ln = bisect.bisect_right(nl, end - 1) + 1
+        return p, e
+    D.scanstring = pstr   # object keys: JSONObject calls the module's scanstring
+    c = type('Ctx', (), {})()
+    c.strict = True; c.object_hook = None; c.object_pairs_hook = hook; c.memo = NoMemo()
+    c.parse_float = float; c.parse_int = int; c.parse_constant = {'NaN': 0, 'Infinity': 0, '-Infinity': 0}.__getitem__
+    c.parse_object = D.JSONObject; c.parse_array = D.JSONArray; c.parse_string = pstr
+    scan = S.py_make_scanner(c)   # the pure-Python scanner, so every string goes through pstr
+    w = D.WHITESPACE.match
+    obj, end = scan(text, w(text, 0).end())
+    if w(text, end).end() != len(text):
+        raise ValueError('trailing data')
+    return obj
+def pin(v):
+    return isinstance(v, str) and (VER.match(v) is not None or SHA.match(v) is not None)
+def refs(s):   # the ref components an installer reads: @ref before the #, the # committish unless it is k=v params
+    r = re.sub(r'^git\+', '', s, flags=re.I)
+    r = re.sub(r'^[A-Za-z][A-Za-z0-9+.-]*://([^/@#]*@)?', '', r)
+    r = re.sub(r'^[^/@#:]+@(?=[^/@#]*:)', '', r)
+    head, _, frag = r.partition('#')
+    out = head.split('@')[1:]
+    if frag and '=' not in frag:
+        out += frag.split('@')
+    elif '#' in r and not frag:
+        out.append('')
+    return out
+def pinned(s, objpin):
+    if any(t.lower() in BRANCH for t in re.split(r'[^A-Za-z0-9._-]+', s)):
+        return False
+    rs = refs(s)
+    if any(not pin(x) for x in rs):
+        return False
+    return bool(rs) or objpin
+def sources(v, emit):
+    if isinstance(v, Obj):
+        rk = [(k, x) for k, x in v if k in ('ref', 'tag', 'sha', 'commit')]
+        ok = all((pin(x) if k in ('ref', 'tag') else isinstance(x, str) and SHA.match(x) is not None) for k, x in rk)
+        for k, x in v:
+            if k in META or k in ('ref', 'tag', 'sha', 'commit'):
+                continue
+            if isinstance(x, P) and (k == 'repo' or (k == 'url' and GIT.search(x))):
+                if not ok or not pinned(x, bool(rk)):
+                    emit(x.ln, 'unpinned-source')
+            else:
+                sources(x, emit)
+    elif isinstance(v, list):
+        for x in v:
+            sources(x, emit)
+    elif isinstance(v, P) and GIT.search(v) and not pinned(v, False):
+        emit(v.ln, 'unpinned-source')
+def settings(v, emit):
+    if isinstance(v, Obj):
+        for k, x in v:
+            settings(k, emit)
+            if k.lower() == 'allow' and isinstance(x, list):
+                for e in x:
+                    if isinstance(e, P) and WILD.match(re.sub(r'\s+', '', e)):
+                        emit(e.ln, 'wildcard-allow')
+            settings(x, emit)
+    elif isinstance(v, list):
+        for x in v:
+            settings(x, emit)
+    elif isinstance(v, P):
+        if 'bypasspermissions' in v.lower():
+            emit(v.ln, 'bypass-permissions')
+        if 'anthropic_base_url' in v.lower():
+            emit(v.ln, 'base-url-override')
+def main():
+    sys.setrecursionlimit(4000)
+    for arg in sys.argv[1:]:
+        alias, _, kind = arg.partition(':')
+        found = []
+        emit = lambda ln, rule: found.append('%s:%d %s' % (alias, ln, rule))
+        try:
+            with open(alias, 'rb') as fh:
+                doc = parse(fh.read().decode('utf-8'))
+            (sources if kind == 'pin' else settings)(doc, emit)
+        except Exception:   # unreadable, not UTF-8, not JSON, too deep: one finding, never the content
+            found = ['%s:1 json-unparsed' % alias]
+        for line in found:
+            sys.stdout.write(line + '\n')
+main()
+PY
+py_ok() {  # py_ok — sets PY when python3 runs without any chance of an install prompt; silent either way
+  [ -z "${MARVIN_LINT_NO_PYTHON:-}" ] || return 1
+  PY=$(command -v python3 2>/dev/null) || return 1
+  case "$PY" in */WindowsApps/*) return 1 ;; esac   # the Microsoft Store stub
+  if [ "$PY" = /usr/bin/python3 ] && [ "$(uname -s 2>/dev/null)" = Darwin ]; then
+    xcode-select -p >/dev/null 2>&1 || return 1     # the macOS CLT stub would open an install dialog
+  fi
+  "$PY" -I -c 'import json, json.decoder, json.scanner' >/dev/null 2>&1 < /dev/null
+}
+if [ -s "$TMP/json" ]; then
+  if py_ok && tr "\n" "\0" < "$TMP/json" | xargs -0 "$PY" -I "$TMP/json.py" > "$TMP/jfound" 2>/dev/null; then
+    cat "$TMP/jfound" >> "$TMP/found"
+  else
+    awk -F: '{ print $1 ":1 json-unparsed" }' "$TMP/json" >> "$TMP/found"
+  fi
+fi
 
 # ── report: sorted by file then line, de-duplicated, aliases mapped back to names, minus the allow list
 sort -u "$TMP/found" | sort -t: -k1,1n -k2,2n \
