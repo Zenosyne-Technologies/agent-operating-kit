@@ -42,4 +42,4 @@ Rule ids are the lint's (`scripts/marvin-agentic-lint.sh`); "check" is the valid
 ## For builders
 
 - Run the same lint on your own surfaces before you report done; a clean lint is the floor, not the review.
-- Fixtures that must carry a bad pattern keep it inside a fenced code block, where the fetch and pipe rules do not fire.
+- Fixtures that must carry a bad pattern get a justified `--allow` entry (`file:line rule-id`); no fence exempts a line.
