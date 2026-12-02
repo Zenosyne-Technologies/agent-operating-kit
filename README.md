@@ -223,7 +223,8 @@ templates/
     codex.md                       Codex handover — consent switch, validation strategies and lanes, four-eye verdict merge, auto-debug tollgates, the Codex build ladder, fallback
     codex/                         the six Codex lane briefs, each a self-contained Codex prompt ending in its pinned JSON output: plan.md review.md security.md design.md diagnose.md build.md
     documentation-agent.md         post-task documentation scope
-    ticket-filing.md               tracker filing rules (defers to the in-tracker guide)
+    ticket-filing.md               who writes to the tracker, filed vs reported, ledger duty (rules: intake-guide.md)
+    intake-guide.md                authoritative tracker-neutral filing rules (taxonomy, severity, hierarchy, templates, QA sweeps); the in-tracker guide is its mirror
     ponytail.md                    small-model micro-task profile
     reporting.md                   collect-once render-many report definitions (digest, close-out, stakeholder)
     security.md                    secrets, dependency vetting, and security-surface discipline
