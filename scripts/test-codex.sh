@@ -563,8 +563,39 @@ for w in "$P" "$UNM" "$WORK/wt" "$AG/.marvin" "$WORK/nope" "$NG"; do
   assert_eq "$WT_REFUSED"; assert_rc 3; assert_lines 1; assert_argv_empty
 done
 ln -s "$AG" "$WORK/ag-link"
+# a marked worktree OUTSIDE the main checkout, reached through a symlink: only the path itself can show it
+git -C "$P" worktree add -q --detach "$WORK/outwt" 2>/dev/null || bad "could not create the outside worktree fixture"
+printf 'marvin-owned orchestrator - 20261202T000000Z\n' > "$(git -C "$WORK/outwt" rev-parse --absolute-git-dir)/marvin-owned"
+mkdir -p "$WORK/outwt/.marvin"; cp "$P/.marvin/PROJECT-INFO.md" "$WORK/outwt/.marvin/PROJECT-INFO.md"; ln -s "$WORK/outwt" "$WORK/out-link"
+sut "$P" -- run build --prompt-file "$PF" --worktree "$WORK/outwt"
+assert_rc 0; assert_argv_pair --cwd "$WORK/outwt"   # control: the real path is accepted
 sut "$MK" -- run build --prompt-file "$PF" --worktree "$WORK/ag-link"
 assert_eq "$WT_REFUSED"; assert_rc 3; assert_argv_empty
+# a symlink is a symlink however it is spelled: a trailing /. or // does not make it the worktree root
+hd "codex: --worktree symlink with /. refused"
+sut "$MK" -- run build --prompt-file "$PF" --worktree "$WORK/ag-link/."
+assert_eq "$WT_REFUSED"; assert_rc 3; assert_argv_empty
+sut "$P" -- run build --prompt-file "$PF" --worktree "$WORK/out-link/."
+assert_eq "$WT_REFUSED"; assert_rc 3; assert_argv_empty
+hd "codex: --worktree symlink with // refused"
+sut "$MK" -- run build --prompt-file "$PF" --worktree "$WORK/ag-link//"
+assert_eq "$WT_REFUSED"; assert_rc 3; assert_argv_empty
+sut "$P" -- run build --prompt-file "$PF" --worktree "$WORK/out-link//"
+assert_eq "$WT_REFUSED"; assert_rc 3; assert_argv_empty
+hd "codex: --worktree with a symlink inside the repo refused"
+# a symlink INSIDE the repo on the way to the worktree (here .claude/worktrees -> the real directory)
+mkdir -p "$WORK/lnk/.claude"; git -C "$WORK/lnk" init -q 2>/dev/null
+git -C "$WORK/lnk" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init 2>/dev/null
+mkdir -p "$WORK/lnk/.claude/real"; ln -s real "$WORK/lnk/.claude/worktrees"
+git -C "$WORK/lnk" worktree add -q --detach "$WORK/lnk/.claude/real/agent-0badf00d" 2>/dev/null || bad "could not create the in-repo symlink fixture"
+sut "$P" -- run build --prompt-file "$PF" --worktree "$WORK/lnk/.claude/worktrees/agent-0badf00d" --architect
+assert_eq "$WT_REFUSED"; assert_rc 3; assert_argv_empty
+# a MARKED worktree reached through a symlink inside the repo (physically it is right where it should be)
+ln -s worktrees "$P/.claude/wl"
+sut "$P" -- run build --prompt-file "$PF" --worktree "$P/.claude/wl/orch-made"
+assert_eq "$WT_REFUSED"; assert_rc 3; assert_argv_empty
+sut "$P" -- run build --prompt-file "$PF" --worktree "$P/.claude/worktrees/orch-made"
+assert_rc 0; assert_argv_pair --cwd "$MK"   # control: the same worktree by its real path
 # a SUBDIRECTORY of a marked or isolation worktree is not a worktree root
 mkdir -p "$AG/deep"
 for w in "$MK/deep" "$AG/deep"; do
@@ -772,6 +803,16 @@ assert_argv_pair status "$J"; assert_argv_pair result "$J"; assert_argv_pair --c
 hd "result <id> --wait-max 1 while queued → exit 5 pending <id>"
 sut "$P" FAKE_STATUS=status-queued -- result "$J" --wait-max 1
 assert_eq "pending $J"; assert_rc 5
+
+hd "codex: result of a read lane with job.write refused"
+# run records the lane per job; result (the forwarder's resume path) holds a resumed read lane to the same assertion
+sut "$P" -- run review --prompt-file "$PF"; assert_rc 0
+sut "$P" FAKE_STATUS=status-writes -- result "$J"
+assert_eq "unavailable: error read-only lane ran write-capable"; assert_rc 4; assert_argv_not result
+sut "$P" -- result "$J"; assert_rc 0   # the same read lane, honest status: the payload
+sut "$MK" -- run build --prompt-file "$PF"; assert_rc 0
+sut "$MK" FAKE_STATUS=status-writes -- result "$J"
+assert_rc 0   # a write lane is expected to report write: true
 
 hd "result: a bad or missing job id is a usage error (never reaches the companion)"
 sut "$P" -- result --write; assert_rc 2; assert_argv_empty

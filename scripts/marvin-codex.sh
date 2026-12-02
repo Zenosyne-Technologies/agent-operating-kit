@@ -29,7 +29,7 @@
 #          the main checkout) carrying the hook lib's marker (mh_is_marked, set by marvin-worktree-mark.sh). With
 #          --worktree <dir> (write lanes only, else exit 2), <dir> must be the root of a linked worktree that is
 #          marked OR is Claude Code's isolation worktree <main>/.claude/worktrees/agent-<hex> (not yet marked
-#          while its agent runs; physical paths, so a symlink on the way never matches); every companion call then runs with --cwd <dir>.
+#          while its agent runs; physical paths, so a symlink on the way never matches; <dir> is normalised first — `//`, trailing `/` and `/.` — so a symlink is refused however it is spelled); every companion call then runs with --cwd <dir>.
 #       1. codex_handover (PROJECT-INFO.md frontmatter, lower-cased, `# comment` stripped; missing key/file or
 #          any value but ask|auto counts as off) is off and --architect is absent -> refused: codex_handover is off
 #       2. the lane is astra, or the resolved model names astra (any case, any dated alias) or equals the astra
@@ -47,7 +47,8 @@
 #     --write-evidence) pass --write, the companion's one sandbox switch (codex-companion 1.0.6 maps it to
 #     sandbox workspace-write and its absence to read-only; it has no --sandbox flag, and an unknown flag would be
 #     dropped silently), and every run states `sandbox workspace-write|read-only` on stderr after the data label.
-#     A read lane whose companion status reports the job write-capable (job.write true) is unavailable (error). The job id (`jobId`) is polled with `status <id> --json --cwd <toplevel>` every
+#     A read lane whose companion status reports the job write-capable (job.write true) is unavailable (error); `run`
+#     records the lane's read/write expectation per job in the git admin dir, so `result <id>` holds a resumed read lane to it too. The job id (`jobId`) is polled with `status <id> --json --cwd <toplevel>` every
 #     MARVIN_CODEX_POLL seconds until it ends or the budget is spent, then `result <id> --json --cwd <toplevel>`.
 #     As soon as the id is known, `submitted <id>` goes to STDERR. A submission that times out prints
 #     `unavailable: timeout (job may be queued; check status)`: the job may exist, its id is unknowable.
@@ -388,6 +389,35 @@ mc_job_why() {
   [ -z "$m" ] || printf ': %s' "$m"
 }
 
+# mc_jobfile <top> <job> — where a job's lane expectation (ro|rw) is kept: <top>'s git admin dir, untracked;
+# nothing outside git
+mc_jobfile() {
+  local g
+  g=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+  printf '%s/marvin-codex-jobs/%s\n' "$g" "$2"
+}
+
+# mc_job_mark <top> <job> <ro|rw> — best effort: record whether the job's lane is read-only, so `result` (the
+# forwarder's resume path) holds it to the same assertion `run` does
+mc_job_mark() {
+  local f
+  f=$(mc_jobfile "$1" "$2") || return 0
+  mkdir -p "${f%/*}" 2>/dev/null || return 0
+  [ ! -L "$f" ] || return 0
+  printf '%s\n' "$3" > "$f" 2>/dev/null || true
+}
+
+# mc_job_expect <top> <job> — MC_EXPECT_RO=1 when the job was recorded as a read lane's (a job with no record
+# keeps the unasserted default: the lane is unknown)
+mc_job_expect() {
+  local f
+  MC_EXPECT_RO=0
+  f=$(mc_jobfile "$1" "$2") || return 0
+  [ -f "$f" ] && [ ! -L "$f" ] || return 0
+  [ "$(head -n 1 "$f" 2>/dev/null)" = ro ] && MC_EXPECT_RO=1
+  return 0
+}
+
 # mc_wait <job> <top> — poll until the job ends or the budget (MC_DEADLINE) is spent; print per the run/result
 # contract. Every call is capped by the budget; a call that timed out (the budget or the per-call watchdog cut
 # it short), or a poll whose sleep would leave under 1 s for the next status call, ends in `pending <job>`.
@@ -445,12 +475,47 @@ mc_secret_hit() {
   return 1
 }
 
+# mc_lexnorm <path> — the path made absolute (against $PWD) and lexically normalised: `//` collapsed, `/./`
+# segments dropped, trailing `/` and `/.` stripped. `..` is kept (a lexical collapse would step around a symlink).
+mc_lexnorm() {
+  local p=$1
+  [[ $p = /* ]] || p="$PWD/$p"
+  while [[ $p == *//* ]]; do p=${p//\/\///}; done
+  while [[ $p == */./* ]]; do p=${p//\/.\///}; done
+  while :; do
+    case "$p" in */) p=${p%/} ;; */.) p=${p%/.} ;; *) break ;; esac
+  done
+  printf '%s\n' "${p:-/}"
+}
+
+# mc_wt_nolink <normalised-path> <physical-root> — rc 0 when the path is no symlink and, if the worktree lies
+# inside its main checkout, no component between the main checkout and the path is one either; rc 1 otherwise
+mc_wt_nolink() {
+  local n=$1 d=$2 m a
+  [ ! -L "$n" ] || return 1
+  m=$(cd "$d" && mc_main_top)
+  [ -n "$m" ] || return 0
+  case "$d" in "$m"/*) ;; *) return 0 ;; esac   # outside the main checkout (or in none): the path itself was the check
+  a=$n
+  while [ -n "$a" ] && [ "$a" != / ]; do
+    [ "$(mc_phys "$a")" != "$m" ] || return 0
+    [ ! -L "$a" ] || return 1
+    a=${a%/*}
+  done
+  return 1   # the path never passed through the main checkout as written: something redirected it
+}
+
 # mc_linked_root <dir> — the physical path of <dir> when it is the ROOT of a linked git worktree (its admin dir
-# lies under <common dir>/worktrees/), never the main checkout, a subdirectory or a symlink; rc 1 otherwise
+# lies under <common dir>/worktrees/), never the main checkout, a subdirectory or a symlink (<dir> is normalised
+# first, so `<symlink>/.` and `<symlink>//` are the symlink; a symlink inside the repo on the way refuses too);
+# rc 1 otherwise
 mc_linked_root() {
-  local d t gd cd_
-  [ -n "${1:-}" ] && [ -d "$1" ] && [ ! -L "${1%/}" ] || return 1
-  d=$(mc_phys "$1"); [ -n "$d" ] || return 1
+  local d t gd cd_ n
+  [ -n "${1:-}" ] || return 1
+  n=$(mc_lexnorm "$1")
+  [ -d "$n" ] && [ ! -L "$n" ] || return 1
+  d=$(mc_phys "$n"); [ -n "$d" ] || return 1
+  mc_wt_nolink "$n" "$d" || return 1
   t=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) && t=$(mc_phys "$t") && [ "$t" = "$d" ] || return 1
   gd=$(git -C "$d" rev-parse --absolute-git-dir 2>/dev/null) && gd=$(mc_phys "$gd") && [ -n "$gd" ] || return 1
   cd_=$(git -C "$d" rev-parse --git-common-dir 2>/dev/null) && cd_=$(cd "$d" && mc_phys "$cd_") && [ -n "$cd_" ] || return 1
@@ -582,12 +647,13 @@ mc_run() {
     return 4
   fi
   printf 'submitted %s\n' "$job" >&2
+  if [ "$write" = 1 ]; then mc_job_mark "$top" "$job" rw; else mc_job_mark "$top" "$job" ro; fi
   mc_wait "$job" "$top"
 }
 
 # mc_result <job-id> [--wait-max S]
 mc_result() {
-  local job wmax=540
+  local job wmax=540 top
   [ $# -ge 1 ] || { mc_usage; return 2; }
   job=$1; shift
   [[ $job =~ $MC_JOB_RE ]] || { mc_err "not a job id: $job"; return 2; }
@@ -602,7 +668,9 @@ mc_result() {
   mc_scratch || { mc_unavail "error cannot create scratch dir"; return 4; }
   if ! command -v node > /dev/null 2>&1; then mc_unavail no-node; return 4; fi
   MC_COMP=$(mc_locate) || { mc_unavail not-installed; return 4; }
-  mc_wait "$job" "$(mc_top)"
+  top=$(mc_top)
+  mc_job_expect "$top" "$job"
+  mc_wait "$job" "$top"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
