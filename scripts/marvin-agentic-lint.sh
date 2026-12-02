@@ -12,11 +12,16 @@
 # any other file is scanned unless it is binary (holds a NUL). A directory walk lints symlinked files (their
 # targets) and expands a symlinked directory under its own name when its target resolves inside the walked
 # directory (each physical target once, so a loop ends); a named path or a --diff entry that is a directory
-# link is expanded when its target resolves inside the repository (else the working directory). No line is
+# link is expanded when its target resolves inside the repository (else the working directory). Past 1000
+# expansions the walk stops with one `<root>:0 walk-capped` finding (fail closed, a6). --diff takes type
+# changes (a file turned link) too, and lints a changed file under the target of a tracked directory link
+# that resolves inside the repository under the link's name as well (a6). No line is
 # ever exempt: there is no fence or code-block exemption for any rule (a4, C-D6), so a deliberate example in
 # a kit file needs a justified allow entry.
 # Rules and their file scopes — every scope name and directory component (.claude, agents, commands) matches
-# case-insensitively, and a file's scope is judged on the path as given AND on its resolved path (a5):
+# case-insensitively — a non-ASCII name on its NFC Unicode casefold when python3 is usable (a6; without python3
+# ASCII case only, so a U+017F/U+212A fold stays a residual) — and a file's scope is judged on the path as given
+# AND on its resolved path (a5):
 #   every text file      hidden-unicode, bidi, tag-chars, control-char (anywhere); base64-run (>= 60 chars of
 #                        [A-Za-z0-9+/=]); secret:<id> (scripts/lib/secret-patterns.txt)
 #   SKILL.md, agents/*.md, commands/*.md, CLAUDE*.md, AGENTS.md
@@ -87,16 +92,49 @@ take() {  # take <path> <root> — a symlinked directory is queued for expansion
 walk() {  # walk <dir> <root> — every file under <dir> (the dir itself followed if a link), .git skipped
   find -H "$1" -name .git -prune -o \( -type f -o -type l \) -print0 | while IFS= read -r -d '' x; do take "$x" "$2"; done
 }
-: > "$TMP/q"; SEEN=""; NSEEN=0; NL='
+: > "$TMP/q"; : > "$TMP/direct"; SEEN=""; NSEEN=0; NL='
 '
+capped() {  # capped <root> — the expansion cap was reached under <root>: one `<root>:0 walk-capped` finding (fail closed)
+  [ -s "$TMP/direct" ] || printf '%s:0 walk-capped\n' "${1//[[:cntrl:]]/?}" > "$TMP/direct"
+}
 if phys "$(git rev-parse --show-toplevel 2>/dev/null || echo .)"; then REPO=$P; else phys . || exit 2; REPO=$P; fi
 
 # ── the file set (a symlinked directory is expanded under its own name when it stays inside the root: the
 #    walked directory, or the repository / working directory for a named path or a --diff entry)
 if [ "$dodiff" = 1 ]; then
   git rev-parse --verify -q "$base^{commit}" >/dev/null 2>&1 || { echo 'marvin-agentic-lint: --diff base is not a commit' >&2; exit 2; }
-  git diff -z --name-only --relative --diff-filter=ACMR "$base" -- > "$TMP/changed" 2>/dev/null || exit 2
+  git diff -z --name-only --relative --diff-filter=ACMRT "$base" -- > "$TMP/changed" 2>/dev/null || exit 2   # T: a file turned link
   git ls-files -z --others --exclude-standard >> "$TMP/changed" 2>/dev/null || exit 2
+  # a changed file under the target of a tracked directory link that stays inside the repository is also linted
+  # under the link's name (as ls-files mode does, a6); mapped names are mapped again, 6 rounds at most, and past
+  # 5000 names the mapping stops with one walk-capped finding
+  nl=0
+  while IFS= read -r -d '' e; do
+    case "$e" in 120000\ *) ;; *) continue ;; esac
+    l=${e#*"$TAB"}; { [ -L "$l" ] && [ -d "$l" ] && phys "$l"; } || continue
+    case "$P/" in "$REPO"/*) LN[nl]=$l; LT[nl]=$P; nl=$((nl+1)) ;; esac
+  done < <(git ls-files -s -z 2>/dev/null)
+  cp "$TMP/changed" "$TMP/names"
+  if [ "$nl" -gt 0 ] && phys .; then
+    CWDP=$P; cp "$TMP/changed" "$TMP/round"; rounds=0; total=0
+    while [ -s "$TMP/round" ] && [ "$rounds" -lt 6 ]; do
+      rounds=$((rounds+1)); : > "$TMP/next"
+      while IFS= read -r -d '' c; do
+        norm "$c"; c=$N; dd=${c%/*}; [ "$dd" = "$c" ] && dd=.
+        Ap=""; phys "$dd" && Ap="$P/${c##*/}"
+        k=0
+        while [ "$k" -lt "$nl" ]; do
+          ln=${LN[$k]}; lt=${LT[$k]}; k=$((k+1))
+          case "$c" in "$ln"/*) continue ;; esac   # never through the link the name already goes through
+          for X in "$CWDP/$c" "$Ap"; do
+            case "$X" in "$lt"/*) printf '%s\0' "$ln/${X#"$lt"/}" >> "$TMP/next"; total=$((total+1)); break ;; esac
+          done
+        done
+      done < "$TMP/round"
+      if [ "$total" -gt 5000 ]; then capped "$REPO"; break; fi
+      cat "$TMP/next" >> "$TMP/names"; mv "$TMP/next" "$TMP/round"
+    done
+  fi
   nu=0
   while IFS= read -r -d '' p; do norm "$p"; U[nu]=$N; nu=$((nu+1)); done < "$TMP/paths"
   while IFS= read -r -d '' c; do
@@ -107,7 +145,7 @@ if [ "$dodiff" = 1 ]; then
       if [ "$u" = . ] || [ "$N" = "$u" ]; then take "$N" "$REPO"; break; fi
       case "$N" in "$u"/*) take "$N" "$REPO"; break ;; esac
     done
-  done < "$TMP/changed"
+  done < "$TMP/names"
 else
   while IFS= read -r -d '' p; do
     if [ -L "$p" ]; then take "$p" "$REPO"
@@ -121,7 +159,8 @@ while [ -s "$TMP/q" ]; do   # expand queued directory links; each physical targe
     phys "$l" || continue
     if [ "$r" != / ]; then case "$P/" in "$r"/*) ;; *) continue ;; esac; fi   # never out of the root
     case "$SEEN" in *"$NL$P$NL"*) continue ;; esac
-    NSEEN=$((NSEEN+1)); [ "$NSEEN" -le 1000 ] || continue
+    NSEEN=$((NSEEN+1))
+    if [ "$NSEEN" -gt 1000 ]; then capped "$r"; continue; fi   # past the cap: one finding, never silence
     SEEN="$SEEN$NL$P$NL"; walk "$l" "$r"
   done < "$TMP/q.cur"
 done
@@ -131,6 +170,7 @@ done
 classify() {  # classify <path> — raises C_PIN C_SET C_PROSE C_AGENT for the scopes <path> names
   local b=${1##*/} d=${1%/*}
   [ "$d" = "$1" ] && d=""; d=${d##*/}
+  fold "$d/$b"; b=${F##*/}; d=${F%/*}
   shopt -s nocasematch
   case "$b" in .mcp.json|plugin.json|marketplace.json) C_PIN=1 ;; esac
   case "$b" in settings*.json) [[ "$d" == .claude ]] && C_SET=1 ;; esac
@@ -138,6 +178,24 @@ classify() {  # classify <path> — raises C_PIN C_SET C_PROSE C_AGENT for the s
   case "$d/$b" in agents/*.md|commands/*.md) C_PROSE=1 ;; esac
   case "$d/$b" in agents/*.md) C_AGENT=1 ;; esac
   shopt -u nocasematch
+}
+py_ok() {  # py_ok — sets PY when python3 runs without any chance of an install prompt; silent either way
+  [ -z "${MARVIN_LINT_NO_PYTHON:-}" ] || return 1
+  PY=$(command -v python3 2>/dev/null) || return 1
+  case "$PY" in */WindowsApps/*) return 1 ;; esac   # the Microsoft Store stub
+  if [ "$PY" = /usr/bin/python3 ] && [ "$(uname -s 2>/dev/null)" = Darwin ]; then
+    xcode-select -p >/dev/null 2>&1 || return 1     # the macOS CLT stub would open an install dialog
+  fi
+  "$PY" -I -c 'import json, json.decoder, json.scanner' >/dev/null 2>&1 < /dev/null
+}
+if py_ok; then PYF=$PY; else PYF=""; fi
+fold() {  # fold <name> — sets F: a non-ASCII name NFC-normalised and Unicode-casefolded (python3), else the name as is
+  F=$1
+  [ -n "$PYF" ] || return 0   # no usable python3: ASCII folding (nocasematch) only — a recorded residual
+  case "$1" in *[![:ascii:]]*) ;; *) return 0 ;; esac
+  F=$(printf '%s' "$1" | "$PYF" -I -c 'import sys, unicodedata as u
+s = u.normalize("NFC", sys.stdin.buffer.read().decode("utf-8", "surrogateescape"))
+sys.stdout.buffer.write(u.normalize("NFC", s.casefold()).encode("utf-8", "surrogateescape"))' 2>/dev/null) || F=$1
 }
 LASTD=""; LASTP=""
 resolve() {  # resolve <file> — sets R to its physical path (file links followed, 40 hops at most)
@@ -174,7 +232,7 @@ while IFS= read -r -d '' f; do
 done < "$TMP/cand.s"
 cd "$TMP/f" || exit 2
 { cat "$TMP/scope"; [ -s "$TMP/other" ] && xargs grep -Il '' -- < "$TMP/other" 2>/dev/null; } > "$TMP/text"
-[ -s "$TMP/text" ] || exit 0
+[ -s "$TMP/text" ] || { cat "$TMP/direct"; [ -s "$TMP/direct" ] && exit 1; exit 0; }   # a walk-capped finding still fails
 each() { xargs "$@" < "$TMP/text"; }   # each <cmd…> — run over every text file (aliases are bare numbers)
 
 # ── secret:<id> — one grep -E per shared pattern; only alias:line leaves the pipe
@@ -388,15 +446,6 @@ def main():
             sys.stdout.write(line + '\n')
 main()
 PY
-py_ok() {  # py_ok — sets PY when python3 runs without any chance of an install prompt; silent either way
-  [ -z "${MARVIN_LINT_NO_PYTHON:-}" ] || return 1
-  PY=$(command -v python3 2>/dev/null) || return 1
-  case "$PY" in */WindowsApps/*) return 1 ;; esac   # the Microsoft Store stub
-  if [ "$PY" = /usr/bin/python3 ] && [ "$(uname -s 2>/dev/null)" = Darwin ]; then
-    xcode-select -p >/dev/null 2>&1 || return 1     # the macOS CLT stub would open an install dialog
-  fi
-  "$PY" -I -c 'import json, json.decoder, json.scanner' >/dev/null 2>&1 < /dev/null
-}
 if [ -s "$TMP/json" ]; then
   if py_ok && tr "\n" "\0" < "$TMP/json" | xargs -0 "$PY" -I "$TMP/json.py" > "$TMP/jfound" 2>/dev/null; then
     cat "$TMP/jfound" >> "$TMP/found"
@@ -409,6 +458,7 @@ fi
 sort -u "$TMP/found" | sort -t: -k1,1n -k2,2n \
   | awk 'NR == FNR { t = index($0, "\t"); NM[substr($0, 1, t - 1)] = substr($0, t + 1); next }
          { c = index($0, ":"); print NM[substr($0, 1, c - 1)] substr($0, c) }' "$TMP/map" - > "$TMP/sorted"
+cat "$TMP/direct" >> "$TMP/sorted"
 if [ -n "$allow" ]; then
   ALLOWF=$ALLOWF ALLOWN=$allow awk -v strict="$strict" '
     BEGIN { while ((getline a < ENVIRON["ALLOWF"]) > 0) { ln++

@@ -393,6 +393,42 @@ fresh su3; one marketplace.json '{"plugins":[{"name":"q","source":{"url":"https:
 fresh suok; put marketplace.json '{"plugins":[{"name":"q","source":{"source":"url","url":"https://git.example.org/o/r","ref":"v1.0.0"}},{"name":"s","source":{"source":"git","url":"https://git.example.org/o/s","sha":"0123abcd"}},{"name":"l","source":"./l","homepage":"https://x.example/l"}],"docs":{"url":"https://x.example/o/r"},"repository":"https://x.example/o/r"}\n'
 run marketplace.json; assert_empty; assert_rc 0
 
+hd "lint: the directory-link expansion cap fails closed"   # a6 r4: past the cap, one walk-capped finding, never silence
+fresh cap; put conf/settings.json "$BYP"; ln -s conf "$D/.claude"
+i=1000; capl=(); while [ "$i" -le 2001 ]; do mkdir -p "$D/e/$i"; ln -s "e/$i" "$D/.a$i"; capl+=(".a$i"); i=$((i+1)); done
+run -- "${capl[@]}" .claude; assert_out ':0 walk-capped'; assert_rc 1
+OUT=$(printf '%s\n' "$OUT" | grep -c 'walk-capped'); assert_eq 1
+
+hd "lint: --diff lints a changed file under the tracked directory link that names it"   # a6 r4 R3-2
+fresh dl; put conf/settings.json '{}\n'; put ag/x.md '---\nname: x\ntools: Read\n---\nok\n'; ln -s conf "$D/.claude"; mkdir -p "$D/.c"; ln -s ../ag "$D/.c/agents"
+( cd "$D" && git init -q . && git add -A && git -c user.email=t@t -c user.name=t commit -q -m base ) >/dev/null 2>&1
+put conf/settings.json "$SET3"; put ag/x.md "---\nname: x\ntools: Read\n---\n$FETCH"
+run --diff HEAD; assert_eq "$(printf '%s\n' '.c/agents/x.md:5 runtime-fetch' "$WANT3")"; assert_rc 1
+run --diff HEAD .claude; assert_eq "$WANT3"; assert_rc 1
+fresh dlok; put conf/settings.json '{}\n'; ln -s conf "$D/.claude"   # control: an unchanged target stays silent
+( cd "$D" && git init -q . && git add -A && git -c user.email=t@t -c user.name=t commit -q -m base ) >/dev/null 2>&1
+run --diff HEAD; assert_empty; assert_rc 0
+
+hd "lint: --diff includes type changes"   # a6: a file turned into a link to a bypassPermissions file
+fresh dt; put .claude/settings.json '{}\n'; put conf/s.json "$BYP"
+( cd "$D" && git init -q . && git add -A && git -c user.email=t@t -c user.name=t commit -q -m base ) >/dev/null 2>&1
+rm "$D/.claude/settings.json"; ln -s ../conf/s.json "$D/.claude/settings.json"
+run --diff HEAD; assert_eq '.claude/settings.json:1 bypass-permissions'; assert_rc 1
+
+hd "lint: scope names match on a Unicode casefold when python3 is usable"   # a6 r4 R3-1 (U+017F, U+212A)
+LS=$(printf '\305\277'); KK=$(printf '\342\204\252')
+if python3 -I -c 'import unicodedata' >/dev/null 2>&1 && [ -z "${MARVIN_LINT_NO_PYTHON:-}" ]; then
+  fresh uf1; one ".mcp.j${LS}on" '{"mcpServers":{"a":{"args":["github:o/r"]}}}\n' ".mcp.j${LS}on:1 unpinned-source"
+  fresh uf2; one "${LS}KILL.md" "$FETCH" "${LS}KILL.md:1 runtime-fetch"
+  fresh uf3; one ".claude-plugin/mar${KK}etplace.json" '{"plugins":[{"source":{"source":"github","repo":"o/r"}}]}\n' ".claude-plugin/mar${KK}etplace.json:1 unpinned-source"
+  fresh uf4; one ".claude/agent${LS}/x.md" "$FETCH" ".claude/agent${LS}/x.md:1 runtime-fetch"
+  fresh uf5; put "notes/${LS}KILLS.md" "$FETCH"; run notes; assert_empty; assert_rc 0   # a fold that is not a scope name stays out
+else
+  printf '   note  python3 unusable: Unicode casefold scopes not exercised (ASCII folding only, a recorded residual)\n'
+fi
+fresh uf6; put Skill.md "$FETCH"   # without python3 the scope still folds ASCII case
+OUT=$(cd "$D" && MARVIN_LINT_NO_PYTHON=1 bash "$LINT" Skill.md 2>&1); RC=$?; assert_eq 'Skill.md:1 runtime-fetch'; assert_rc 1
+
 # ── mutations: revert one guard line in a copy of the lint; the named fixture must notice
 check() {  # check <expect> — "silent", "rc1", "has:<text>" or "no:<text>"
   case "$1" in
@@ -451,6 +487,7 @@ fresh mhid; put .claude-plugin/plugin.json '{"description":"a\\u202eb"}\n'
 fresh msrc; put marketplace.json '{"plugins":[{"name":"q","source":{"url":"https://git.example.org/o/r"}}]}\n'
 fresh mrepo; put .claude-plugin/plugin.json '{"name":"p","repository":{"type":"git","url":"https://git.example.org/o/r"}}\n'
 fresh mint; { printf '{"a":1'; head -c 5000 /dev/zero | tr '\000' 7; printf '}\n'; } > "$D/.mcp.json"
+fresh mcap; i=1000; while [ "$i" -le 2001 ]; do mkdir -p "$D/L/e/$i"; ln -s "e/$i" "$D/L/a$i"; i=$((i+1)); done
 fresh mbin; printf '\211PNG\r\n\032\n\000\000\000\rIHDR\000\033\342\200\213' > "$D/img.png"
 
 while IFS='|' read -r name expect dir args nopcre && IFS= read -r old && IFS= read -r new; do
@@ -561,7 +598,21 @@ source position not passed down — a url under source must be judged|has:market
 repository object read as metadata — its url must be judged|has:.claude-plugin/plugin.json:1 unpinned-source|mrepo|.claude-plugin/plugin.json|0
             if k in META and not (k == 'repository' and isinstance(x, Obj)):
             if k in META:
+expansion cap fails open — 1002 decoy directory links must give walk-capped|has::0 walk-capped|mcap|L|0
+    if [ "$NSEEN" -gt 1000 ]; then capped "$r"; continue; fi   # past the cap: one finding, never silence
+    if [ "$NSEEN" -gt 1000 ]; then continue; fi
+--diff ignores tracked directory links — conf/settings.json must be judged as .claude/settings.json|has:.claude/settings.json:1 bypass-permissions|dl|--diff HEAD|0
+            case "$X" in "$lt"/*) printf '%s\0' "$ln/${X#"$lt"/}" >> "$TMP/next"; total=$((total+1)); break ;; esac
+            :
+--diff skips type changes — a file turned into a link must be judged|has:.claude/settings.json:1 bypass-permissions|dt|--diff HEAD|0
+  git diff -z --name-only --relative --diff-filter=ACMRT "$base" -- > "$TMP/changed" 2>/dev/null || exit 2   # T: a file turned link
+  git diff -z --name-only --relative --diff-filter=ACMR "$base" -- > "$TMP/changed" 2>/dev/null || exit 2
 MUT
+if python3 -I -c 'import unicodedata' >/dev/null 2>&1 && [ -z "${MARVIN_LINT_NO_PYTHON:-}" ]; then
+  hd "M Unicode casefold dropped"
+  mutation "Unicode casefold dropped — a U+017F SKILL.md must be judged" "has:KILL.md:1 runtime-fetch" uf2 "${LS}KILL.md" 0 \
+    '  fold "$d/$b"; b=${F##*/}; d=${F%/*}' '  :'
+fi
 # a big int only fails fast where python caps int digits (3.11+); on 3.9 the timed huge-literal block above pins it
 if python3 -I -c 'import sys; sys.exit(0 if hasattr(sys, "set_int_max_str_digits") else 1)' >/dev/null 2>&1; then
   hd "M big int built"
