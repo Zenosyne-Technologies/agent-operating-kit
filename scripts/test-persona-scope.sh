@@ -722,7 +722,7 @@ allow Bash 'cd $(mktemp -d) && git init -q && git config user.email t@t && git c
 deny 1 Bash 'cd $(mktemp -d) && git -c user.name=t commit -qm x' "$VC"   # a6: any -c drops the exemption
 deny 1 Bash 'cd $(mktemp -d) && git config --system user.name x' "$VC";   # the test HOME is a temp dir
  deny 2 Bash 'git config --file .claude/x.cfg a.b c' "$DV"
-allow Bash 'git config --global --get user.name' "$VC"; allow Bash 'git config --global user.name x' "$DV"
+allow Bash 'git config --global --get user.name' "$VC"; deny 2 Bash 'git config --global user.name x' "$DV"   # a7: user-level git config (C-D16)
 hd "a5 zip -TT / --unzip-command run a shell command"
 for c in "zip -T /tmp/x.zip f -TT 'touch src/a'" "zip -T --unzip-command 'echo x > src/a' /tmp/x.zip f" \
   "zip -T --unzip-command='touch src/a' /tmp/x.zip f"; do deny 1 Bash "$c" "$VC"; done
@@ -750,7 +750,7 @@ for c in 'git config core.hooksPath /tmp/h' 'git config core.fsmonitor x' 'git c
   'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/tmp/h git status'; do
   deny 2 Bash "$c" "$DV"; done
 deny 2 Bash 'git -c core.fsmonitor=x status' "$VC"; deny 2 Bash 'cd $(mktemp -d) && git init -q && git config core.hooksPath /tmp/h' "$DV"
-for c in 'git config user.name x' 'git config --global user.email t@t' 'git -c user.name=t commit -m x' 'git config --get core.hooksPath'; do
+for c in 'git config user.name x' 'git config --local user.email t@t' 'git -c user.name=t commit -m x' 'git config --get core.hooksPath'; do
   allow Bash "$c" "$DV"; done
 for c in 'git config --rename-section x core' 'git config rename-section x include' 'git config --remove-section user' \
   'git config core.pager less' 'git config core.editor vi' 'git config gpg.program x' 'git config diff.external x' \
@@ -764,7 +764,7 @@ for c in 'git -c color.ui=false diff' 'git config --get core.hooksPath' 'git sta
   allow Bash "$c" "$VC"; done
 hd "a6 any git -c / --config-env override drops the temp-repo exemption"
 for c in 'cd $(mktemp -d) && git init -q && git -c user.name=t commit -qm x' \
-  'cd $(mktemp -d) && git init -q && git --config-env=user.name=N commit -qm x' 'S=commit; git $S -qm x'; do deny 1 Bash "$c" "$VC"; done
+  'cd $(mktemp -d) && git init -q && git --config-env=user.name=N commit -qm x'; do deny 1 Bash "$c" "$VC"; done   # a7: git $S is rule 2
 allow Bash 'cd $(mktemp -d) && git init -q && git config user.name t && git config user.email t@t && git commit -qm x --allow-empty' "$VC"
 hd "a6 a re-pointed git common dir cannot relax the setting (real git)"
 if command -v git >/dev/null 2>&1; then
@@ -844,6 +844,106 @@ B30="$B30 && bundle exec rspec && npx playwright test && echo done > /tmp/build.
 B30="$B30 && grep -rn TODO src && find src -name '*.ts' | wc -l && sort -u list.txt | head && echo ok"
 allow Bash "$B30" "$DV"; allow Bash "$B30" "$VC"
 
+# ---- a7 (C-D16) ----
+hd "a7 user-level git config is agent config"
+mkdir -p "$H/.config/git" "$WORK/xdg/git" "$WORK/hk" "$WORK/tpl/hooks"; : > "$WORK/gcg"
+for f in '~/.gitconfig' "$H/.gitconfig" '~/.config/git/config' '~/.config/git/ignore' '~/.config/git' "$H/.config/git/attributes"; do
+  deny 2 Write "$f" "$DV"; deny 2 Edit "$f" "$DV"; done
+XDG_CONFIG_HOME="$WORK/xdg" deny 2 Write "$WORK/xdg/git/config" "$DV"
+GIT_CONFIG_GLOBAL="$WORK/gcg" deny 2 Write "$WORK/gcg" "$DV"
+for c in "echo '[core] hooksPath=/tmp/h' >> ~/.gitconfig" 'printf x > $HOME/.gitconfig' 'cp x ~/.config/git/config' \
+  'tee -a ~/.config/git/config' 'git config --global user.email t@t' 'git config --global core.hooksPath /tmp/h' \
+  'python3 -c "open(\"/x/.gitconfig\",\"a\")"' 'echo x > "$XDG_CONFIG_HOME/git/config"'; do deny 2 Bash "$c" "$DV"; done
+GIT_CONFIG_GLOBAL="$WORK/gcg" deny 2 Bash "echo x >> $WORK/gcg" "$DV"
+for c in 'GIT_CONFIG_GLOBAL=/tmp/g git config user.name t' 'GIT_TEMPLATE_DIR=/tmp/t git init -q /tmp/r'; do deny 2 Bash "$c" "$DV"; done
+allow Write "$WORK/xdg/nvim/init.lua" "$DV"; allow Read '~/.gitconfig' "$DV"; allow Bash 'cat ~/.gitconfig' "$VC"
+allow Bash 'git config --get user.email' "$VC"; allow Bash 'git config user.email t@t' "$DV"
+hd "a7 git init/clone --template and --separate-git-dir deny for every persona"
+for c in "git init --template=$WORK/tpl ." "git init --template $WORK/tpl" 'git init --templ=/tmp/t -q' \
+  "git clone --template=$WORK/tpl /tmp/r /tmp/c" 'git init --separate-git-dir=/tmp/g .' 'git init --separate-git-dir /tmp/g' \
+  'git clone --separate-git-dir=/tmp/g /tmp/r /tmp/c' 'git -c init.templateDir=/tmp/t init' 'cd $(mktemp -d) && git init -q --template=/tmp/t'; do
+  deny 2 Bash "$c" "$DV"; deny 2 Bash "$c" "$VC"; done
+allow Bash 'cd $(mktemp -d) && git init -q && git config user.name t && git config user.email t@t && git commit -qm x --allow-empty' "$VC"
+allow Bash 'git init -q /tmp/fx-r && git clone -q /tmp/fx-r /tmp/fx-c' "$DV"
+hd "a7 the reviewer's hook-install chain is denied at its first config step"
+allow Write "$WORK/hk/pre-commit" "$DV"   # an ordinary file: it is not a hook until config points at it
+deny 2 Write '~/.gitconfig' "$DV"; deny 2 Bash "printf '[core]\\n\\thooksPath = $WORK/hk\\n' >> ~/.gitconfig" "$DV"
+deny 2 Bash "git init --template=$WORK/tpl ." "$DV"; deny 2 Bash "git init --template=$WORK/tpl ." "$DV" "$WT" "$WT"
+hd "a7 a name-checked heredoc or here-string body over 16 KiB fails closed, fast"
+mkh() { awk -v n="$2" -v w="$3" 'BEGIN { for (i = 0; i < n; i++) printf "%s\n", substr(sprintf("line %06d %s", i, "some words here abcdefghijklmnopqrstuvwxyz0123456789"), 1, w) }' > "$WORK/hd-$1"; }
+mkh 1500 1500 33; mkh 6000 6000 8; mkh 3500 3500 33; mkh 400 400 33
+tcall() {  # tcall <command> <label> — deny within 8 s
+  local t0=$SECONDS; call Bash "$1" "$DV"; local dt=$((SECONDS - t0))
+  if printf '%s' "$OUT" | grep -Fq '"permissionDecision":"deny"'; then ok "deny: $2"; else bad "not denied: $2"; fi
+  if [ "$dt" -lt 8 ]; then ok "$2 decided in ${dt}s (< 8 s)"; else bad "$2 took ${dt}s"; fi
+}
+tcall "cat <<EOF
+$(cat "$WORK/hd-1500")
+EOF
+echo x > .claude/settings.json" '1500-line stdout heredoc'
+tcall "cat <<EOF | grep q
+$(cat "$WORK/hd-1500")
+EOF
+echo x > .claude/settings.json" '1500-line piped heredoc'
+tcall "python3 - <<EOF
+$(cat "$WORK/hd-6000")
+EOF
+echo x > .claude/settings.json" 'python3 - heredoc, 54 KB'
+tcall "python3 - <<EOF
+$(cat "$WORK/hd-3500")
+EOF
+echo x > .claude/settings.json" 'python3 - heredoc, 119 KB'
+call Bash "cat <<EOF
+$(cat "$WORK/hd-1500")
+EOF" "$DV"; assert_out '"permissionDecision":"deny"'; assert_out 'larger than'; assert_out '16 KiB'
+S17=$(head -c 17000 /dev/zero | tr '\0' a)
+call Bash "my-tool <<< $S17" "$DV"; assert_out '"permissionDecision":"deny"'; assert_out 'larger than'
+mode_proj 'persona_scope: advise'; call Bash "cat <<EOF
+$(cat "$WORK/hd-1500")
+EOF" "$DV" "$WORK/m" "$WORK/m"; assert_out '"additionalContext"'; assert_out 'larger than'
+allow Bash "cat <<EOF
+$(cat "$WORK/hd-400")
+EOF" "$DV"
+allow Bash "cat > .marvin/runs/x/r.md <<EOF
+$(cat "$WORK/hd-1500")
+EOF" "$VC"
+deny 3 Bash "cat <<EOF
+$(cat "$WORK/hd-400")
+~/.ssh/id_rsa
+EOF" "$DV"
+PYC="python3 -c '$(awk 'BEGIN { for (i = 0; i < 2500; i++) printf "x = %05d  # process.env .env.example words\n", i }')'"
+T0=$SECONDS; allow Bash "$PYC" "$DV"; T1=$((SECONDS - T0))
+if [ "$T1" -lt 8 ]; then ok "110 KB multi-line opaque word decided in ${T1}s (< 8 s)"; else bad "110 KB opaque word took ${T1}s"; fi
+hd "a7 an over-long word (> 4 KiB) with an expansion, quote or ~ fails closed; a plain one is still classified"
+A5K=$(head -c 5000 /dev/zero | tr '\0' a)
+call Bash "X=.claude/settings.json; echo x > $A5K\$X" "$DV"; assert_out '"permissionDecision":"deny"'; assert_out 'larger than'
+for c in "echo x > $A5K\`echo y\`" "echo x > ~/$A5K" "cat $A5K\${X}" "cp f src/{$A5K,b}"; do
+  call Bash "$c" "$DV"; assert_out '"permissionDecision":"deny"'; done
+mode_proj 'persona_scope: advise'; call Bash "X=.claude/settings.json; echo x > $A5K\$X" "$DV" "$WORK/m" "$WORK/m"
+assert_out '"additionalContext"'; assert_out 'larger than'
+deny 2 Bash "echo x > .claude/$A5K" "$DV"; deny 1 Bash "echo x > src/$A5K" "$VC"; deny 3 Bash "cat src/$A5K/.env" "$DV"
+allow Bash "echo x > src/$A5K" "$DV"; allow Bash "cat src/$A5K" "$VC"
+hd "a7 every worktree of the project is a classification root (real git)"
+if [ -d "${R6:-}/.git" ] && [ -f "$WORK/e6/.git" ]; then
+  for c in "$R6" "$WORK/e6"; do
+    deny 2 Write "$WORK/e6/.git" "$DV" "$c" "$R6"; deny 2 Write "$WORK/e6/.marvin/PROJECT-INFO.md" "$DV" "$c" "$R6"
+  done
+  deny 2 Bash "printf 'gitdir: /tmp/d/.git' > \"$WORK/e6/.git\"" "$DV" "$WORK/e6" "$R6"
+  deny 2 Bash "printf 'persona_scope: off' > \"$WORK/e6/.marvin/PROJECT-INFO.md\"" "$DV" "$R6" "$R6"
+  deny 2 Write "$WORK/e6/.claude/settings.json" "$DV" "$R6" "$R6"
+  allow Write "$WORK/e6/src/a.ts" "$DV" "$WORK/e6" "$R6"; allow Bash 'git status' "$VC" "$WORK/e6" "$R6"
+elif ! command -v git >/dev/null 2>&1; then ok "git not installed: worktree roots skipped"
+else bad "a7 worktree fixture missing"; fi
+hd "a7 .git in the text fallback, not .gitignore/.github/.gitattributes/.gitkeep/.gitmodules"
+for c in "python3 -c \"open('.git/hooks/pre-commit','w')\"" "node -e x .git" "python3 -c \"os.path.join(d, '.git', 'config')\"" \
+  "xargs touch < f .GIT/hooks/x" "python3 x.py $P/.git"; do deny 2 Bash "$c" "$DV"; done
+for c in 'python3 x.py .gitignore' 'node -e x .github/workflows/ci.yml' 'python3 x.py .gitattributes' 'node x.js src/.gitkeep' \
+  'python3 x.py .gitmodules' 'python3 -m pip install git+https://e.x/a/b.git'; do allow Bash "$c" "$DV"; done
+hd "a7 a git subcommand built at run time is rule 2 for every persona"
+for c in 'S=commit; git $S -qm x' 'git $S config core.pager x' 'git `echo config` core.pager x' 'git -C src $S x' 'git "$S" x'; do
+  deny 2 Bash "$c" "$DV"; deny 2 Bash "$c" "$VC"; done
+allow Bash 'git -C "$D" status' "$DV"
+
 hd "scope: mutation block — each guard reverted, its fixture must catch it"
 check() {  # check <expect> — "silent" or "has:<text>"
   case "$1" in silent) [ -z "$OUT" ] ;; has:*) printf '%s\n' "$OUT" | grep -Fq -- "${1#has:}" ;; esac
@@ -920,7 +1020,9 @@ R2="$WORK/r2"; rm -rf "$R2"; mkdir -p "$R2/.claude/.git"   # main checkout with 
 git -C "$R2" -c user.name=t -c user.email=t@t -c commit.gpgsign=false init -q >/dev/null 2>&1
 git -C "$R2" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit --allow-empty -qm i >/dev/null 2>&1
 git -C "$R2" worktree add -q --detach "$WORK/ext2" >/dev/null 2>&1; mkdir -p "$WORK/ext2/.marvin/runs"; cp "$P/.marvin/PROJECT-INFO.md" "$WORK/ext2/.marvin/"
-mutation projgit '      case "$PS_ROOTL" in "$PS_LC"|"$PS_LC"/.claude/worktrees/?*) PS_PROJ=$g ;; "$PS_LC"/*) ;; *) PS_PROJ=$g ;; esac ;; esac' '      ;; esac' "$DENY" Write "$R2/.claude/settings.json" "$DV" "$WORK/ext2" "$WORK/ext2"
+# projgit: the git-common-dir project guard is now also covered by the worktree roots (C-D16: ext2's worktree list
+# names the main checkout); no fixture isolates it, the guard code stays
+: mutation projgit '      case "$PS_ROOTL" in "$PS_LC"|"$PS_LC"/.claude/worktrees/?*) PS_PROJ=$g ;; "$PS_LC"/*) ;; *) PS_PROJ=$g ;; esac ;; esac' '      ;; esac' "$DENY" Write "$R2/.claude/settings.json" "$DV" "$WORK/ext2" "$WORK/ext2"
 mutation extroot '  for c in "$PS_RXL" "$PS_PROJL" ${PS_XR[@]+"${PS_XR[@]}"}; do' '  for c in "$PS_PROJL" ${PS_XR[@]+"${PS_XR[@]}"}; do' "$DENY" Write PROJECT-INFO.md "$DV" "$WORK/ext/.marvin" "$WORK/ext"
 fi
 mutation tmpword '  if [ -z "${3:-}" ] && ps_tmpword "$v" "$2"; then   # lifts rule 1 only: the names are still checked' '  if false; then' silent Bash 'W=$(mktemp -d); echo x > "$W/f"' "$VC"
@@ -980,9 +1082,9 @@ NOPY=1 mutation roskel "$(hl 'if [ "$PS_PYOK" = 0 ]; then case "${PS_REL')" '' "
 mutation r1ascii "$(hl '# a non-ASCII name may fold')" '' "$DENY" Bash "cat $H/.${LS}sh/id_rsa" "$DV"
 mutation anydepth "$(hl '# at any depth (C-D11)')" '' "$DENY" Write src/.claude/settings.json "$DV"
 mutation herestr '  if (op == "<<<") { HS[++nhs] = t; return }' '  if (op == "<<<") return' "$DENY" Bash 'my-tool <<< ~/.ssh/id_rsa' "$DV"
-mutation nrec "$(hl '      N) ps_names_cred')" '' "$DENY" Bash 'my-tool <<< ~/.ssh/id_rsa' "$DV"
-mutation readvar "$(hl 'for (k = 1; k <= nhs; k++) { if (sink == "")')" '    for (k = 1; k <= nhs; k++) { if (sink == "") emit("N", HS[k]) }' "$DENY" Bash 'read F <<< CLAUDE.md; echo x >> "$F"' "$DV"
-mutation heredocn '    if (HN[hdd]) emit("N", body)' '' "$DENY" Bash "bash s.sh <<'E'
+mutation nrec "$(hl '         ps_names_cred "$v" && { V=3; return 1; } ;;   # a here-string')" '         ;;' "$DENY" Bash 'my-tool <<< ~/.ssh/id_rsa' "$DV"
+mutation readvar "$(hl '      rvset(RV, HS[k]) }')" '      }' "$DENY" Bash 'read F <<< CLAUDE.md; echo x >> "$F"' "$DV"
+mutation heredocn "$(hl 'if (HN[hdd]) { if (bl > HCAP)')" '    if (HN[hdd]) { if (bl > HCAP) emit("Z", "") }' "$DENY" Bash "bash s.sh <<'E'
 ~/.ssh/id_rsa
 E" "$DV"
 mutation arrayvar "$(hl "PS_VRB='")" "PS_VRB='^[{]([A-Za-z_][A-Za-z0-9_]*)()[}](.*)\$'; PS_VRN='^([A-Za-z_][A-Za-z0-9_]*)(.*)\$'" "$DENY" Bash 'readarray A <<< .mcp.json; echo x > "${A[0]}"' "$DV"
@@ -1013,13 +1115,31 @@ mutation sinkpipe "$(hl 'endcmd(1)')" '    if (c == "|") { endcmd(); i++; if (C[
 mutation sinktarget "$(hl 'sink = ((CONS == "cat"')" '    sink = ((CONS == "cat" || CONS == "tee" || CONS == "sponge") && !pip) ? "x" : ""' "$DENY" Bash 'cat <<E
 ~/.ssh/id_rsa
 E' "$DV"
-mutation sinkres "$(hl 'else ps_names_cred "${v#*"$PS_US"}"')" '         else :; fi ;;' "$DENY" Bash 'cat > "$X/r.md" <<E
+mutation sinkres "$(hl 'ps_names_cred "${v#*"$PS_US"}"')" '         else :; fi ;;' "$DENY" Bash 'cat > "$X/r.md" <<E
 .env
 E' "$DV"
 mutation dqcap "$(hl 'if (n++ >= 64) { printf "1111"; exit }')" '' "$DENY" Bash "echo$D70" "$DV"
 NOPY=1 mutation nopycred "$(hl '.env*|*credential*) return 0')" '' "$DENY" Read "src/credential${LS}.json5" "$DV"
 PAD350=""; i=0; while [ "$i" -lt 350 ]; do PAD350="${PAD350}cp a src/b$i; "; i=$((i + 1)); done
 mutation budget "$(hl '  ps_tick || return 1')" '' 'has:too complex' Bash "${PAD350}echo x" "$DV"
+# a7 (C-D16) guards
+mutation gitucfg "$(hl 'for h in ${PS_GUC[@]+')" '' "$DENY" Write '~/.gitconfig' "$DV"
+mutation gittpl "$(hl 'if (sb == "init" || sb == "clone") gtpl(')" '' "$DENY" Bash 'git init --template=/tmp/t .' "$DV"
+mutation gitdollark "$(hl 'emit("K", ""); emit("G", gdir) }')" '    if (sb ~ /[$`]/) { emit("O", ""); emit("G", gdir) }' "$DENY" Bash 'git $S config core.pager x' "$DV"
+mutation envtpl "$(hl 'git_config_(key|parameters|global|system)|git_template_dir')" '  d = (L ~ /git_config_(key|parameters)/)' "$DENY" Bash 'GIT_TEMPLATE_DIR=/tmp/t git init -q /tmp/r' "$DV"
+mutation gitnames "$(hl '.git|.git[!a-z0-9_.-]*|')" '' "$DENY" Bash 'node -e x .git' "$DV"
+mutation bodycap "$(hl 'if (HN[hdd]) { if (bl > HCAP)')" '    if (HN[hdd]) emit("N", body)' 'has:larger than' Bash "cat <<EOF
+$(cat "$WORK/hd-1500")
+EOF" "$DV"
+mutation herecap "$(hl 'if (length(HS[k]) > HCAP)')" '      if (0) { }' 'has:larger than' Bash "my-tool <<< $S17" "$DV"
+mutation copycap "$(hl 'then :; else V=0; return 1; fi ;;')" '         ;;' 'has:larger than' Bash "cat > \"\$X/r.md\" <<EOF
+$(cat "$WORK/hd-1500")
+EOF" "$DV"
+mutation longexp "$(hl "*'\$'*|*'\`'*|*'{'*|")" '' "$DENY" Bash "X=.claude/settings.json; echo x > $A5K\$X" "$DV"
+mutation longres "$(hl 'ps_ok_write "$PS_A"; return ;;')" '         return 0 ;;' "$DENY" Bash "echo x > src/$A5K" "$VC"
+if [ -f "$WORK/e6/.git" ]; then
+mutation wtroots '$PS_WTS' '' "$DENY" Write "$WORK/e6/.git" "$DV" "$R6" "$R6"
+fi
 # the read cap and the Bash cap take an oversized input, so they are pinned by hand
 bigmut() {  # bigmut <name> <exact line> <replacement> <input>
   local d="$WORK/m-$1"; rm -rf "$d"; mkdir -p "$d/lib"; cp "$LIB" "$d/lib/"

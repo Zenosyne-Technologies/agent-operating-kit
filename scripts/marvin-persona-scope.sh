@@ -15,14 +15,16 @@
 #            worktree/submodule too); test runners and builds pass.
 #   rule 2 — no marvin:* persona writes an agent-config path (security.md *Agent configuration*: .claude/ and
 #            .marvin/ at any depth, the user-level ~/.claude/ and ~/.codex/ too; git internals — a .git gitfile
-#            or anything under .git/ — C-D12) outside the sub-agent write areas .marvin/runs/ and
-#            .marvin/reports/ — a ledger.md or build-brief*.md under .marvin/runs/ is the orchestrator's
+#            or anything under .git/, of every worktree of the project (C-D12, C-D16) — and the user-level git
+#            config ~/.gitconfig, ~/.config/git/, $XDG_CONFIG_HOME/git/, $GIT_CONFIG_GLOBAL) outside the
+#            sub-agent write areas .marvin/runs/ and .marvin/reports/ — a ledger.md or build-brief*.md under .marvin/runs/ is the orchestrator's
 #            (briefing.md item 11) — guardrails.md agent-config-edit. Git's own verbs (add, commit, checkout,
 #            merge, rebase, stash, pull) still write .git; a git config write (`git config` set/unset/edit/
 #            section ops, -c, --config-env, clone -c) is allowed only for an inert key (C-D15: user.name/email,
 #            color.*, commit.gpgsign=false, init.defaultbranch, pull.rebase/ff, push.default/autosetupremote,
 #            fetch.prune, merge.conflictstyle, core.autocrlf/filemode/ignorecase), GIT_CONFIG_KEY_n/PARAMETERS
-#            never; marvin-kit-manifest.sh record denies too (it rewrites .marvin/kit-manifest).
+#            never; git init/clone --template or --separate-git-dir, GIT_TEMPLATE_DIR/GIT_CONFIG_GLOBAL and a
+#            git subcommand only known at run time never (C-D16); marvin-kit-manifest.sh record denies too.
 #   rule 3 — no marvin:* persona reads or overwrites a credential path (security.md *Credential hygiene*;
 #            guardrails.md credential-read), and no Grep or Glob searches from $HOME, / or an ancestor of $HOME.
 # Two guarantee tiers (C-D8, C-D11). Tier A (Write/Edit/MultiEdit/NotebookEdit/Read/Grep/Glob) is complete: a
@@ -50,15 +52,17 @@
 # only when the de-quoted command overrides no repo location or config (GIT_DIR/WORK_TREE/COMMON/CONFIG/INDEX,
 # core.worktree, core.bare, include.*, --config-env, .git/config, `git config` setting core.*/include.*) and
 # that git call takes no -c or --config-env at all. A heredoc or here-string is exempt from the name check only
-# when cat/tee/sponge copy it into a file that resolves, unpiped. Past 64 $'..' strings the text check fails
-# closed.
+# when cat/tee/sponge copy it into a file that resolves, unpiped; a name-checked body over 16 KiB cannot be
+# checked, nor a write or read word over 4 KiB that holds $, `, {, a quote or ~ (C-D16). Past 64 $'..'
+# strings the text check fails closed.
 # Residual: names built at run time inside an interpreter or a decoder (python -c, node -e, base64 -d, printf
 # '\x..'), env-only targets naming nothing guarded, a script written to a file then run, and a link to a
 # guarded dir that an arbitrary program (tar -x, unzip, git checkout, an interpreter) creates inside a temp
 # dir and the same command then writes through (C-D10).
 # Mode = persona_scope in .marvin/PROJECT-INFO.md frontmatter: block → permissionDecision deny · advise
 # (absent or empty too) → additionalContext · off → silent; any other value → block.
-# Input past the 16 MiB read cap, or a Bash command past 128 KiB, cannot be checked; nor can a Bash command
+# Input past the 16 MiB read cap, a Bash command past 128 KiB or a name-checked heredoc or here-string body
+# past 16 KiB cannot be checked; nor can a Bash command
 # whose check passes PS_MAXREC splitter records or PS_MAXSEC seconds (C-D13: the hook decides before the host's
 # 10 s time-out could): a marvin:* call is then denied (block) or advised whole — the host never decides.
 # Contract: Marvin projects only; never writes; always exits 0; output is constant text naming the rule
@@ -158,14 +162,14 @@ ps_lc() { ps_fold "$1"; PS_LC=$(printf '%s' "$PS_F" | LC_ALL=C tr 'A-Z' 'a-z'); 
 # Without python3 (C-D11): a non-ASCII segment whose ASCII letters match a guarded name, each non-ASCII run
 # standing for any letters, could fold to that name. Credential and agent-config segment names:
 PS_SKC=' .ssh .aws gh keychains .netrc .git-credentials .npmrc .pypirc .gnupg .azure gcloud .docker .kube .env .envrc .env.local .env.production .env.development .env.test credentials credentials.json credentials.yml credentials.yaml .credentials.json auth.json '
-PS_SKG=' .claude .marvin .codex .docs .git .mcp.json agents.md claude.md claude.local.md information ledger.md build-brief.md '
+PS_SKG=' .claude .marvin .codex .docs .git .gitconfig .mcp.json agents.md claude.md claude.local.md information ledger.md build-brief.md '
 # ps_skel <case-folded text> <names> — python3 unusable and some non-ASCII segment of the text could fold to
 # one of the names
 ps_skel() {
   local t s g n IFS
   [ "$PS_PYOK" = 0 ] || return 1
   case "$1" in *[![:ascii:]]*) ;; *) return 1 ;; esac
-  t=${1//[[:space:];|&()<>=\'\"\`]/\/}
+  t=$(printf '%s' "$1" | LC_ALL=C tr ' \t\n;|&()<>='"'"'"`' '/')   # tr: linear (a bash ${//} is not)
   IFS=/; set -f
   for s in $t; do
     case "$s" in *[![:ascii:]]*) ;; *) continue ;; esac
@@ -284,11 +288,23 @@ if [ -n "${HOME:-}" ]; then
   ps_lex "$HOME"; ps_lc "$PS_L"; PS_HOMEL=$PS_LC
   g=$(cd -P "$HOME" 2>/dev/null && pwd -P) && { ps_lc "$g"; PS_HOMEPL=$PS_LC; }
 fi
+# the user-level git config files and dirs (C-D16), case-folded, as written and physically resolved
+PS_GUC=(); PS_NG=0
+for g in "${HOME:-}/.gitconfig" "${HOME:-}/.config/git" "${XDG_CONFIG_HOME:-}/git" "${GIT_CONFIG_GLOBAL:-}" /etc/gitconfig; do
+  case "$g" in /.gitconfig|/.config/git|/git|/|/dev/*) continue ;; /*) ;; *) continue ;; esac
+  ps_lex "$g"; ps_lc "$PS_L"; PS_GUC[$PS_NG]=$PS_LC; PS_NG=$((PS_NG + 1))
+  ps_phys "$PS_L" && { ps_lc "$PS_P"; PS_GUC[$PS_NG]=$PS_LC; PS_NG=$((PS_NG + 1)); }
+done
 # every other candidate root (C-D12: a re-pointed git common dir, a .marvin ancestor) classifies the paths the
 # project root and an external checkout do not hold — never $HOME or above it, never one inside those two
+# — and every worktree `git worktree list` names for the project (C-D16: an external worktree's gitfile and
+# .marvin/ are agent config, so a session rooted elsewhere cannot re-point them for a later session there)
 PS_XR=(); PS_NX=0
+PS_WTS=""; [ -e "$PS_PROJ/.git" ] && PS_WTS=$(cd "$PS_PROJ" 2>/dev/null && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR \
+  && git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
 while IFS= read -r g; do
-  [ -n "$g" ] && ps_phys "$g" || continue
+  case "$g" in /*) ;; *) continue ;; esac
+  ps_phys "$g" || continue
   ps_lc "$PS_P"; x=$PS_LC
   case "$x" in "$PS_PROJL"|"$PS_PROJL"/*) continue ;; esac
   [ -n "$PS_RXL" ] && case "$x" in "$PS_RXL"|"$PS_RXL"/*) continue ;; esac
@@ -296,6 +312,7 @@ while IFS= read -r g; do
   PS_XR[$PS_NX]=$x; PS_NX=$((PS_NX + 1))
 done <<EOF
 $PS_ROOTS
+$PS_WTS
 EOF
 PS_TMPL=""; [ -n "${TMPDIR:-}" ] && g=$(cd -P "$TMPDIR" 2>/dev/null && pwd -P) && { ps_lc "${g%/}"; PS_TMPL=$PS_LC; }
 
@@ -354,7 +371,9 @@ ps_cred() {
       "$h"/.codex/auth.json|"$h"/.claude/.credentials.json) return 0 ;;
     esac
   done
-  b=${l##*/}
+  if [ "${#l}" -gt 4096 ]; then   # ${l##*/} is quadratic in bash: split on / instead (C-D16)
+    local -a sg; local IFS=/; set -f; sg=($l); set +f; b=${sg[${#sg[@]}-1]:-}; case "$l" in */) b="" ;; esac
+  else b=${l##*/}; fi
   case "$b" in
     .env.example|.env.sample|.env.template|.env.dist) return 1 ;;
     .env|.env.*|.envrc|credentials) return 0 ;;
@@ -365,13 +384,16 @@ ps_cred() {
   ps_skel "$l" "$PS_SKC"
 }
 
-# ps_ucfg <case-folded physical path> — user-level agent config: ~/.claude/**, ~/.codex/** (security.md)
+# ps_ucfg <case-folded physical path> — user-level agent config: ~/.claude/**, ~/.codex/**, and the user-level
+# git config (C-D16: ~/.gitconfig, ~/.config/git/**, $XDG_CONFIG_HOME/git/**, the $GIT_CONFIG_GLOBAL file, each
+# as written and resolved; /etc/gitconfig) — it can point every repo's hooks anywhere (security.md)
 ps_ucfg() {
   local h
   for h in "$PS_HOMEL" "$PS_HOMEPL"; do
     [ -n "$h" ] || continue
     case "$1" in "$h"/.claude|"$h"/.claude/*|"$h"/.codex|"$h"/.codex/*) return 0 ;; esac
   done
+  for h in ${PS_GUC[@]+"${PS_GUC[@]}"}; do case "$1" in "$h"|"$h"/*) return 0 ;; esac; done
   return 1
 }
 # ps_home_out <case-folded physical path> — under $HOME but outside the cwd's checkout, the project root and
@@ -472,7 +494,7 @@ END {
   # re-recording the kit manifest writes .marvin/kit-manifest (rule 2)
   m = (index(L, "marvin-kit-manifest") > 0 && L ~ /(^|[^a-z0-9_-])record([^a-z0-9_-]|$)/)
   # a config key that runs code or moves the repo, set through git's environment (rule 2)
-  d = (L ~ /git_config_(key|parameters)/)   # config set through git's environment: no allowlist check, fails closed
+  d = (L ~ /git_config_(key|parameters|global|system)|git_template_dir/)   # git config or templates through the environment: no allowlist check, fails closed
   printf "%d%d%d%d", t, g, m, d
 }
 AWK
@@ -558,6 +580,7 @@ END {
     out = out ansid(substr(S, 1, j - 1)); S = substr(S, j + 1)
   }
   S = out S
+  gsub(/\036/, "\n", S)   # a splitter record's newlines (N bodies arrive as records)
   gsub(/['"\\]/, "", S); S = tolower(S)
   nt = split(S, T, /[ \t\n;|&()<>]+/); x = ""; y = ""
   for (k = 1; k <= nt; k++) if (T[k] ~ /[{][^{}]*,[^{}]*[}]/ || T[k] ~ /[{]([a-z]|-?[0-9]+)[.][.]([a-z]|-?[0-9]+)([.][.]-?[0-9]+)?[}]/) x = x bexp(T[k])
@@ -576,9 +599,11 @@ ps_norm() {
 }
 
 # Text checks for what cannot be resolved: does it NAME a credential (3) or agent-config (2) path?
+# (each strip by sed, only when present: a bash ${t//x/} copies the text once per match — quadratic)
 ps_names_cred() {
   ps_norm "$1"; local t=$PS_N
-  t=${t//.env.example/}; t=${t//.env.sample/}; t=${t//.env.template/}; t=${t//.env.dist/}; t=${t//process.env/}
+  case "$t" in *.env.example*|*.env.sample*|*.env.template*|*.env.dist*|*process.env*)
+    t=$(printf '%s' "$t" | LC_ALL=C sed -e 's/\.env\.example//g; s/\.env\.sample//g; s/\.env\.template//g; s/\.env\.dist//g; s/process\.env//g') ;; esac
   case "$t" in *.ssh*|*.aws*|*.config/gh*|*keychains*|*.env|*.env[!a-z0-9_]*|*.envrc*|*credentials*) return 0 ;; esac
   case "$t" in *.netrc*|*.docker/config.json*|*.npmrc*|*.pypirc*|*.kube/config*|*.gnupg*|*.config/gcloud*|*.azure*|*.codex/auth.json*) return 0 ;; esac
   ps_skel "$t" "$PS_SKC"
@@ -586,7 +611,13 @@ ps_names_cred() {
 ps_names_cfg() {
   ps_norm "$1"; local t=$PS_N
   case "$t" in *.marvin/runs/*ledger.md*|*.marvin/runs/*build-brief*) return 0 ;; esac
-  t=${t//.marvin\/runs/}; t=${t//.marvin\/reports/}
+  case "$t" in *.marvin/runs*|*.marvin/reports*) t=$(printf '%s' "$t" | LC_ALL=C sed -e 's#\.marvin/runs##g; s#\.marvin/reports##g') ;; esac
+  # git internals and user-level git config (C-D12, C-D16): .git as a whole path segment — never .gitignore,
+  # .github, .gitattributes, .gitkeep, .gitmodules, nor a repo.git URL
+  case "$t" in
+    .git|.git[!a-z0-9_.-]*|*[!a-z0-9_.-].git|*[!a-z0-9_.-].git[!a-z0-9_.-]*) return 0 ;;
+    *.gitconfig*|*.config/git/*|*.config/git|*.config/git[!a-z0-9_.-]*|*xdg_config_home*) return 0 ;;
+  esac
   case "$t" in
     *.claude/*|*.claude|*.claude[!a-z0-9_-]*|*.codex/*|*.codex|*.codex[!a-z0-9_-]*|*.mcp.json*|*claude.md*|*claude.local.md*|*agents.md*) return 0 ;;
     *.marvin/*|*.marvin|*.marvin[!a-z0-9_-]*|*.docs/information*) return 0 ;;
@@ -789,10 +820,30 @@ ps_brace() {
   PS_B=("${cur[@]}")
 }
 
+# ps_long <word> — longer than any path the OS opens (4 KiB; bash's own pattern operators are quadratic on it):
+# charged by size (C-D16). One holding an expansion, a quote or ~ ($ ` { ' " ~) is uncheckable: V=0, rc 2 (fail
+# closed). A plain literal is name-checked (linear) and resolved lexically by the caller — no symlink walk: the
+# OS refuses a path that long (ENAMETOOLONG).
+ps_long() {
+  [ "${#1}" -gt 4096 ] || return 1
+  ps_tick $((1 + ${#1} / 1024)) || return 2
+  case "$1" in *'$'*|*'`'*|*'{'*|*\'*|*'"'*|*'~'*) V=0; return 2 ;; esac
+  return 0
+}
 # ps_w <path or word> <base> [lit] — a write target: every candidate (ps_cands, ps_brace) is checked
 ps_w() {
   local k=0 c
   [ -n "$1" ] || return 0
+  if [ -z "${3:-}" ]; then
+    ps_long "$1"; case $? in
+      2) return 1 ;;
+      0) ps_names_cred "$1" && { V=3; return 1; }
+         ps_names_cfg "$1" && { V=2; return 1; }
+         ps_abs "$1" "$2" || { [ "$ro" = 1 ] && V=1; return $((ro)); }
+         ps_ok_write "$PS_A"; return ;;
+    esac
+  fi
+  [ "$V" = T ] && return 1
   if [ -n "${3:-}" ]; then ps_w1 "$1" "$2" "$3"; return; fi
   ps_cands "$1"
   if [ "$PS_U" = 1 ]; then
@@ -850,6 +901,15 @@ ps_w1() {
 ps_r() {
   local k=0 c
   [ -n "$1" ] || return 0
+  if [ -z "${3:-}" ]; then
+    ps_long "$1"; case $? in
+      2) return 1 ;;
+      0) ps_names_cred "$1" && { V=3; return 1; }
+         ps_abs "$1" "$2" && ps_cred "$PS_A" && { V=3; return 1; }
+         return 0 ;;
+    esac
+  fi
+  [ "$V" = T ] && return 1
   if [ -n "${3:-}" ]; then ps_r1 "$1" "$2" "$3"; return; fi
   ps_cands "$1"
   [ "$PS_U" = 1 ] && ps_names_cred "$1 ${PS_C[*]} $PS_UV" && { V=3; return 1; }
@@ -958,7 +1018,9 @@ ps_gtmp() {
 # C<TAB>substituted, sh -c or stdin-shell heredoc text (newlines as \036), G<TAB>the
 # repo dir of a git write verb, S<TAB>NAME=value assignment (U<TAB> one in a block, subshell, local, +=, for
 # list, or read/mapfile/readarray from a here-string or heredoc), N<TAB>a here-string or heredoc body fed to a
-# command other than cat/tee/sponge (name-checked, C-D11), O<TAB> an opaque command, E<TAB> a parse failure.
+# command other than cat/tee/sponge (name-checked, C-D11), M<TAB>copy target \037 body (name-checked unless the
+# target resolves), Z<TAB> / Y<TAB>copy target: such a body past 16 KiB (C-D16), K<TAB> a git config write
+# outside the allowlist, X<TAB> a git -c, O<TAB> an opaque command, E<TAB> a parse failure.
 IFS= read -r -d '' PS_AWK <<'AWK' || true
 function emit(t, v) { gsub(/\t/, " ", v); gsub(/\n/, "\036", v); print t "\t" v }
 function base(t,   i) { while ((i = index(t, "/")) > 0) t = substr(t, i + 1); return t }
@@ -1003,6 +1065,12 @@ function gkey(k, v) {
   if (k == "commit.gpgsign" && tolower(v) == "false") return
   emit("K", "")
 }
+# lopt <word> <long option> <shortest unambiguous prefix length> — the word is that option (git accepts any
+# unambiguous prefix of a long option), with or without =value
+function lopt(t, full, mn,   k) { k = index(t, "="); if (k) t = substr(t, 1, k - 1); return length(t) >= mn && index(full, t) == 1 }
+# gtpl <first index> <n> — git init/clone: --template or --separate-git-dir plants hooks or moves the repo
+# (C-D16): a K record for every persona
+function gtpl(st, n,   j) { for (j = st; j <= n; j++) if (lopt(AR[j], "--template", 3) || lopt(AR[j], "--separate-git-dir", 4)) { emit("K", ""); return } }
 function has(re,   k, m, OP) { m = split(GO, OP, " "); for (k = 1; k <= m; k++) if (OP[k] ~ re) return 1; return 0 }
 function gp(t) { return (gd != "" && t !~ /^[\/~]/) ? gd "/" t : t }
 function redir(op, t) {
@@ -1028,7 +1096,10 @@ function endcmd(pip,   k, sink) {
   # the text as its value
   if (nhs > 0 || hdn > CMDH) {
     sink = ((CONS == "cat" || CONS == "tee" || CONS == "sponge") && CWT != "" && !pip) ? CWT : ""
-    for (k = 1; k <= nhs; k++) { if (sink == "") emit("N", HS[k]); else emit("M", sink "\037" HS[k]); rvset(RV, HS[k]) }
+    for (k = 1; k <= nhs; k++) {   # past HCAP bytes a name-checked body cannot be checked: Z, or Y naming the sink (C-D16)
+      if (length(HS[k]) > HCAP) { if (sink == "") emit("Z", ""); else emit("Y", sink) }
+      else if (sink == "") emit("N", HS[k]); else emit("M", sink "\037" HS[k])
+      rvset(RV, HS[k]) }
     for (k = CMDH + 1; k <= hdn; k++) { HN[k] = (sink == ""); HM[k] = sink; HR[k] = RV }
   }
   nhs = 0; nw = 0; CMDH = hdn; CWT = ""
@@ -1192,7 +1263,7 @@ function sem(   lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, hc, cs, o
     }
     gdir = (wt != "") ? gp(wt) : (gd != "" ? gd : ".")
     sb = (i <= n) ? AR[i] : ""; gw = 0
-    if (sb ~ /[$`]/) { emit("O", ""); emit("G", gdir) }   # a subcommand only known at run time may write
+    if (sb ~ /[$`]/) { emit("O", ""); emit("K", ""); emit("G", gdir) }   # a subcommand only known at run time may set config (C-D16)
     if (sb ~ /^(apply|am|merge|pull)$/) { dir = "."; for (j = i + 1; j <= n; j++) if (AR[j] ~ /^--directory=/) dir = substr(AR[j], 13)
       wr(gd != "" && dir !~ /^\// ? gd "/" dir : dir) }
     if (sb ~ /^(commit|checkout|reset|push|stash|apply|merge|rebase|clean|switch|restore|rm|mv|pull|cherry-pick|revert|am|add|update-ref|init|clone)$/ \
@@ -1213,6 +1284,7 @@ function sem(   lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, hc, cs, o
     if (sb == "notes") { gcol(i + 1, n, "-m -F -C -c --ref"); gw = (na > 0 && GA[1] !~ /^(list|show|get-ref)$/) }
     if (sb == "worktree") { gcol(i + 1, n, "-b -B --reason --orphan"); gw = (na > 0 && GA[1] !~ /^list$/)
       if (GA[1] == "add" && na >= 2) wr(gp(GA[2])); if ((GA[1] == "remove" || GA[1] == "move") && na >= 2) wr(gp(GA[2])); if (GA[1] == "move" && na >= 3) wr(gp(GA[3])) }
+    if (sb == "init" || sb == "clone") gtpl(i + 1, n)
     if (sb == "init") { gcol(i + 1, n, "--template -b --initial-branch --object-format --ref-format --separate-git-dir")
       for (j = i + 1; j <= n; j++) if (AR[j] == "--separate-git-dir") wr(gp(AR[j + 1])); else if (AR[j] ~ /^--separate-git-dir=/) wr(gp(substr(AR[j], 20)))
       if (na >= 1) gdir = gp(GA[1]); wr(gdir) }
@@ -1381,23 +1453,25 @@ function bq(i, L,   st) {
   for (; i <= L; i++) { if (C[i] == "\\") { i++; continue } if (C[i] == "`") { SUB = substr(S, st, i - st); return i } }
   return 0
 }
-# heredocs <i at the newline> — skips every pending body; the index after the last delimiter line
-function heredocs(i, L,   k, d, dl, j, m, ok, body) {
+# heredocs <i at the newline> — skips every pending body; the index after the last delimiter line. A body only
+# name-checked is kept to HCAP + 1 bytes (linear; past HCAP it cannot be checked: Z, or Y naming the sink)
+function heredocs(i, L,   k, d, dl, j, m, ok, body, bl, full, need) {
   i++
   while (hdd < hdn) {
-    hdd++; d = HD[hdd]; dl = length(d); ok = 0; body = ""
+    hdd++; d = HD[hdd]; dl = length(d); ok = 0; body = ""; bl = 0
+    full = (HX[hdd] || HR[hdd] != ""); need = (full || HN[hdd] || HM[hdd] != "")
     while (i <= L) {
       k = i; if (HT[hdd]) while (k <= L && C[k] == "\t") k++
       m = (substr(S, k, dl) == d && (k + dl > L || C[k + dl] == "\n"))
       for (j = i; j <= L && C[j] != "\n"; j++) if (!HQ[hdd] && (C[j] == "`" || (C[j] == "$" && C[j + 1] == "("))) emit("O", "")
-      if (!m && (HX[hdd] || HN[hdd] || HM[hdd] != "" || HR[hdd] != "")) body = body substr(S, k, j - k) "\n"
+      if (!m && need) { bl += j - k + 1; if (full || bl <= HCAP + 1) body = body substr(S, k, j - k) "\n" }
       i = j + 1
       if (m) { ok = 1; break }
     }
     if (!ok) { err = 1; return L + 1 }
     if (HX[hdd]) emit("C", body)
-    if (HN[hdd]) emit("N", body)
-    if (HM[hdd] != "") emit("M", HM[hdd] "\037" body)
+    if (HN[hdd]) { if (bl > HCAP) emit("Z", ""); else emit("N", body) }
+    if (HM[hdd] != "") { if (bl > HCAP) emit("Y", HM[hdd]); else emit("M", HM[hdd] "\037" body) }
     if (HR[hdd] != "") { sub(/\n$/, "", body); rvset(HR[hdd], body) }
   }
   return i
@@ -1456,7 +1530,7 @@ function parse(L,   i, c, j, op) {
   if (err) emit("E", "")
 }
 { S = (NR > 1) ? S "\n" $0 : $0 }
-END { L = split(S, C, ""); parse(L) }
+END { HCAP = 16384; L = split(S, C, ""); parse(L) }
 AWK
 
 PS_TAB=$(printf '\t'); PS_RS=$(printf '\036'); PS_US=$(printf '\037'); PS_TOP=""
@@ -1485,12 +1559,16 @@ ps_bash() {
          ps_gtmp "$v" "$b" || { V=1; return 1; } ;;
       S) if [ "$depth" = 0 ]; then ps_setvar "${v%%=*}" "${v#*=}" 0; else ps_setvar "${v%%=*}" "${v#*=}" 1; fi ;;
       U) ps_setvar "${v%%=*}" "${v#*=}" 1 ;;
-      C) v=${v//"$PS_RS"/$NL}
+      C) case "$v" in *"$PS_RS"*) v=$(printf '%s' "$v" | LC_ALL=C tr '\036' '\n') ;; esac   # tr: a bash ${//} is quadratic
          if [ "$depth" -lt 3 ]; then ps_bash "$v" "$b" $((depth + 1)) || return 1; else opq=1; fi ;;
-      N) ps_names_cred "${v//"$PS_RS"/$NL}" && { V=3; return 1; } ;;   # a here-string or heredoc body fed to a non-copying command
+      N) ps_tick $((1 + ${#v} / 1024)) || return 1   # a body's scan is charged by size (C-D16; ps_norm reads \036 as a newline)
+         ps_names_cred "$v" && { V=3; return 1; } ;;   # a here-string or heredoc body fed to a non-copying command
       M) t=${v%%"$PS_US"*}; ps_cands "$t"   # copied verbatim into a file: exempt only when that file resolves
          if [ "$PS_U" = 0 ] && [ "$PS_NC" = 1 ] && { ps_tmpword "${PS_C[0]}" "$b" || ps_abs "${PS_C[0]}" "$b"; }; then :
-         else ps_names_cred "${v#*"$PS_US"}" && { V=3; return 1; }; fi ;;
+         else ps_tick $((1 + ${#v} / 1024)) || return 1; ps_names_cred "${v#*"$PS_US"}" && { V=3; return 1; }; fi ;;
+      Z) V=0; return 1 ;;   # a name-checked body past 16 KiB cannot be checked (C-D16)
+      Y) ps_cands "$v"   # past 16 KiB too: exempt only when the copy target resolves
+         if [ "$PS_U" = 0 ] && [ "$PS_NC" = 1 ] && { ps_tmpword "${PS_C[0]}" "$b" || ps_abs "${PS_C[0]}" "$b"; }; then :; else V=0; return 1; fi ;;
       K) V=2; return 1 ;;   # a git config key that runs code or moves the repo
       X) gx=1 ;;
       O) opq=1 ;;
@@ -1500,6 +1578,7 @@ ps_bash() {
 $recs
 EOF
   if [ "$opq" = 1 ] || [ "$err" = 1 ]; then
+    ps_tick $((1 + ${#text} / 1024)) || return 1
     ps_names_cred "$text" && { V=3; return 1; }
     ps_names_cfg "$text" && { V=2; return 1; }
   fi
@@ -1528,7 +1607,7 @@ esac
 
 SET="setting: persona_scope in .marvin/PROJECT-INFO.md (block | advise | off)"
 case "$V" in
-  0) R="Marvin persona scope: this tool call is larger than the hook can check (16 MiB input, 128 KiB Bash command); split it into smaller calls. $SET." ;;
+  0) R="Marvin persona scope: this tool call is larger than the hook can check (16 MiB input, 128 KiB Bash command, 16 KiB heredoc or here-string body); split it into smaller calls. $SET." ;;
   T) R="Marvin persona scope: this command is too complex to check in time; split it into smaller calls. $SET." ;;
   1) R="Marvin persona scope, rule 1: a read-only persona (validator, researcher) writes only its run folder under .marvin/runs/ (the researcher also its memo under .docs/researches/); report what should change instead (.marvin/agents/guardrails.md per-persona rows). $SET." ;;
   2) R="Marvin persona scope, rule 2: a sub-agent never writes an agent-config path; report the need for the orchestrator (.marvin/agents/guardrails.md agent-config-edit; .marvin/agents/security.md Agent configuration). $SET." ;;
