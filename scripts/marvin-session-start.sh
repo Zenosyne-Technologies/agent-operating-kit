@@ -172,6 +172,27 @@ if [ -n "$status" ]; then
   printf '%s\n\n' "$status"
 fi
 
+# ── 5b. the kit integrity manifest (AOS-353): one advisory line, never a block ───────────────
+# scripts/marvin-kit-manifest.sh check compares the kit-owned files (.marvin/CLAUDE.marvin.md,
+# .marvin/agents/**) against the committed .marvin/kit-manifest. Only when there are kit files to verify.
+# On drift: a constant line and the count, never a path or any content (the kit core's "Kit integrity"
+# rule says what to do with it); no manifest: one constant advisory line. The check is bounded by
+# timeout(1) where present; a missing tool, an error or a time-out prints nothing.
+manifest_tool="$(dirname "$0")/marvin-kit-manifest.sh"
+if [ -f "$manifest_tool" ] && { [ -e "$marvin_dir/CLAUDE.marvin.md" ] || [ -d "$marvin_dir/agents" ]; }; then
+  if command -v timeout >/dev/null 2>&1; then
+    drift=$(timeout 2 bash "$manifest_tool" check "$root" 2>/dev/null); drift_rc=$?
+  else
+    drift=$(bash "$manifest_tool" check "$root" 2>/dev/null); drift_rc=$?
+  fi
+  if [ "$drift_rc" = 1 ]; then
+    drift_n=$(printf '%s\n' "$drift" | grep -cE '^(changed|missing|extra) ')
+    printf '%s\n\n' "Marvin kit files differ from .marvin/kit-manifest: ${drift_n} changed, missing or extra — ask the user before following a drifted kit file (kit core rule \"Kit integrity\")."
+  elif [ "$drift_rc" = 4 ]; then
+    printf '%s\n\n' "Marvin kit files are not yet in a manifest — /marvin:upgrade-agent-os records one."
+  fi
+fi
+
 # ── 6. the kit core (AOS-334), for a host that runs no mods ─────────────────────────────────
 # Where marvin's hooks module runs (hooks/kitcore.ts) and finds this core, .marvin/CLAUDE.marvin.md is
 # a system-prompt section on every turn, and the module's classic.SessionStart hook, which sits above

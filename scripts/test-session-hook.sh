@@ -822,6 +822,41 @@ if cmp -s "$WORK/mut-k10.sh" "$WORK/mut-k11.sh"; then bad "mutation MK11 did not
   sleep 0.3; kill "$release" 2>/dev/null; wait "$release" 2>/dev/null
 fi
 
+# ═════════════════════════════════════════════════════════════════════════════════════════════
+# The kit integrity manifest (AOS-353): one advisory line, never paths or content, never a block.
+DRIFT_PREFIX="Marvin kit files differ from .marvin/kit-manifest:"
+NO_MANIFEST="Marvin kit files are not yet in a manifest — /marvin:upgrade-agent-os records one."
+SS_START='{"session_id":"s1","hook_event_name":"SessionStart","source":"startup"}'
+mk_kit_project() {  # mk_kit_project <dir> — a current install: core, cascade, recorded manifest
+  mk_core_project "$1"; mkdir -p "$1/.marvin/agents"
+  printf '# Briefing\nkit-canary-7788\n' > "$1/.marvin/agents/briefing.md"
+  printf '# Guardrails\n' > "$1/.marvin/agents/guardrails.md"
+  bash "$SCRIPT_DIR/marvin-kit-manifest.sh" record "$1" 0.38.0 >/dev/null 2>&1
+}
+
+hd "session: drift line"
+mk_kit_project "$WORK/km1"
+run_hook "$HOOK" "$WORK/km1" "$WORK/plug38" "$SS_START"
+assert_rc 0; assert_no_out "$DRIFT_PREFIX"; assert_no_out "$NO_MANIFEST"
+printf 'tampered kit-canary-7788\n' >> "$WORK/km1/.marvin/agents/briefing.md"; printf 'planted\n' > "$WORK/km1/.marvin/agents/planted.md"
+run_hook "$HOOK" "$WORK/km1" "$WORK/plug38" "$SS_START"
+assert_rc 0 "drift never blocks"; assert_out "$DRIFT_PREFIX 2 "; assert_out "$CORE_END"; assert_out "$RULES_MARK"
+assert_no_out "briefing.md"; assert_no_out "planted"; assert_no_out "kit-canary-7788"
+n=$(printf '%s\n' "$OUT" | grep -c -F "$DRIFT_PREFIX"); if [ "$n" = 1 ]; then ok "one drift line"; else bad "want one drift line, got $n"; fi
+cp "$HOOK" "$WORK/hook-alone.sh"
+run_hook "$WORK/hook-alone.sh" "$WORK/km1" "$WORK/plug38" "$SS_START"
+assert_rc 0 "no manifest tool beside the hook — silent"; assert_no_out "$DRIFT_PREFIX"; assert_out "$CORE_END"
+
+hd "session: no-manifest line"
+mk_core_project "$WORK/km2"
+run_hook "$HOOK" "$WORK/km2" "$WORK/plug38" "$SS_START"
+assert_rc 0; assert_out "$NO_MANIFEST"; assert_no_out "$DRIFT_PREFIX"
+mk_project "$WORK/km3" "0.38.0"
+run_hook "$HOOK" "$WORK/km3" "$WORK/plug38" "$SS_START"
+assert_no_out "$NO_MANIFEST" "no kit files to verify — no line"
+run_hook "$HOOK" "$WORK/proj-none-km" "$WORK/plug38" "$SS_START"
+assert_empty "a non-Marvin project"
+
 printf '\n----\ntest-session-hook: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ] || exit 1
 exit 0
