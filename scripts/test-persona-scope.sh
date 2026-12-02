@@ -917,7 +917,7 @@ if [ "$T1" -lt 8 ]; then ok "110 KB multi-line opaque word decided in ${T1}s (< 
 hd "a7 an over-long word (> 4 KiB) with an expansion, quote or ~ fails closed; a plain one is still classified"
 A5K=$(head -c 5000 /dev/zero | tr '\0' a)
 call Bash "X=.claude/settings.json; echo x > $A5K\$X" "$DV"; assert_out '"permissionDecision":"deny"'; assert_out 'larger than'
-for c in "echo x > $A5K\`echo y\`" "echo x > ~/$A5K" "cat $A5K\${X}" "cp f src/{$A5K,b}"; do
+for c in "echo x > $A5K\`echo y\`" "echo x > ~/$A5K" "cat $A5K\${X}" "cp f src/{$A5K,b}" "cat $A5K*/.env" "cat $A5K?/x" "echo x > .c[l]aude/$A5K" "echo x > src/$A5K*"; do
   call Bash "$c" "$DV"; assert_out '"permissionDecision":"deny"'; done
 mode_proj 'persona_scope: advise'; call Bash "X=.claude/settings.json; echo x > $A5K\$X" "$DV" "$WORK/m" "$WORK/m"
 assert_out '"additionalContext"'; assert_out 'larger than'
@@ -1136,6 +1136,7 @@ mutation copycap "$(hl 'then :; else V=0; return 1; fi ;;')" '         ;;' 'has:
 $(cat "$WORK/hd-1500")
 EOF" "$DV"
 mutation longexp "$(hl "*'\$'*|*'\`'*|*'{'*|")" '' "$DENY" Bash "X=.claude/settings.json; echo x > $A5K\$X" "$DV"
+mutation longglob "$(hl "|*'*'*|*'?'*|*'['*")" '' "$DENY" Bash "echo x > src/$A5K*" "$DV"
 mutation longres "$(hl 'ps_ok_write "$PS_A"; return ;;')" '         return 0 ;;' "$DENY" Bash "echo x > src/$A5K" "$VC"
 if [ -f "$WORK/e6/.git" ]; then
 mutation wtroots '$PS_WTS' '' "$DENY" Write "$WORK/e6/.git" "$DV" "$R6" "$R6"

@@ -827,7 +827,7 @@ ps_brace() {
 ps_long() {
   [ "${#1}" -gt 4096 ] || return 1
   ps_tick $((1 + ${#1} / 1024)) || return 2
-  case "$1" in *'$'*|*'`'*|*'{'*|*\'*|*'"'*|*'~'*) V=0; return 2 ;; esac
+  case "$1" in *'$'*|*'`'*|*'{'*|*\'*|*'"'*|*'~'*|*'*'*|*'?'*|*'['*) V=0; return 2 ;; esac   # expansion, quote, ~ or glob: uncheckable at this size, fails closed
   return 0
 }
 # ps_w <path or word> <base> [lit] — a write target: every candidate (ps_cands, ps_brace) is checked
