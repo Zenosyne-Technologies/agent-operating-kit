@@ -2,7 +2,7 @@
    Emprove's colours are the only colours outside the diagram palette below: laser green, abyss black, white and
    their alpha mixes, plus the surfaces, the two text tones and the alert red (errors only). Green is the signal: the
    active nav item, the primary CTA, one key word per view block, focus rings and the laser divider. It is never a
-   surface. Flat at rest; glow only on hover and focus. Every font is self-hosted (fonts/README.md). */
+   surface. Flat at rest; on hover and focus a border brightens and a card lifts on a neutral shadow, never a coloured glow. Every font is self-hosted (fonts/README.md). */
 
 /* ---------------------------------------------------------------- fonts (self-hosted, Latin subsets, SIL OFL 1.1) */
 @font-face {
@@ -55,7 +55,8 @@
   --em-green-40: rgba(0, 255, 87, .40);
   --em-line: var(--em-green-10);
   --em-line-hover: var(--em-green-40);
-  --em-glow: 0 0 0 1px var(--em-green-40), 0 0 24px rgba(0, 255, 87, .16);
+  /* neutral elevation for a lifted card or shot: an offset, soft, colourless shadow (no coloured glow) */
+  --em-lift: 0 12px 28px -14px rgba(0, 0, 0, .8);
   --em-ring: 0 0 0 2px var(--em-black), 0 0 0 4px var(--em-green);
   --em-radius: 8px;
   --em-radius-card: 12px;
@@ -123,8 +124,8 @@ pre {
 pre code { background: none; border: 0; padding: 0; font-size: inherit; color: inherit; overflow-wrap: normal; white-space: pre; }
 
 blockquote {
-  margin: 0 0 1.2em; padding: 12px 18px; border-left: 2px solid var(--em-green-40);
-  background: var(--em-surface-1); border-radius: 0 var(--em-radius) var(--em-radius) 0; color: var(--em-text-2);
+  margin: 0 0 1.2em; padding: 12px 18px; border: 1px solid var(--em-line);
+  background: var(--em-surface-1); border-radius: var(--em-radius); color: var(--em-text-2);
 }
 blockquote > :last-child { margin-bottom: 0; }
 
@@ -186,7 +187,8 @@ main > p, main > ul, main > ol, main > blockquote, .measure { max-width: 70ch; }
    href="#h2-id">Heading</a></li>...</ul>]</li>...</ul></li>. From 900px the tree is a sticky column that scrolls
    inside itself and the toggle is hidden (the details is forced open); below 900px it is a closed "Contents" toggle
    above the content, which works with no script. Hairline guides and ticks draw the directory-tree shape; the current
-   page carries the green bar; the scroll-spy (site.js) marks the heading in view with .is-active. */
+   page sits on a faint green tint with a green tick; the scroll-spy (site.js) marks the heading in view with .is-active
+   (green text and tick). Each link starts just past its tick, so the tint and hover never cover the guide. */
 .sidebar { min-width: 0; padding-block: 40px; }
 .toc { position: sticky; top: calc(var(--nav-h) + 24px); }
 .toc nav {
@@ -212,15 +214,16 @@ main > p, main > ul, main > ol, main > blockquote, .measure { max-width: 70ch; }
 }
 .tree__headings > li::before { top: 12px; width: 6px; }
 .tree a {
-  display: block; padding: 5px 8px 5px 16px; border-radius: 0 6px 6px 0;
+  display: block; margin-left: 10px; padding: 5px 8px 5px 6px; border-radius: 6px;
   font-size: 13.5px; line-height: 1.4; color: var(--em-text-2); text-decoration: none;
   transition: color var(--em-dur) var(--em-ease), background-color var(--em-dur) var(--em-ease);
 }
-.tree__headings a { padding: 3px 8px 3px 14px; font-size: 12.5px; line-height: 1.35; color: var(--em-white-72); }
+.tree__headings a { margin-left: 8px; padding: 3px 8px 3px 6px; font-size: 12.5px; line-height: 1.35; color: var(--em-white-72); }
 .tree a:hover { color: var(--em-text); background: var(--em-white-06); }
 .tree a:focus-visible { outline-offset: -2px; }
-.tree a[aria-current="page"] { color: var(--em-text); font-weight: 600; box-shadow: inset 2px 0 0 var(--em-green); }
-.tree a.is-active { color: var(--em-green); box-shadow: inset 2px 0 0 var(--em-green); }
+.tree a[aria-current="page"] { color: var(--em-text); font-weight: 600; background: var(--em-green-06); }
+.tree a.is-active { color: var(--em-green); }
+.tree__pages > li:has(> a[aria-current="page"])::before, .tree__headings > li:has(> a.is-active)::before { border-top-color: var(--em-green); }
 
 .site-footer {
   padding: 28px var(--pad) 36px; border-top: 1px solid var(--em-line);
@@ -254,12 +257,6 @@ main > p, main > ul, main > ol, main > blockquote, .measure { max-width: 70ch; }
 }
 
 /* ---------------------------------------------------------------- type helpers */
-.eyebrow {
-  display: inline-flex; align-items: center; gap: 10px; margin: 0 0 12px;
-  font-family: var(--em-mono); font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: .14em;
-  color: var(--em-text-2);
-}
-.eyebrow::before { content: ""; width: 18px; height: 1px; background: var(--em-green); flex: none; }
 .lede { max-width: 64ch; font-size: 17px; line-height: 1.6; color: var(--em-text-2); }
 .signal { color: var(--em-green); }
 .hint { font-size: 13px; color: var(--em-white-72); }
@@ -282,18 +279,18 @@ main > p, main > ul, main > ol, main > blockquote, .measure { max-width: 70ch; }
 .card > :last-child { margin-bottom: 0; }
 .card h2, .card h3 { margin-top: 0; }
 .card:hover { border-color: var(--em-line-hover); }
-a.card:hover, a.card:focus-visible { transform: translateY(-2px); box-shadow: var(--em-glow); }
+a.card:hover, a.card:focus-visible { transform: translateY(-2px); box-shadow: var(--em-lift); }
 a.card:focus-visible { outline: 2px solid var(--em-green); outline-offset: 2px; }
 
 .cta {
   display: inline-flex; align-items: center; gap: 10px; padding: 11px 18px; border-radius: var(--em-radius);
   font-family: var(--em-mono); font-size: 13px; font-weight: 500; text-transform: uppercase; letter-spacing: .08em; text-decoration: none;
   color: var(--em-green); background: transparent; border: 1px solid var(--em-green-40);
-  transition: border-color var(--em-dur) var(--em-ease), box-shadow var(--em-dur) var(--em-ease);
+  transition: border-color var(--em-dur) var(--em-ease), background-color var(--em-dur) var(--em-ease);
 }
-.cta:hover, .cta:focus-visible { border-color: var(--em-green); box-shadow: var(--em-glow); }
+.cta:hover, .cta:focus-visible { border-color: var(--em-green); background: var(--em-green-06); }
 .cta--ghost { color: var(--em-text); border-color: var(--em-white-24); }
-.cta--ghost:hover, .cta--ghost:focus-visible { border-color: var(--em-white-72); box-shadow: 0 0 0 1px var(--em-white-24); }
+.cta--ghost:hover, .cta--ghost:focus-visible { border-color: var(--em-white-72); background: var(--em-white-06); }
 
 .badge {
   display: inline-block; vertical-align: middle; padding: 2px 8px; border-radius: var(--em-radius);
@@ -336,8 +333,8 @@ a.card:focus-visible { outline: 2px solid var(--em-green); outline-offset: 2px; 
 }
 .release-block > :last-child { margin-bottom: 0; }
 .release-block h2, .release-block h3 { margin-top: 0; }
-.release-block--upgrade { border-left: 2px solid var(--em-green); }
-.release-block--changes { border-left: 2px solid var(--em-white-24); }
+/* the Upgrade block (consumer action) carries a brighter full hairline; Changes keeps the plain one */
+.release-block--upgrade { border-color: var(--em-green-40); }
 
 /* ---------------------------------------------------------------- galleries and the CSS-only lightbox
    Markup (Task 6): <div class="gallery" id="g-<feature>"> then per screenshot <stem>.png
@@ -351,7 +348,7 @@ a.card:focus-visible { outline: 2px solid var(--em-green); outline-offset: 2px; 
   display: block; overflow: hidden; border: 1px solid var(--em-line); border-radius: var(--em-radius-card); background: var(--em-surface-1);
   transition: border-color var(--em-dur) var(--em-ease), box-shadow var(--em-dur) var(--em-ease);
 }
-.shot__open:hover, .shot__open:focus-visible { border-color: var(--em-line-hover); box-shadow: var(--em-glow); }
+.shot__open:hover, .shot__open:focus-visible { border-color: var(--em-line-hover); box-shadow: var(--em-lift); }
 .shot img { display: block; width: 100%; height: auto; }
 .shot figcaption { margin-top: 8px; font-size: 13px; line-height: 1.45; color: var(--em-text-2); }
 .shot__close { display: none; }
@@ -456,7 +453,7 @@ a.card:focus-visible { outline: 2px solid var(--em-green); outline-offset: 2px; 
 .chip .cn { font-family: var(--em-mono); font-size: 12px; font-weight: 500; white-space: nowrap; }
 .chip .cm { font-size: 11.5px; line-height: 1.25; color: var(--em-text-2); }
 .chip .tier { font-family: var(--em-mono); font-size: 10.5px; font-weight: 500; text-transform: uppercase; letter-spacing: .08em; color: var(--tc, var(--em-text-2)); }
-.chip:hover { box-shadow: 0 0 0 1px var(--tc, var(--em-green-40)), 0 0 16px rgba(0, 255, 87, .10); }
+.chip:hover { box-shadow: 0 0 0 1px var(--tc, var(--em-green-40)); }
 .chip:focus-visible { outline: 2px solid var(--em-green); outline-offset: 2px; }
 .chip.sel, .chip[aria-pressed="true"] { background: var(--em-surface-3); box-shadow: 0 0 0 2px var(--tc, var(--em-green)); }
 

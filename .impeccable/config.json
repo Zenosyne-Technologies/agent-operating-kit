@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "montserrat",
+        "createdAt": "2026-12-02T16:17:56.469Z",
+        "reason": "orchestrator call: emprove brand typeface for the docs site; architect may overrule"
+      }
+    ]
+  }
+}
