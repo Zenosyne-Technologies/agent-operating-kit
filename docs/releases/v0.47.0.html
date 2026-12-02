@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="generator" content="marvin build-docs">
+<title>v0.47.0 — the Questions sidebar as visual cards - Marvin</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="../index.html">Marvin</a>
+<a class="gh-link" href="https://github.com/Zenosyne-Technologies/agent-operating-kit">GitHub</a>
+</header>
+<div class="layout">
+<aside class="sidebar">
+<details class="toc">
+<summary>Contents</summary>
+<nav aria-label="Contents">
+<ul class="tree">
+<li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.47.0.html" aria-current="page">v0.47.0</a><ul class="tree__headings"><li><a href="#release-upgrade">Upgrade</a></li><li><a href="#release-changes">Changes</a></li></ul></li><li><a href="../releases/v0.46.1.html">v0.46.1</a></li><li><a href="../releases/v0.46.0.html">v0.46.0</a></li><li><a href="../releases/v0.45.1.html">v0.45.1</a></li><li><a href="../releases/v0.45.0.html">v0.45.0</a></li></ul></li>
+</ul>
+</nav>
+</details>
+</aside>
+<main id="main">
+<h1 id="v0-47-0-the-questions-sidebar-as-visual-cards">v0.47.0 — the Questions sidebar as visual cards</h1>
+<p><strong>Consumers:</strong> run <code>/marvin:upgrade-agent-os</code>, then reload every open session. A session still on v0.46 shows new questions as read-only. See <code>upgrades/v0.47.0.md</code>.</p>
+<p><strong>Why.</strong> The architect used the v0.45 pane live and found it read like a plain text list. A person should see at a glance where a question arose, what state it is in, and how long it has waited. They also asked for a compact form of the pane above the chat, where the <code>❓</code> button sat, and for the pane in the desktop's activity panel.</p>
+<p><strong>What changed.</strong></p>
+<ul>
+<li><p><strong>Cards.</strong> Each card shows:</p>
+<ul>
+<li>a state chip, <code>Q&lt;n&gt;</code> with the brief, and the age (bold once 24 h old);</li>
+<li>the origin line <code>issue · title › step › agent</code>, with the issue linked when it is trusted and <code>https://</code>;</li>
+<li>the session title;</li>
+<li>a five-step story, <code>arose · asked · you · answered · resolved</code>, drawn as an Svg stepper on desktop and mobile and as text on the terminal and VS Code.</li>
+</ul>
+<p>A header counts the states, and cards sort most pressing first, then oldest. A fleet master still groups by epic.</p></li>
+<li><strong>Origin, display-only.</strong> <code>questions_open</code> takes optional <code>issue</code> (a tracker key or a GitHub issue number), <code>issue_title</code>, <code>issue_url</code>, <code>step</code>, <code>agent</code> and <code>session_title</code>. Each is validated, secret-checked and fingerprinted. Routing never reads them, and <code>questions.md</code> tells Marvin never to guess them. Questions opened by v0.45 or v0.46 stay trusted.</li>
+<li><strong>The band folds.</strong> Folded, it reads <code>❓ &lt;W&gt; waiting · oldest &lt;age&gt;</code> (or <code>❓ &lt;G&gt; gate(s)</code>) in the most pressing state's colour. Unfolded, it shows up to five mini rows with a mini stepper. A row or <code>open pane</code> opens the full pane. The fold is remembered per session, and ages tick every minute. Progress comes first and <code>❓</code> last, on 2.1.318's single shared row and on 2.1.330's <code>AbovePromptList</code> alike.</li>
+<li><strong>Desktop widget.</strong> <code>/marvin-questions widget</code> asks the desktop app for a glance view: counts, the oldest wait, and the top three waiting rows, with nothing to click. Dock and inline seats keep the full pane.</li>
+<li><strong>Fixes seen live.</strong>
+<ul>
+<li>An expanded question now has one send control, the answer field.</li>
+<li>A gate's hint shows once, as its chip.</li>
+<li>A pane opened without a title gets "Questions". The desktop tab that read "Plugin" may be the app's own label for the tile kind; AOS-342 checks it live.</li>
+</ul></li>
+</ul>
+<p><strong>Deviations from the design, flagged for the architect.</strong></p>
+<ul>
+<li><code>issue</code> also accepts a bare issue number (<code>42</code>), so GitHub-tracker projects work.</li>
+<li>The card head is two rows: chip and age, then <code>Q&lt;n&gt;</code> and the brief.</li>
+<li>The stale highlight also applies to gate cards.</li>
+<li>A compact-band row presses on its mark, number and brief only.</li>
+<li>The agent label reads <code>validator security</code>.</li>
+<li>The command carries the hint <code>[widget]</code>.</li>
+</ul>
+<p><strong>Acceptance.</strong></p>
+<ul>
+<li><strong>Documentation (repo rule 10):</strong>
+<ul>
+<li>README: inventory rows for <code>card.ts</code>, <code>card.test.ts</code>, <code>story.ts</code> and <code>story.test.ts</code>; the <code>pane.tsx</code>, <code>band.tsx</code>, <code>start.ts</code> and <code>pane.test.tsx</code> rows are rewritten. Gate and suite counts are unchanged.</li>
+<li>The site: <code>site/mods/questions-sidebar.html</code> has a new sketch and the pane, band and widget sections; <code>site/mods/marvin-progress.html</code> updates its <code>❓</code> line and covers marvin-progress v0.2.1, with persona labels and agent cards (AOS-367). Both are regenerated, and <code>--check</code> exits 0.</li>
+<li>The rest: <code>templates/marvin/agents/questions.md</code> gains one origin line (40 lines). <code>CLAUDE.md</code> and <code>AGENTS.md</code> change no rule. No setting changed, so the PROJECT-INFO template and the skills are unchanged.</li>
+</ul></li>
+<li><strong>Screenshots (repo rule 11) are deferred</strong> by the architect's decision of 2026-12-01: "Ship, shots later". The five v0.45 shots were retired because they show a look that no longer ships. <code>captions.md</code> is empty, and the seven-shot recipe is committed in <code>docs/images/questions-sidebar/README.md</code>. AOS-342 holds the shots and the live checks: the tab title, where the desktop seats the widget, and phone submit.</li>
+<li><strong>Progress panel screenshots (repo rule 11), partly met:</strong> 2 of 5 shots, <code>agents.png</code> and <code>band.png</code>, from the architect's live marvin-progress v0.2.1 session (AOS-367). The other three stay open in AOS-331.</li>
+<li><p><strong>Gates on <code>release/0.47.0</code>, on Claude Code 2.1.318 and 2.1.330:</strong></p>
+<ul>
+<li><code>validate-kit.sh</code>, every <code>scripts/test-*.sh</code>, and <code>build-docs.sh --check</code> pass;</li>
+<li><code>claude plugin validate .</code> passes;</li>
+<li><code>claude plugin test .</code> passes 198/0.</li>
+</ul>
+<p>No migration script, so <code>mutate-migrations.sh</code> does not apply.</p></li>
+<li><strong>Reviews:</strong> each of the six code stories had one implementer and one reviewer. A whole-branch review found two Important issues: GitHub issue keys, and v0.46 sessions reading new files as read-only. The first was fixed in the code, and the second is covered by the upgrade step. A fix wave closed four minors, and its re-review was clean.</li>
+<li><strong>Folded in before the cut</strong> (architect, 2026-12-01: "Hold and fix the follow ups here"):
+<ul>
+<li>AOS-344: test hardening, and a card's origin line keeps an issue title that has no key and never shows an empty agent label.</li>
+<li>AOS-345: <code>questions_list</code> returns the origin keys in snake_case.</li>
+<li>AOS-346, the write guard's false positive, was <strong>reverted</strong> after three opus fix rounds and adversarial re-reviews against a real bash and zsh. Each round closed the last review's findings but opened new holes against v0.45. This release ships the v0.45 guard unchanged, and the work continues in AOS-346. The holes that v0.45 also has are in AOS-368.</li>
+</ul></li>
+<li><strong>Follow-ups:</strong> AOS-342 (shots and live checks), AOS-331 (the remaining progress shots), AOS-346 (the write guard's false positive, reverted here), and AOS-368 (guard holes that v0.45 also has).</li>
+</ul>
+<p>This note's <code>scope:</code> was derived over <code>v0.46.1..HEAD</code> (<code>git log --no-merges</code>), with the <code>AOS-</code> prefixes deduplicated. AOS-332 and AOS-335 are in it because their commits landed on develop after the v0.46.1 tag. AOS-346 is in it because its commits and their revert are in the range, although the guard is unchanged in this release.</p>
+<section class="release-block release-block--upgrade">
+<h2 id="release-upgrade">Upgrade</h2>
+<p>Consumer-facing: <strong>the Questions sidebar draws each question as a card, and the band above the prompt folds open into a compact list.</strong> Marvin now records where each question arose. Contract: <code>.marvin/agents/questions.md</code>.</p>
+<ul>
+<li>Update the plugin, then run <code>/marvin:upgrade-agent-os</code>. It refreshes <code>.marvin/agents/questions.md</code>, with a backup. The refresh adds one line: pass <code>issue</code>, <code>issue_title</code>, <code>issue_url</code>, <code>step</code>, <code>agent</code> and <code>session_title</code> when known, and never guess them.</li>
+<li><strong>Reload every open session after updating.</strong> That means <code>/reload-plugins</code>, or a restart, in the fleet master and in every child. A session still running v0.46 or earlier shows the new questions as "not opened here", read-only.</li>
+<li>Questions opened by v0.45 or v0.46 stay trusted. They show as cards without the origin line.</li>
+<li>The band now folds: <code>❓ &lt;N&gt; waiting · oldest &lt;age&gt;</code> unfolds into rows when clicked. <code>open pane</code> or a row opens the full pane, and <code>/marvin-questions</code> still toggles it.</li>
+<li>New command form: <code>/marvin-questions widget</code> asks the desktop app for a compact glance widget.</li>
+<li>No new setting. No migration script.</li>
+</ul>
+</section>
+<section class="release-block release-block--changes">
+<h2 id="release-changes">Changes</h2>
+<h3 id="changes-added">Added</h3>
+<ul>
+<li>Questions pane cards. Each question shows its state chip, <code>Q&lt;n&gt;</code>, the brief and its age. Under that are the origin line (<code>issue · title › step › agent</code>), the session title, and a five-step story: arose, asked, you, answered, resolved.</li>
+<li>Desktop and mobile draw the story as a small stepper; the terminal and VS Code draw it as a line of text.</li>
+<li>Four colour-coded states: waiting on you, gate (answer in the prompt), answered (Marvin acting), not opened here. A header counts them, and cards sort most pressing first, then oldest.</li>
+<li>Origin fields on <code>questions_open</code>: <code>issue</code>, <code>issue_title</code>, <code>issue_url</code>, <code>step</code>, <code>agent</code> and <code>session_title</code>. They are optional and display-only, fingerprinted and secret-checked, and never read by routing.</li>
+<li><code>issue</code> takes a tracker key (<code>AOS-291</code>) or an issue number (<code>42</code>). A link is drawn only for a trusted <code>https://</code> address with no userinfo.</li>
+<li>The compact band: <code>❓ &lt;N&gt; waiting · oldest &lt;age&gt;</code> unfolds into up to five mini rows, each with a mini stepper. A row or <code>open pane</code> opens the full pane. Folded or unfolded is remembered per session.</li>
+<li><code>/marvin-questions widget</code> asks the desktop app for a glance widget: counts, the oldest wait, and the top three waiting rows. An unknown argument changes nothing.</li>
+</ul>
+<h3 id="changes-changed">Changed</h3>
+<ul>
+<li>The band reads <code>❓ &lt;W&gt; waiting · oldest &lt;age&gt;</code> (or <code>❓ 1 gate</code> / <code>❓ &lt;G&gt; gates</code>) instead of <code>❓ &lt;N&gt; open questions</code>, coloured by the most pressing state. A click unfolds it instead of opening the pane. The band order with marvin-progress is unchanged.</li>
+<li>Ages in the band, pane and widget tick every minute while a question waits.</li>
+<li><code>questions.md</code> tells Marvin to pass the origin fields when it knows them, and never to guess them.</li>
+<li><code>questions_list</code> returns the origin keys in snake_case (<code>issue_title</code>, <code>issue_url</code>, <code>session_title</code>), the same spelling <code>questions_open</code> takes.</li>
+<li>Docs site: the Progress panel page covers marvin-progress v0.2.1, with persona labels and agent cards, and adds the first two live screenshots (agents, band).</li>
+</ul>
+<h3 id="changes-fixed">Fixed</h3>
+<ul>
+<li>An expanded question had two send controls; it now has one, the answer field.</li>
+<li>A gate's hint showed twice; it now shows once.</li>
+<li>A card's origin line keeps an issue title that has no issue key, and never shows an empty agent label.</li>
+<li>A pane opened without a title is titled "Questions". A desktop tab reading "Plugin" may be the app's own label for the tile, and AOS-342 checks it live.</li>
+</ul>
+<h3 id="changes-removed">Removed</h3>
+<ul>
+<li>The five v0.45 Questions sidebar screenshots, which show a look that no longer ships. Shots of the v0.47 build follow in AOS-342.</li>
+</ul>
+<h3 id="changes-action-needed">Action needed</h3>
+<ul>
+<li>Run <code>/marvin:upgrade-agent-os</code>, then reload every open session (<code>/reload-plugins</code> or a restart). A session still on v0.46 shows new questions as read-only.</li>
+</ul>
+</section>
+
+</main>
+</div>
+<footer class="site-footer"><p>Marvin, the Agentic Operating System.</p></footer>
+<script src="../assets/site.js" defer></script>
+</body>
+</html>
