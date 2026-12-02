@@ -21,7 +21,7 @@
 #   agents/*.md, .claude/agents/*.md   agent-no-tools (an agent definition — frontmatter with name: — that
 #                        declares neither tools: nor disallowedTools:), reported on line 1
 #   .mcp.json, plugin.json, marketplace.json   unpinned-source (each git/GitHub source string on its own: pinned
-#                        only by a version tag #v1.2.3[-/+suffix] or a 7-40 hex sha after # or @, or by a
+#                        only by a version (#v1.2.3[-/+suffix], @1.2.3, @v1.2.0) or a 7-40 hex sha after # or @, or by a
 #                        ref/tag (version or sha) or sha/commit (sha) key in its object; a branch is unpinned)
 #   .claude/settings*.json   bypass-permissions, wildcard-allow (*, Bash, Tool(*) in permissions.allow),
 #                        base-url-override (ANTHROPIC_BASE_URL)
@@ -137,7 +137,7 @@ function verpin(v) { return v ~ /^v?[0-9]+(\.[0-9]+)*([-+][0-9A-Za-z.+-]+)?$/ }
 function shapin(v) { return v ~ /^[0-9a-fA-F]+$/ && length(v) >= 7 && length(v) <= 40 }
 function inlinepin(s,   h) {
   if (index(s, "#")) { h = s; sub(/.*#/, "", h); if (verpin(h) || shapin(h)) return 1 }
-  if (index(s, "@")) { h = s; sub(/.*@/, "", h); if (shapin(h)) return 1 }
+  if (index(s, "@")) { h = s; sub(/.*@/, "", h); if (verpin(h) || shapin(h)) return 1 }
   return 0
 }
 function closeobj() { if (UL[dep] && !PN[dep]) print f ":" UL[dep] " unpinned-source"; dep-- }

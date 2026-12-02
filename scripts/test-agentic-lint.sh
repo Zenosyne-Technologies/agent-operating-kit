@@ -253,6 +253,16 @@ snap() { find "$WORK" -exec ls -ldn {} + 2>/dev/null | sort | cksum; }
 fresh ro; put f.md "$T_GHP\n"; before=$(snap); run f.md; after=$(snap)
 if [ "$before" = "$after" ]; then ok "nothing written"; else bad "the lint wrote something"; fi
 
+hd "lint: npm version pin is pinned"
+fresh np; put .mcp.json '{ "mcpServers": { "a": { "args": ["git+https://github.com/o/y@1.2.3"] }, "b": { "args": ["git+https://github.com/o/y@v1.2.0"] },\n  "c": { "args": ["github:o/r@2.0.0-rc.1", "github:o/q@1.0"] } } }\n'
+run .mcp.json; assert_empty; assert_rc 0
+
+hd "lint: @latest is unpinned"
+for ref in latest main HEAD next v feature-x; do
+  fresh "at$ref"; one .mcp.json "{ \"mcpServers\": { \"x\": { \"command\": \"npx\", \"args\": [\"git+https://github.com/o/r@$ref\"] } } }\n" '.mcp.json:1 unpinned-source'
+done
+fresh atlat2; one .mcp.json '{ "mcpServers": { "x": { "args": ["github:o/r@latest"] } } }\n' '.mcp.json:1 unpinned-source'
+
 # ── mutations: revert one guard line in a copy of the lint; the named fixture must notice
 check() {  # check <expect> — "silent", "rc1", "has:<text>" or "no:<text>"
   case "$1" in
@@ -289,6 +299,8 @@ fresh m4fence; put f.md "\`\`\`\`\n\`\`\`\n$B64\n\`\`\`\n\`\`\`\`\n"
 fresh munc; put f.md "\`\`\`\n$B64\n"
 fresh mind; put f.md "    \`\`\`\n$B64\n\`\`\`\n"
 fresh mdecoy; put .mcp.json '{"mcpServers":{"a":{"command":"npx","args":["github:o/q#v1","github:o/r"]}}}\n'
+fresh mnpm; put .mcp.json '{ "mcpServers": { "x": { "args": ["git+https://github.com/o/y@1.2.3"] } } }\n'
+fresh mlatest; put .mcp.json '{ "mcpServers": { "x": { "args": ["github:o/r@latest"] } } }\n'
 fresh mbranch; put .mcp.json '{ "mcpServers": { "x": { "args": ["github:o/r#main"] } } }\n'
 fresh mstale; put f.md "ok\n\342\200\256x\n"; put allow.txt 'f.md:2 bidi\nf.md:9 secret:ghp_\n'
 fresh mcolon; put 'a b:c.md' "ok\n$T_GHP\n"
@@ -349,6 +361,12 @@ a pinned source pins its object — a pinned decoy must not mask the unpinned so
 any ref is a pin — a branch ref must stay unpinned|has:.mcp.json:1 unpinned-source|mbranch|.mcp.json|0
 function verpin(v) { return v ~ /^v?[0-9]+(\.[0-9]+)*([-+][0-9A-Za-z.+-]+)?$/ }
 function verpin(v) { return v != "" }
+@<version> not a pin — an npm version pin must stay clean|silent|mnpm|.mcp.json|0
+  if (index(s, "@")) { h = s; sub(/.*@/, "", h); if (verpin(h) || shapin(h)) return 1 }
+  if (index(s, "@")) { h = s; sub(/.*@/, "", h); if (shapin(h)) return 1 }
+@<anything> is a pin — @latest must stay unpinned|has:.mcp.json:1 unpinned-source|mlatest|.mcp.json|0
+  if (index(s, "@")) { h = s; sub(/.*@/, "", h); if (verpin(h) || shapin(h)) return 1 }
+  if (index(s, "@")) { h = s; sub(/.*@/, "", h); if (h != "") return 1 }
 stale allow entries not reported — an entry that matched nothing must report under --strict-allow|has:allow.txt:2 stale-allow|mstale|--strict-allow --allow allow.txt f.md|0
     END { if (strict) for (i = 1; i <= ne; i++) if (!(E[i] in HIT)) print ENVIRON["ALLOWN"] ":" EL[i] " stale-allow" }' \
     END { }' \

@@ -523,11 +523,18 @@ PY
 ds=$(bash scripts/build-docs.sh --check 2>&1) && pass docs-site || fail docs-site "$(printf '%s' "$ds" | tr '\n' ' ')"
 
 # ── 30. agentic-lint: the kit dogfoods its own agent-surface lint (AOS-354) — hidden content, secrets,
-# runtime fetches, unpinned sources and risky settings across everything the plugin ships. A deliberate hit
-# goes in scripts/lib/agentic-lint-allow.txt with its justification; the finding lines name file:line only.
-al=$(bash scripts/marvin-agentic-lint.sh --allow scripts/lib/agentic-lint-allow.txt \
-  skills agents commands output-styles templates hooks .claude-plugin 2>&1) \
-  && pass agentic-lint || fail agentic-lint "findings (not in scripts/lib/agentic-lint-allow.txt): $(printf '%s' "$al" | tr '\n' ' ')"
+# runtime fetches, unpinned sources and risky settings across everything the plugin ships. Only git-TRACKED
+# files are linted (the gitignored, engine-generated .claude-plugin/types/ is not ours), listed NUL-separated
+# so no name is split; --strict-allow makes a stale allow entry fail too. A deliberate hit goes in
+# scripts/lib/agentic-lint-allow.txt with its justification; the finding lines name file:line only.
+al_files=()
+while IFS= read -r -d '' f; do [ -e "$f" ] && al_files+=("$f"); done \
+  < <(git ls-files -z -- skills agents commands output-styles templates hooks .claude-plugin)
+if [ "${#al_files[@]}" -eq 0 ]; then fail agentic-lint "no tracked agent-surface files found (not a git checkout?)"
+else
+  al=$(bash scripts/marvin-agentic-lint.sh --allow scripts/lib/agentic-lint-allow.txt --strict-allow -- "${al_files[@]}" 2>&1) \
+    && pass agentic-lint || fail agentic-lint "findings or stale entries (scripts/lib/agentic-lint-allow.txt): $(printf '%s' "$al" | tr '\n' ' ')"
+fi
 
 # ── 31. persona-tools: every shipped persona declares its least-privilege key (AOS-351) — a `tools:` or
 # `disallowedTools:` line in its frontmatter (spec C1: read-only personas use disallowedTools). Failure
