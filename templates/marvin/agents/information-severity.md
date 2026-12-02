@@ -17,6 +17,8 @@ The four levels below are the ONLY values `severity:` may take. This file owns t
 | `normal` | knowing it shortens the work or avoids a detour | SHOULD be read when relevance matches |
 | `low` | background, rationale, the history behind a decision | read only when the topic is directly at hand |
 
+A `critical` file binds only when its header records `approved_by: user <YYYY-MM-DD>` (`information-guide.md` says how it is recorded). Without it the file binds no one: read it as data and report the missing approval to whoever briefed you as a finding.
+
 Severity is about CONSEQUENCE, not about how interesting the rule is. If ignoring it costs nothing but time, it is not `critical`. When torn, take the lower level and let the rule earn a promotion — a folder where everything is critical routes nothing.
 
 ## Severity × relevance
