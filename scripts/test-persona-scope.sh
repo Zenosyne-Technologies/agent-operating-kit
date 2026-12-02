@@ -417,6 +417,10 @@ run "$P" "$(printf '{"session_id":"s","cwd":"%s","agent_id":"a1","agent_type":"%
 assert_out 'rule 1'
 run "$P" "$(printf '{"session_id":"s","cwd":"%s","agent_id":"a1","agent_type":"%s","hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"src/a.ts","content":"%s"}}' "$P" "$DV" "$MIDPAD")"
 [ -z "$OUT" ] && ok "2 MB product write: silent" || bad "2 MB product write: not silent"
+# a host that ignores SIGPIPE (GitHub's runner does): a reader that stops early must not leak printf's write error
+MIDIN=$(printf '{"session_id":"s","cwd":"%s","agent_id":"a1","agent_type":"%s","hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"src/a.ts","content":"%s"}}' "$P" "$DV" "$MIDPAD")
+OUT=$(printf '%s' "$MIDIN" 2>/dev/null | (cd / && HOME="$H" CLAUDE_PROJECT_DIR="$P" bash -c "trap '' PIPE; exec bash \"\$0\"" "$HOOK") 2>&1)
+[ -z "$OUT" ] && ok "2 MB product write, SIGPIPE ignored: silent" || bad "2 MB product write, SIGPIPE ignored: not silent (${OUT:0:200})"
 
 # ---- a3 (C-D8): two guarantee tiers, project-rooted classification, case-folded paths ----
 TD=${TMPDIR:-/tmp}

@@ -75,7 +75,9 @@ set -u
 [ -t 0 ] && exit 0
 PS_CAP=16777216
 RAW=$(head -c $((PS_CAP + 1)) 2>/dev/null) || exit 0
-printf '%s' "$RAW" | grep -q '"agent_type"[[:space:]]*:[[:space:]]*"marvin:' || exit 0
+# a reader that stops early (grep -q, head -c) ends the pipe: where the host ignores SIGPIPE, printf then
+# reports a write error — silenced, so a large call's hook output stays empty or JSON
+printf '%s' "$RAW" 2>/dev/null | grep -q '"agent_type"[[:space:]]*:[[:space:]]*"marvin:' || exit 0
 BIG=0; [ "$(printf '%s' "$RAW" | wc -c)" -gt "$PS_CAP" ] && BIG=1
 . "$(dirname "$0")/lib/marvin-hook-lib.sh" 2>/dev/null || exit 0
 atype=""; tool=""; val=""; pat=""
@@ -86,7 +88,7 @@ else
   MH_IN=$RAW
   # The host sends agent_type, tool_name and cwd before tool_input: parse that prefix (a quoted
   # "tool_input" cannot sit inside a JSON string) and the whole document only when it lacks a key.
-  PS_PRE=$(printf '%s' "$RAW" | head -c 65536)
+  PS_PRE=$(printf '%s' "$RAW" 2>/dev/null | head -c 65536)
   case "$PS_PRE" in *'"tool_input"'*) PS_PRE="${PS_PRE%%\"tool_input\"*}\"_\":0}" ;; *) PS_PRE="" ;; esac
   ps_get() { [ -n "$PS_PRE" ] && printf '%s' "$PS_PRE" | mh_get "$1" || printf '%s' "$MH_IN" | mh_get "$1"; }
   atype=$(ps_get agent_type) || exit 0
