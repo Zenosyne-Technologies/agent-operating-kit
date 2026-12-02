@@ -50,6 +50,8 @@ jobs:
         run: bash scripts/test-placeholder-check.sh
       - name: Run docs-site build tests
         run: bash scripts/test-build-docs.sh
+      - name: Run agentic lint tests
+        run: bash scripts/test-agentic-lint.sh
   windows:
     # Git Bash on windows-latest: the hooks are bash scripts. First run pending (cannot be verified before a push).
     continue-on-error: true   # until its first green run — then remove this line
@@ -81,6 +83,8 @@ jobs:
         run: bash scripts/test-worktree-mark.sh
       - name: Run run-state sync tests
         run: bash scripts/test-runs-sync.sh
+      - name: Run agentic lint tests
+        run: bash scripts/test-agentic-lint.sh
   mod:
     # The hooks module (hooks/register.tsx) is validated and tested by the Claude Code CLI itself,
     # on pinned versions: 2.1.318 (the band as one chain) and 2.1.330 (the band as one row per
