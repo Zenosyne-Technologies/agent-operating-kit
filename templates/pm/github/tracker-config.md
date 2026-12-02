@@ -25,6 +25,11 @@ The kit's `<KEY>` for a GitHub issue is its bare number — `42`, never `#42` or
 - Native issue TYPE doesn't exist either — the `type:*` label is the only type dimension.
 - `milestone:<slug>` labels are UNNECESSARY here (native milestones exist) — do not create them.
 
+## Status and search
+
+- Issues are open/closed only. **Backlog** = an open issue with no milestone assigned — derived from the issue itself, nothing recorded.
+- **Duplicate search** (before every filing): `gh issue list --repo {{GITHUB_REPO}} --search "<terms>" --state all`.
+
 ## Release mapping: native, and the reference case for the other trackers
 
 A GitHub Release ATTACHES to a git tag, so a version needs no simulation and no mirror here — but the two are created in that order, never in one step. The branch model, who may tag and how the version is classified are `.marvin/agents/git-strategy.md`'s; only the mapping is decided here.

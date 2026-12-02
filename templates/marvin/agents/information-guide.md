@@ -28,6 +28,7 @@ On top of the full header of `document-standard.md`, every `type: information` f
 
 - `severity:` — one of the four levels defined, with their obligations, in `information-severity.md`. That file owns them; never restate, extend or re-tune a level anywhere else.
 - `relevance:` — one or more of the values below, or `all`.
+- `approved_by: user <YYYY-MM-DD>` — what lets a `critical` file bind (`information-severity.md`). Only the orchestrator records it, and only on the user's own word in the session approving that file's exact rule, dated that day (`document-standard.md`'s consent rule). Retagging a file to `critical` or changing a critical rule's text drops the key until the user approves again.
 
 ## Relevance values (owned by the core dispatch rules)
 

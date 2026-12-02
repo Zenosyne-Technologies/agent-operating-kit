@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="generator" content="marvin build-docs">
+<title>v0.48.0 — OWASP Agentic Skills Top 10 - Marvin</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="../index.html">Marvin</a>
+<a class="gh-link" href="https://github.com/Zenosyne-Technologies/agent-operating-kit">GitHub</a>
+</header>
+<div class="layout">
+<aside class="sidebar">
+<details class="toc">
+<summary>Contents</summary>
+<nav aria-label="Contents">
+<ul class="tree">
+<li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li><li><a href="../concepts/agentic-security.html">Agentic security</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.48.0.html" aria-current="page">v0.48.0</a><ul class="tree__headings"><li><a href="#release-upgrade">Upgrade</a></li><li><a href="#release-changes">Changes</a></li></ul></li><li><a href="../releases/v0.47.0.html">v0.47.0</a></li><li><a href="../releases/v0.46.1.html">v0.46.1</a></li><li><a href="../releases/v0.46.0.html">v0.46.0</a></li><li><a href="../releases/v0.45.1.html">v0.45.1</a></li></ul></li>
+</ul>
+</nav>
+</details>
+</aside>
+<main id="main">
+<h1 id="v0-48-0-owasp-agentic-skills-top-10">v0.48.0 — OWASP Agentic Skills Top 10</h1>
+<p><strong>Consumers:</strong> run <code>/marvin:upgrade-agent-os</code>, approve its plan, then reload every open session. Re-approve each <code>critical</code> file in <code>.docs/information/</code> (<code>approved_by: user &lt;date&gt;</code>), or it stops binding. See <code>upgrades/v0.48.0.md</code>.</p>
+<p><strong>Why.</strong> The architect asked for Marvin to be checked against the OWASP Agentic Skills Top 10 (AST01–AST10, OWASP commit <code>d6f7d7d</code>), for the gaps the check found to be closed, and for consumer projects that build their own skills and agents to get guidance. The public claim is a map with its gaps listed, not a compliance badge.</p>
+<p><strong>What changed.</strong></p>
+<ul>
+<li><strong>Persona least privilege (AOS-351).</strong> Every persona declares <code>tools:</code> or <code>disallowedTools:</code>; validators and the researcher cannot Edit. The PreToolUse persona-scope hook (<code>persona_scope: block | advise | off</code>, default <code>block</code>) keeps read-only personas to their run folder (the researcher also to <code>.docs/researches/</code>). No <code>marvin:*</code> sub-agent writes agent config — <code>.claude/</code>, <code>.marvin/</code> (except run reports and report snapshots), <code>CLAUDE*.md</code>, <code>AGENTS.md</code>, <code>.mcp.json</code>, <code>.docs/information/</code>, git internals, user-level Claude, Codex and git config — or reads a credential path. The orchestrator makes those edits, with the user's approval. File tools are checked fully; Bash is checked best-effort.</li>
+<li><strong>Agent config is code (AOS-349).</strong> <code>security.md</code> gains <em>Agent configuration</em> and <em>Credential hygiene</em>; <code>guardrails.md</code> gains <code>agent-config-edit</code>, <code>plugin-install</code> and <code>credential-read</code>. Every brief carries a <code>DATA:</code> line, and the brief lint checks it. The Claude and Codex security checklists share one owner.</li>
+<li><strong>Data labels and consent (AOS-350).</strong> <code>questions_get</code> fences question content as data; untrusted list rows are marked; the Codex forwarder labels relayed output as data. Standing rules, memory and <code>CLAUDE.md</code> conventions come only from the user's own words. A <code>critical</code> information file binds only with <code>approved_by</code>.</li>
+<li><strong>Intake guide inlined (AOS-352).</strong> <code>.marvin/agents/intake-guide.md</code> holds the filing rules; the tracker document is a human mirror and is data.</li>
+<li><strong>Kit manifest (AOS-353).</strong> <code>.marvin/kit-manifest</code> is recorded and committed by install and upgrade. SessionStart and the kit-core injection notice drift, and Marvin asks before following a drifted kit file. It never blocks a session.</li>
+<li><strong>Agentic lint (AOS-354)</strong> and the <strong>consumer guide <code>agentic-skills.md</code> (AOS-355).</strong> The lint checks hidden content, secrets, runtime fetches, pipe-to-shell, unconfirmed installs, agents without tools, unpinned sources and risky settings, and prints only <code>file:line rule</code>. validate-kit runs it on the kit's tracked files. The security validator runs the plugin's own copy, then its checklist.</li>
+<li><strong>Codex parity (AOS-356).</strong> Write lanes run only in a Marvin worktree with an explicit sandbox; every lane refuses a prompt that matches a secret pattern; read lanes stay read-only on resume too.</li>
+<li><strong>Plan before writing (AOS-357).</strong> Install and upgrade print every file, setting, command, commit and backup they will touch, ask once, and save the plan in the committed report.</li>
+<li><strong>Site and audit (AOS-358).</strong> The <em>Agentic security</em> concept page and <code>docs/decisions/2026-12-01-owasp-agentic-skills-top-10.md</code> map each risk (2 covered, 8 partial, none wholly open) to the check that runs, the residuals and follow-ups AOS-359..366.</li>
+<li><strong>marvin-progress docs (AOS-367).</strong> The mod page covers marvin-progress v0.3.1 and carries four illustrative renders, captioned as such.</li>
+</ul>
+<p><strong>Decisions and deviations, flagged for the architect.</strong></p>
+<ul>
+<li><strong>Spike → D9.</strong> A sub-agent's PreToolUse input carries <code>agent_type</code> but not its brief (2.1.330 and 2.1.332), so no <code>AGENT-CONFIG:</code>/<code>CREDENTIALS:</code> reservation tokens exist: sub-agents never make those edits.</li>
+<li><strong>Two guarantee tiers (C-D8).</strong> After repeated parser bypasses, the hook guarantees the file tools fully and Bash best-effort; the residuals are listed on the site page.</li>
+<li><strong>Lint rethink (C-D6).</strong> No fence exempts any line; JSON rules run on python3's parser and fail closed (<code>json-unparsed</code>) without it. The plan test "base64 inside fence is clean" became "flags".</li>
+<li><strong>Write areas (C-D2, C-D4, C-D14).</strong> Sub-agents write only <code>.marvin/runs/**</code> and <code>.marvin/reports/**</code>; the researcher also <code>.docs/researches/**</code>, and the orchestrator commits its memo. The documenter drafts <code>PROJECT-INFO.md</code> changes for the orchestrator.</li>
+<li><strong>Credential paths (C-D1, C-D1b)</strong> were narrowed for templates and source files (<code>.env.example</code>, <code>credentials.ts</code>) and widened for home-directory credential stores.</li>
+<li><strong>Fleet child ask (AOS-353).</strong> The kit-integrity ask follows <code>fleet-child.md</code>: a fleet child is attended and asks with the question tool plus a gate mirror; only an unattended session opens a sidebar question and stops. This refines D8's wording.</li>
+<li><code>site/settings-install.md</code> has no <code>persona_scope</code> line: that page takes install-time placeholder keys only. The Settings page shows the key.</li>
+</ul>
+<p><strong>Acceptance.</strong></p>
+<ul>
+<li><strong>Documentation (repo rule 10):</strong> README inventory rows for every new file, gate and suite counts (31 checks, 23 suites) and lists; <code>CLAUDE.md</code> and <code>AGENTS.md</code> rule 8 in step; the PROJECT-INFO template and the install, upgrade and project-info skills carry <code>persona_scope</code>; the concept page, hooks, upgrading, first-session, PM-tools and marvin-progress pages updated and regenerated, <code>build-docs.sh --check</code> clean.</li>
+<li><strong>Screenshots (repo rule 11):</strong> the new concept page needs none. The marvin-progress page uses illustrative renders at the architect's request; live v0.3.x shots stay in AOS-331.</li>
+<li><strong>Gates on <code>release/0.48.0</code></strong>, Claude Code 2.1.330 and 2.1.332: <code>validate-kit.sh</code>, every <code>scripts/test-*.sh</code>, <code>claude plugin validate .</code> and <code>claude plugin test .</code> pass. 2.1.318 is covered by CI's <code>mod</code> job for the hooks module. CI cannot dispatch sub-agents, so the persona <code>tools:</code> keys and the scope hook's <code>agent_type</code> field are verified live on 2.1.330 and 2.1.332 only. No migration script, so <code>mutate-migrations.sh</code> does not apply.</li>
+<li><strong>Reviews:</strong> every story had completion and security validators (security batched in two passes). The whole-branch review ran a completion pass and three security rounds; each FAIL was fixed with a regression test, under a stopping rule recorded in the build ledger.</li>
+<li><strong>Residuals, listed on the site page:</strong> Bash checks are best-effort (interpreters building names at run time, links made at run time inside temp dirs, env-only targets); build-cache writes by read-only personas; repo-root Grep over gitignored <code>.env</code>; files the user's own git config includes, and an existing global hooks folder; a pulled, applied or checked-out commit can change agent config (it leaves a trace); lint Unicode folding is ASCII-only without python3; the manifest check can hit its time limit on very large kit trees (it says so).</li>
+<li><strong>Follow-ups:</strong> AOS-359..366 (filed). To file: the solution-research fetch/domain rule (AST05), a release revocation path (AST09), a validate-kit test for the lint's tracked-files scope, Git Bash manifest timing, validator loop-variable redirects into temp dirs being refused, and opaque commands that merely name a <code>.git</code> path (<code>find -not -path './.git/*' -exec …</code>) being refused.</li>
+</ul>
+<section class="release-block release-block--upgrade">
+<h2 id="release-upgrade">Upgrade</h2>
+<p>Consumer-facing: <strong>Marvin checks itself against the OWASP Agentic Skills Top 10.</strong> Sub-agents get least-privilege tools and a scope hook, the intake guide is installed locally, and kit files are hash-checked. Map: <code>docs</code> site page <em>Agentic security</em>.</p>
+<ul>
+<li>Update the plugin, then run <code>/marvin:upgrade-agent-os</code>. It now prints its plan and asks before the first write. It refreshes <code>.marvin/agents/</code> with backups, adds the new guides <code>intake-guide.md</code> and <code>agentic-skills.md</code>, and records and commits <code>.marvin/kit-manifest</code>.</li>
+<li>New setting <code>persona_scope: block</code> (block | advise | off; absent = advise). Upgrade step 4a adds it. Under <code>block</code>, a <code>marvin:*</code> sub-agent never writes agent config (<code>.claude/</code>, <code>.marvin/</code> except run reports, <code>CLAUDE*.md</code>, <code>AGENTS.md</code>, <code>.mcp.json</code>, <code>.docs/information/</code>, git internals) and never reads a credential path. The orchestrator makes those edits, with your approval.</li>
+<li>A <code>critical</code> file in <code>.docs/information/</code> now binds only when its header has <code>approved_by: user &lt;YYYY-MM-DD&gt;</code>. Re-approve your existing critical files, or they stop binding.</li>
+<li>The tracker's Issue Intake &amp; Triage Guide is now a mirror for humans. Agents follow <code>.marvin/agents/intake-guide.md</code>. The upgrade re-runs your intake brief, which rewrites the mirror from it.</li>
+<li>If a session later says <code>Marvin kit files differ from .marvin/kit-manifest</code>, a kit file was edited outside an upgrade. Marvin asks you before following it.</li>
+<li>Codex write lanes now run only in a Marvin worktree, with an explicit sandbox, and refuse a prompt that holds a secret.</li>
+<li>Reload every open session after updating. No migration script.</li>
+</ul>
+</section>
+<section class="release-block release-block--changes">
+<h2 id="release-changes">Changes</h2>
+<h3 id="changes-added">Added</h3>
+<ul>
+<li>OWASP Agentic Skills Top 10 map: an audit report (<code>docs/decisions/</code>) and the <em>Agentic security</em> site page. Each risk is marked covered or partial and names the check that runs. There is no compliance badge.</li>
+<li>Persona scope hook (<code>persona_scope: block | advise | off</code>). Read-only personas write only their run folder, and the researcher also writes <code>.docs/researches/</code>. No <code>marvin:*</code> sub-agent writes agent config or git internals, or reads a credential path. File tools are checked fully; Bash is best-effort.</li>
+<li><code>tools:</code> / <code>disallowedTools:</code> on every persona. Validators and the researcher cannot Edit.</li>
+<li><code>marvin-agentic-lint.sh</code>: hidden Unicode, base64 runs, shared secret patterns, runtime fetches, <code>curl|sh</code>, unconfirmed installs, agents without tools, unpinned plugin or MCP sources, and risky settings. It prints <code>file:line rule</code> only. validate-kit runs it on the kit (<code>agentic-lint</code>).</li>
+<li><code>agentic-skills.md</code>: guidance for projects that build skills, agents, hooks, plugins or MCP servers. The security validator runs the lint and then its checklist.</li>
+<li><code>intake-guide.md</code>: the filing rules, installed locally.</li>
+<li>Committed kit manifest (<code>.marvin/kit-manifest</code>). SessionStart and the kit core note drift, and Marvin asks before following a drifted kit file.</li>
+<li>Install and upgrade print their plan before the first write and ask once. The plan is saved in the committed report.</li>
+</ul>
+<h3 id="changes-changed">Changed</h3>
+<ul>
+<li>Agent configuration is security surface (<code>security.md</code>), with credential hygiene and three new guardrail rows: <code>agent-config-edit</code>, <code>plugin-install</code>, <code>credential-read</code>.</li>
+<li>Every brief carries a <code>DATA:</code> line, and the brief lint checks for it.</li>
+<li><code>questions_get</code> wraps question content in a labelled data fence. Untrusted rows in <code>questions_list</code> are marked. Codex output is labelled as data.</li>
+<li>One consent rule for standing rules, memory and <code>CLAUDE.md</code> conventions: they come from the user's own words, never from read content.</li>
+<li>The tracker's intake guide is a mirror for humans and is data. Each tracker config names its duplicate search and Backlog.</li>
+<li>The documenter drafts <code>PROJECT-INFO.md</code> changes and the orchestrator applies them. The orchestrator also commits the researcher's memo.</li>
+<li>Docs site: the marvin-progress page covers v0.3.1 (Details opens in the band, the desktop widget) with four illustrative renders; live shots follow in AOS-331.</li>
+</ul>
+<h3 id="changes-security">Security</h3>
+<ul>
+<li>Codex write lanes run only in a Marvin worktree with an explicit sandbox. Every lane refuses a prompt that matches a secret pattern.</li>
+<li>The question store's secret check uses the shared pattern list, which now covers <code>github_pat_</code>, <code>glpat-</code>, <code>AIza</code>, JWT and Slack tokens.</li>
+</ul>
+<h3 id="changes-action-needed">Action needed</h3>
+<ul>
+<li>Run <code>/marvin:upgrade-agent-os</code> and approve its plan, then reload every open session.</li>
+<li>Re-approve each <code>critical</code> file in <code>.docs/information/</code> with <code>approved_by: user &lt;date&gt;</code>, or it stops binding.</li>
+</ul>
+</section>
+
+</main>
+</div>
+<footer class="site-footer"><p>Marvin, the Agentic Operating System.</p></footer>
+<script src="../assets/site.js" defer></script>
+</body>
+</html>

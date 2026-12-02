@@ -1,2 +1,6 @@
-- band.png: The progress band — milestone and epic, the epic's progress, the newest worker's crab and the crew count.
-- agents.png: The agents panel — each run's persona, tier, model and effort, its last step, context, cost and time.
+- band.png: The progress band — milestone and epic, the epic's progress, the newest worker's crab and the crew count. (v0.2.1)
+- agents.png: The agents panel — each run's persona, tier, model and effort, its last step, context, cost and time. (v0.2.1)
+- band-render.png: Illustrative render (v0.3.1): the band collapsed, Show at the right end.
+- band-expanded-render.png: Illustrative render (v0.3.1): the band expanded in place, tasks as tiles grouped running, waiting and done.
+- idle-expanded-render.png: Illustrative render (v0.3.1): the idle band expanded to the last epic's summary.
+- widget-render.png: Illustrative render (v0.3.1): the Marvin widget in the Claude desktop side panel, framing is a sketch.

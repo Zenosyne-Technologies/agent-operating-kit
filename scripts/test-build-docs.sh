@@ -27,8 +27,10 @@ hd()  { CURRENT="$1"; printf '\n== %s\n' "$1"; }
 ok()  { PASSED=$((PASSED+1)); printf '   ok    %s\n' "$1"; }
 bad() { FAILED=$((FAILED+1)); printf '   FAIL  [%s] %s\n' "$CURRENT" "$1"; }
 rc()  { if [ "$RC" = "$1" ]; then ok "exit $1"; else bad "exit $RC, want $1 ($OUT)"; fi; }
-has() { if printf '%s\n' "$OUT" | grep -Fq -- "$1"; then ok "has: $1"; else bad "missing: $1 (got: $OUT)"; fi; }
-lacks() { if printf '%s\n' "$OUT" | grep -Fq -- "$1"; then bad "unexpected: $1"; else ok "lacks: $1"; fi; }
+# here-strings, not a pipe: grep -q stops at the first match, and where SIGPIPE is ignored (GitHub's runner)
+# printf then fails the pipeline under pipefail — has would miss a match, lacks would pass one
+has() { if grep -Fq -- "$1" <<<"$OUT"; then ok "has: $1"; else bad "missing: $1 (got: $OUT)"; fi; }
+lacks() { if grep -Fq -- "$1" <<<"$OUT"; then bad "unexpected: $1"; else ok "lacks: $1"; fi; }
 
 MOD="$MODULE"   # the module under test; the mutation block repoints it at a mutated copy
 # render <markdown text>: writes it to a fixture file, renders it, OUT = stdout+stderr, RC = exit code
@@ -1382,13 +1384,13 @@ grep -Fq 'href="../mods/index.html"' "$MR/docs/index.html" 2>/dev/null; grep -Fq
 # scroll-spy has targets), and every Around-the-loop card cites its guide on the Reference page.
 CONCEPTS="lifecycle sizing escalation around-the-loop fleet codeguard"
 hd "concepts: pages"
-python3 - "$ROOT/site/pages.json" <<'PY' && ok "the six concept pages are registered in order, hand-written" || bad "concept registry entries"
+python3 - "$ROOT/site/pages.json" <<'PY' && ok "the seven concept pages are registered in order, hand-written" || bad "concept registry entries"
 import json, sys
-want = ["concepts/lifecycle.html", "concepts/sizing.html", "concepts/escalation.html", "concepts/around-the-loop.html", "concepts/fleet.html", "concepts/codeguard.html"]
+want = ["concepts/lifecycle.html", "concepts/sizing.html", "concepts/escalation.html", "concepts/around-the-loop.html", "concepts/fleet.html", "concepts/codeguard.html", "concepts/agentic-security.html"]
 e = sorted((p for p in json.load(open(sys.argv[1])) if p["section"] == "concepts"), key=lambda p: p["order"])
 assert [p["path"] for p in e] == want, [p["path"] for p in e]
 assert all(p["source"] == "hand" and "feature" not in p for p in e), e
-assert len({p["order"] for p in e}) == 6, "orders must be distinct"
+assert len({p["order"] for p in e}) == 7, "orders must be distinct"
 PY
 for c in $CONCEPTS; do
   [ -f "$ROOT/site/concepts/$c.html" ] && ok "site/concepts/$c.html exists" || bad "site/concepts/$c.html missing"
@@ -1722,7 +1724,7 @@ python3 - "$ROOT" <<'PY' && ok "README lists every suite, spells their number, a
 import re, sys, pathlib
 root = pathlib.Path(sys.argv[1]); t = (root / "README.md").read_text(encoding="utf-8")
 W = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split()
-W += ["twenty-" + w for w in W[1:10]] + ["thirty"]
+W += ["twenty-" + w for w in W[1:10]] + ["thirty"] + ["thirty-" + w for w in W[1:10]]
 suites = sorted(p.name for p in (root / "scripts").glob("test-*.sh"))
 listed = sorted(re.findall(r"^bash scripts/(test-[a-z0-9-]+\.sh)$", t, re.M))
 assert listed == suites, (listed, suites)

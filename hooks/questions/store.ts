@@ -60,14 +60,26 @@ export const EPIC = /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/
 export const ISSUE = /^([A-Za-z][A-Za-z0-9]*-)?[0-9]+$/
 const CLAIM_TRIES = 20
 
-const SECRETS: readonly (readonly [string, RegExp])[] = [
-  ['sk-', /sk-[A-Za-z0-9]{16,}/],
-  ['ghp_', /ghp_[A-Za-z0-9]{20,}/],
-  ['xox[bp]-', /xox[bp]-/],
-  ['AKIA', /AKIA[0-9A-Z]{16}/],
-  ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
-  ['password|secret|token', /(password|secret|token)\s*[:=]\s*\S+/i],
+/**
+ * The secret patterns a question's text is refused on: [id, the name a refusal reports, pattern].
+ * The ids are scripts/lib/secret-patterns.txt's, which the agentic lint reads; the patterns are its EREs
+ * in JS syntax. Change both together: the store test and scripts/test-agentic-lint.sh compare the ids.
+ */
+const SECRETS: readonly (readonly [string, string, RegExp])[] = [
+  ['sk-', 'sk-', /sk-[A-Za-z0-9]{16,}/],
+  ['ghp_', 'ghp_', /ghp_[A-Za-z0-9]{20,}/],
+  ['github_pat_', 'github_pat_', /github_pat_[A-Za-z0-9_]{22,}/],
+  ['glpat-', 'glpat-', /glpat-[A-Za-z0-9_-]{20,}/],
+  ['xox', 'xox', /xox[abeoprs]-[A-Za-z0-9]/],
+  ['AKIA', 'AKIA', /AKIA[0-9A-Z]{16}/],
+  ['AIza', 'AIza', /AIza[0-9A-Za-z_-]{35}/],
+  ['jwt', 'jwt', /eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/],
+  ['pem', 'private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
+  ['assign', 'password|secret|token', /(password|secret|token)\s*[:=]\s*\S+/i],
 ]
+
+/** The ids of the secret patterns, in order: the same set as scripts/lib/secret-patterns.txt. */
+export const SECRET_IDS: readonly string[] = SECRETS.map(([id]) => id)
 
 export const AGENT = /^(orchestrator|marvin:[a-z0-9][a-z0-9-]*)$/
 export const AGENT_MAX = 40
@@ -104,7 +116,7 @@ export const originOf = ({ issue, issueTitle, issueUrl, step, agent, sessionTitl
 })
 
 /** The name of the first secret pattern the text matches, else null; never the match. */
-export const secretHit = (text: string): string | null => SECRETS.find(([, re]) => re.test(text))?.[0] ?? null
+export const secretHit = (text: string): string | null => SECRETS.find(([, , re]) => re.test(text))?.[1] ?? null
 
 // ── git and the worktrees ────────────────────────────────────────────────────
 

@@ -1,0 +1,28 @@
+# agentic-lint-allow.txt — findings validate-kit's agentic-lint check suppresses (AOS-354, v0.48.0).
+# One `<file>:<line> <rule-id>` per line, exactly as scripts/marvin-agentic-lint.sh prints it; '#' lines
+# are comments. Every entry is a deliberate or reviewed hit, justified in the comment above its group.
+# An entry is keyed by line number: when a listed file is edited above the line, run validate-kit's
+# agentic-lint check (it lints the tracked files only, under --strict-allow, so a stale entry fails too),
+# review the new finding and re-point the entry. Never add an entry for a hit you have not read.
+
+# The questions store's secret-refusal tests: fake tokens and `password=`/`token:` strings the store must
+# refuse, plus the RFC 4231 HMAC-SHA256 test vector (64 hex chars, a base64-run by shape).
+hooks/questions/store.test.ts:152 base64-run
+hooks/questions/store.test.ts:159 secret:assign
+hooks/questions/store.test.ts:170 secret:AKIA
+hooks/questions/store.test.ts:173 secret:assign
+hooks/questions/store.test.ts:182 secret:xox
+hooks/questions/store.test.ts:183 secret:AKIA
+hooks/questions/store.test.ts:184 secret:pem
+hooks/questions/store.test.ts:185 secret:assign
+hooks/questions/store.test.ts:585 secret:assign
+hooks/questions/store.test.ts:586 secret:assign
+hooks/questions/store.test.ts:587 secret:assign
+hooks/questions/store.test.ts:588 secret:sk-
+hooks/questions/pane.test.tsx:741 secret:assign
+hooks/questions/tools.test.ts:77 secret:assign
+
+# Prose the broad `assign` pattern reads as an assignment: "a secret: it is not kept" (a code comment) and
+# "the backticked token: `{{…}}`" (a placeholder name, not a value).
+hooks/questions/pane.tsx:119 secret:assign
+skills/install-agent-os/SKILL.md:37 secret:assign

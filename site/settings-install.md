@@ -6,7 +6,7 @@
 - `tracker_coordinates`: Where the project lives in that tracker, such as the site URL and project, the team, or the owner and repository.
 - `project_key`: The key that prefixes the project's ticket ids and commit messages, or n/a when the tracker has none.
 - `hierarchy_levels`: How many levels the tracker offers above a task (milestone, epic, story), which tells Marvin when it must fake a milestone with a virtual one.
-- `intake_guide_url`: A link to the Issue Intake & Triage Guide that install writes into the tracker.
+- `intake_guide_url`: A link to the in-tracker mirror of `intake-guide.md` that install writes into the tracker, for humans; agents follow the installed file, never the mirror.
 - `stack`: The languages, frameworks and data stores the project uses.
 - `dev_command`: The command, and the ports, that start the project's development stack.
 - `audience`: Who the project is for: personal, intra-team, restricted-public or public. It shapes how much security and polish the work needs.

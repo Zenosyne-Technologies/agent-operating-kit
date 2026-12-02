@@ -3,6 +3,7 @@ name: escalation-small-xhigh
 description: Marvin's escalation persona, the small tier at xhigh effort — dispatched ONLY by the orchestrator, ONLY per .marvin/agents/escalation.md (round signals) and .marvin/agents/escalation-ladder.md, as the small tier's rung — when a BUILD task built at marvin:developer-small (including one that tiered up from marvin:developer-micro) has round signals that say climb (Stuck, or the N-round cap); the next rung above it is marvin:escalation-high. Never for research, docs or validation, which stay off the ladder. Receives the current brief and tracker DoD plus every prior attempt's findings. Never self-escalates.
 model: sonnet
 effort: xhigh
+tools: "*"
 avatar: climber
 avatar_color: "#6E9A2A"
 avatar_motion: climb

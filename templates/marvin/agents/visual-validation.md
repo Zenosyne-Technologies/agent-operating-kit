@@ -18,6 +18,7 @@ Fresh design reviewer, NEVER the builder (fresh-eyes discipline per `validation-
 
 ## Capture (with graceful degradation)
 - Browser pane (primary): `preview_start` (a `url`, or a `name` from `.claude/launch.json`) → `navigate` each surface → `resize_window` to each breakpoint (`desktop`/`mobile` presets; add `colorScheme: dark` where the app is themed) → `computer{screenshot}`, saving each PNG as finding evidence. Playwright instead when the project already scripts E2E (see the fallback below).
+- Evidence location: save every PNG under your run folder (`.marvin/runs/**`, the run report's folder per `briefing.md` item 11) — the persona scope lets a read-only persona write nowhere else.
 - Degradation ladder — each exit is an OBSERVABLE browser outcome; state it, never block the pass:
   - no browser tool → SKIP(TOOLING-ABSENT).
   - no runnable app (`dev_command` empty, or `preview_start`/`navigate` fails — e.g. dead port) → static/token analysis of a built preview or design tokens → NO-RUNTIME (advisory only).

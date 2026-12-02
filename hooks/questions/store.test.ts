@@ -9,6 +9,7 @@ import {
   openQuestion,
   readQuestion,
   resolveQuestion,
+  SECRET_IDS,
   secretHit,
   worktrees,
 } from './store'
@@ -178,11 +179,28 @@ test('store: secret refusal covers the brief and every option', async () => {
 test('store: secretHit names each pattern', () => {
   expect(secretHit(`key sk-${'A'.repeat(16)}`)).toBe('sk-')
   expect(secretHit(`ghp_${'b'.repeat(20)}`)).toBe('ghp_')
-  expect(secretHit('xoxb-123')).toBe('xox[bp]-')
+  expect(secretHit('xoxb-123')).toBe('xox')
   expect(secretHit('AKIAABCDEFGHIJKLMNOP')).toBe('AKIA')
   expect(secretHit('-----BEGIN RSA PRIVATE KEY-----')).toBe('private key')
   expect(secretHit('TOKEN: abc')).toBe('password|secret|token')
   expect(secretHit('sk-short and ghp_short and a token')).toBe(null)
+})
+
+// Each token is built from pieces, so the agentic lint (which scans hooks/) never sees a whole one here.
+test('store: secretHit names the broadened patterns', () => {
+  expect(secretHit(`${'github'}_pat_${'x1_'.repeat(8)}`)).toBe('github_pat_')
+  expect(secretHit(`${'gl'}pat-${'Ab1'.repeat(7)}`)).toBe('glpat-')
+  expect(secretHit(`${'xo'}xp-${'9'.repeat(12)}`)).toBe('xox')
+  expect(secretHit(`${'AI'}za${'abcde'.repeat(7)}`)).toBe('AIza')
+  expect(secretHit(`${'ey'}J${'a'.repeat(10)}.${'ey'}J${'b'.repeat(10)}.${'c'.repeat(10)}`)).toBe('jwt')
+  expect(secretHit(`${'gl'}pat-short and ${'AI'}za-short and ${'ey'}J.x.y`)).toBe(null)
+})
+
+// The hooks test runtime has no fs, so the file itself is read by scripts/test-agentic-lint.sh, which
+// compares its ids with this list's; this test pins the id set the file's header names.
+test('store: secret patterns match scripts/lib/secret-patterns.txt ids', () => {
+  expect([...SECRET_IDS].sort()).toEqual(['AIza', 'AKIA', 'assign', 'ghp_', 'github_pat_', 'glpat-', 'jwt', 'pem', 'sk-', 'xox'])
+  expect(new Set(SECRET_IDS).size).toBe(SECRET_IDS.length)
 })
 
 test('store: answer round-trip', async () => {
