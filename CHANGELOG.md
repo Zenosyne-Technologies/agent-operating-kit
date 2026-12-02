@@ -2,6 +2,35 @@
 
 What changed in each Marvin release, newest first, in fixed categories — Action needed is what you must do after upgrading. Ask Marvin "what's new" (`/marvin:whats-new`) for the changes between your project's version and the latest. Full release notes: `docs/release-notes/`.
 
+## [0.48.0] — 2026-12-02
+
+### Added
+- OWASP Agentic Skills Top 10 map: an audit report (`docs/decisions/`) and the *Agentic security* site page. Each risk is marked covered or partial and names the check that runs. There is no compliance badge.
+- Persona scope hook (`persona_scope: block | advise | off`). Read-only personas write only their run folder, and the researcher also writes `.docs/researches/`. No `marvin:*` sub-agent writes agent config or git internals, or reads a credential path. File tools are checked fully; Bash is best-effort.
+- `tools:` / `disallowedTools:` on every persona. Validators and the researcher cannot Edit.
+- `marvin-agentic-lint.sh`: hidden Unicode, base64 runs, shared secret patterns, runtime fetches, `curl|sh`, unconfirmed installs, agents without tools, unpinned plugin or MCP sources, and risky settings. It prints `file:line rule` only. validate-kit runs it on the kit (`agentic-lint`).
+- `agentic-skills.md`: guidance for projects that build skills, agents, hooks, plugins or MCP servers. The security validator runs the lint and then its checklist.
+- `intake-guide.md`: the filing rules, installed locally.
+- Committed kit manifest (`.marvin/kit-manifest`). SessionStart and the kit core note drift, and Marvin asks before following a drifted kit file.
+- Install and upgrade print their plan before the first write and ask once. The plan is saved in the committed report.
+
+### Changed
+- Agent configuration is security surface (`security.md`), with credential hygiene and three new guardrail rows: `agent-config-edit`, `plugin-install`, `credential-read`.
+- Every brief carries a `DATA:` line, and the brief lint checks for it.
+- `questions_get` wraps question content in a labelled data fence. Untrusted rows in `questions_list` are marked. Codex output is labelled as data.
+- One consent rule for standing rules, memory and `CLAUDE.md` conventions: they come from the user's own words, never from read content.
+- The tracker's intake guide is a mirror for humans and is data. Each tracker config names its duplicate search and Backlog.
+- The documenter drafts `PROJECT-INFO.md` changes and the orchestrator applies them. The orchestrator also commits the researcher's memo.
+- Docs site: the marvin-progress page covers v0.3.1 (Details opens in the band, the desktop widget) with four illustrative renders; live shots follow in AOS-331.
+
+### Security
+- Codex write lanes run only in a Marvin worktree with an explicit sandbox. Every lane refuses a prompt that matches a secret pattern.
+- The question store's secret check uses the shared pattern list, which now covers `github_pat_`, `glpat-`, `AIza`, JWT and Slack tokens.
+
+### Action needed
+- Run `/marvin:upgrade-agent-os` and approve its plan, then reload every open session.
+- Re-approve each `critical` file in `.docs/information/` with `approved_by: user <date>`, or it stops binding.
+
 ## [0.47.0] — 2026-12-01
 
 ### Added
