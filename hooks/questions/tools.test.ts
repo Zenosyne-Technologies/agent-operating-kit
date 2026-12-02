@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+import { AGENT, ISSUE } from './store'
 import { World } from './test-world'
 
 const OPEN = 'mcp__marvin__questions_open'
@@ -34,6 +35,17 @@ test('tools: the four tools are registered in the prompt, naming questions.md', 
     expect(t.isDeferred).toBe(false)
     expect(t.description).toContain('questions.md')
   }
+})
+
+test('tools: the questions_open schema patterns equal the runtime rules', async ($, on) => {
+  const w = new World()
+  await start($, w, on)
+  const props = (w.registered.find(t => t.name === 'questions_open')!.inputSchema as any).properties
+  expect(props.issue.pattern).toBe(ISSUE.source)
+  expect(props.agent.pattern).toBe(AGENT.source)
+  expect(props.agent.maxLength).toBe(40)
+  expect(new RegExp(props.issue.pattern).test('42')).toBe(true)
+  expect(new RegExp(props.issue.pattern).test('#42')).toBe(false)
 })
 
 test('tools: open/get', async ($, on) => {
@@ -165,4 +177,35 @@ test('tools: every gate description says it only mirrors a consent question', as
     "True only to mirror a consent question already asked with the host's question tool; the sidebar shows it read-only.",
   )
   expect(open.description).toContain("gate: true only to mirror a consent question already asked with the host's question tool")
+})
+
+test('tools: list returns origin', async ($, on) => {
+  const w = new World()
+  await start($, w, on)
+  const origin = {
+    issue: 'AOS-337',
+    issue_title: 'Questions record their origin',
+    issue_url: 'https://example.atlassian.net/browse/AOS-337',
+    step: 'validate',
+    agent: 'orchestrator',
+    session_title: 'Questions pane visual',
+  }
+  expect(JSON.parse((await call($, OPEN, { ...ASK, ...origin })).result)).toEqual({ q: 1 })
+  expect(JSON.parse((await call($, OPEN, ASK)).result)).toEqual({ q: 2 })
+
+  const rows = JSON.parse((await call($, LIST)).result)
+  expect(rows[0]).toEqual({
+    q: 1, brief: ASK.brief, status: 'open', worktree: '/repo/main', trusted: true,
+    ...origin,
+  })
+  expect(Object.keys(rows[0]).sort()).toEqual(
+    ['q', 'brief', 'status', 'worktree', 'trusted', ...Object.keys(origin)].sort(),
+  )
+  expect(rows[1]).toEqual({ q: 2, brief: ASK.brief, status: 'open', worktree: '/repo/main', trusted: true })
+  expect(Object.keys(rows[1]).sort()).toEqual(['brief', 'q', 'status', 'trusted', 'worktree'])
+
+  const refused = await call($, OPEN, { ...ASK, step: 'deploy' })
+  expect(refused.deny).toContain('step')
+  expect((await call($, OPEN, { ...ASK, agent: 'evil' })).deny).toContain('agent')
+  expect((await call($, OPEN, { ...ASK, issue_url: 'http://x' })).deny).toContain('issue_url')
 })

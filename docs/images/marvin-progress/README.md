@@ -24,10 +24,11 @@ Show no secrets, tokens or private project content: scratch project, scratch key
 
 ## Shots, in order
 
-1. **`band.png`**: the band above the prompt with a milestone, epic, the bar, the active task's key and gate, the crew count, and the `❓ N` segment last, all on one line.
-2. **`agents.png`**: `/marvin-agents` open with a Running section (several personas, each its own crab, with model, gate strip, step bar, context, cost and time), a Planned section and a collapsed Done section.
+1. **`band.png`** — DONE (2026-12-01, live v0.2.1; no `❓` segment, nothing was open): the band above the prompt with a milestone, epic, the bar, the active task's key and gate, the crew count, and the `❓ N` segment last, all on one line.
+2. **`agents.png`** — DONE (2026-12-01, live v0.2.1): `/marvin-agents` open with a Running section (several personas, each its own crab, with model, gate strip, step bar, context, cost and time), a Planned section and a collapsed Done section.
 3. **`avatar-declaration.png`**: a persona's definition file with its `avatar`, `avatar_color` and `avatar_motion` frontmatter lines next to that persona's crab in the pane.
 4. **`fleet.png`**: a fleet master with `/marvin-fleet` open: a child showing `⚑ waiting for you` with its question line first, another child with `❓n`, and the band's fleet segment.
+5. **`agent-card.png`** (desktop app, marvin-progress 0.2.1 or later): a running validator's card in `/marvin-agents` after pressing `▸ Details`, open with Task, Dispatch, Gate, Persona, Model, Steps (with its bar), Time, Spend, Report and `▾ Hide`.
 
 ## Caption lines (paste into this folder's `captions.md`, one per PNG you add)
 
@@ -36,6 +37,7 @@ Show no secrets, tokens or private project content: scratch project, scratch key
 - agents.png: The agents panel — each persona as its own crab, with model, gate, steps, context, cost and time.
 - avatar-declaration.png: A persona declares its avatar in its own frontmatter.
 - fleet.png: A fleet master's view of its children, with a blocked child first.
+- agent-card.png: Press Details for what the agent is working on: task, gate, steps, time, spend and its run report.
 ```
 
 ## Interactive checks while you are there (note the result of each)

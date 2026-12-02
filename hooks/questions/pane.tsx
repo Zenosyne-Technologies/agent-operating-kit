@@ -1,20 +1,40 @@
-// The Questions pane: the open questions, oldest first (grouped by epic for a
-// fleet master), each expandable to its context, its options and a free-text
-// answer. `answer` records the person's answer, then delivers it (route.ts).
-// `/marvin-questions` toggles the pane; the list refreshes at session start,
-// at each turn's end, when the pane opens, and every 15 s while it is open.
+// The Questions pane: each question a card that says, without expanding, what
+// is asked, where it came from (issue, step, agent, session), what state it is
+// in and how long it has waited, with the story of a question as one line
+// (card.ts is the model, story.ts the stepper). The most pressing card comes
+// first (grouped by epic for a fleet master); a card expands to its context,
+// its options and a free-text answer. `answer` records the person's answer,
+// then delivers it (route.ts). `/marvin-questions` toggles the pane; the list
+// refreshes at session start, at each turn's end, when the pane opens, and
+// every 15 s while it is open. While a question waits or a gate is open a
+// minute's beat redraws the pane and the band, so their ages move on though
+// the list has not changed. `focusQuestion` is where the band's rows land: the
+// pane opened with that question expanded.
+//
+// Desktop and mobile draw the rich card (a frame in the state's colour, the
+// story as an Svg); the terminal and VS Code draw the same card as text.
+//
+// Seated as a widget (the desktop app's small form of a pane, in the session
+// rail beside the chat or a corner of it; `placement: 'widget'` on the render
+// props, from Claude Code 2.1.330) the same hook draws a glance instead: the
+// counts, the oldest wait and the three questions that have waited longest,
+// one line each, nothing that needs a click. `/marvin-questions widget` opens
+// the pane asking for that seat; a surface with no widgets opens the full pane.
+// Any other seat, or none named (an older engine), draws the full pane.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, Timer } from 'claude-code'
 
 import type { QuestionsExpanded, QuestionsList, QuestionsRow } from '../../types'
+import { age, breadcrumbs, COLOR, isStale, LABEL, sortCards, stateOf, STORY, storyIndex, WEIGHT, type CardState } from './card'
 import { deliverAnswer, type RouteHost } from './route'
 import { fleetRole, listQuestionsStrict, markAnswered, readQuestion } from './store'
+import { STORY_SIZE, storySvg } from './story'
 
 export const PANE = 'marvin-questions'
 export const TITLE = 'Questions'
 const POLL_MS = 15_000
 
-const list = atom({ plugin: 'marvin', key: 'questions.list' } as const, { isMaster: false, rows: [] }, { shape: 'list-1' })
+const list = atom({ plugin: 'marvin', key: 'questions.list' } as const, { isMaster: false, rows: [] }, { shape: 'list-2' })
 const expanded = atom({ plugin: 'marvin', key: 'questions.expanded' } as const, null, { shape: 'expanded-1' })
 const draft = atom({ plugin: 'marvin', key: 'questions.draft' } as const, null, { shape: 'draft-1' })
 const notice = atom({ plugin: 'marvin', key: 'questions.notice' } as const, null, { shape: 'notice-1' })
@@ -22,11 +42,39 @@ const notice = atom({ plugin: 'marvin', key: 'questions.notice' } as const, null
 type $ = EngineInterface
 
 /**
- * Open and gate questions in scope: what the band counts (answered ones wait
- * for Marvin). Read while drawing, it subscribes the band to the list.
+ * A count moved on once a minute while a question waits or a gate is open. A
+ * drawing that reads it is drawn again at each move, so the ages it shows (taken
+ * from the clock as it draws) move on though the list has not changed.
  */
-export async function pendingCount($: $): Promise<number> {
-  return (await read($, list)).rows.filter(r => r.status !== 'answered').length
+const beat = atom({ plugin: 'marvin', key: 'questions.beat' } as const, 0, { shape: 'beat-1' })
+const BEAT_MS = 60_000
+
+/**
+ * The rows in scope, as the band counts them. Read while drawing, it subscribes
+ * the band to the list.
+ */
+export async function listRows($: $): Promise<QuestionsRow[]> {
+  return (await read($, list)).rows
+}
+
+/** Read while drawing, it subscribes the drawing to the minute's beat, so its ages are drawn again as time passes. */
+export async function readBeat($: $): Promise<number> {
+  return read($, beat)
+}
+
+let beating: Timer | undefined
+
+/** Whether a question waits on the person: one waiting for an answer, or a gate open in the prompt. */
+const isPending = (r: QuestionsRow): boolean => stateOf(r) === 'waiting' || stateOf(r) === 'gate'
+
+/** Keeps the beat running exactly while a question waits or a gate is open: with neither, the band draws nothing and no wait is being counted. */
+function syncBeat($: $, rows: readonly QuestionsRow[]): void {
+  if (!rows.some(isPending)) {
+    beating?.cancel()
+    beating = undefined
+    return
+  }
+  beating ??= $.clock.every(BEAT_MS, () => void update($, beat, n => n + 1).catch(() => undefined))
 }
 
 // ── answering ────────────────────────────────────────────────────────────────
@@ -84,14 +132,22 @@ export async function refresh($: $): Promise<void> {
   try {
     // Both throw when the listing fails (no work tree, the worktree list, the store), so the last list stays.
     const isMaster = (await fleetRole($)) === 'master'
-    const rows: QuestionsRow[] = (await listQuestionsStrict($)).map(({ q, brief, status, epic, trusted }) => ({
-      q,
-      brief,
-      status,
-      ...(epic === undefined ? {} : { epic }),
-      trusted,
+    const rows: QuestionsRow[] = (await listQuestionsStrict($)).map(r => ({
+      q: r.q,
+      brief: r.brief,
+      status: r.status,
+      ...(r.epic === undefined ? {} : { epic: r.epic }),
+      trusted: r.trusted,
+      opened: r.opened,
+      ...(r.issue === undefined ? {} : { issue: r.issue }),
+      ...(r.issueTitle === undefined ? {} : { issueTitle: r.issueTitle }),
+      ...(r.issueUrl === undefined ? {} : { issueUrl: r.issueUrl }),
+      ...(r.step === undefined ? {} : { step: r.step }),
+      ...(r.agent === undefined ? {} : { agent: r.agent }),
+      ...(r.sessionTitle === undefined ? {} : { sessionTitle: r.sessionTitle }),
     }))
     await update($, list, () => ({ isMaster, rows }))
+    syncBeat($, rows)
     // The expanded detail follows its row: gone, it closes; answered or re-trusted, it shows so (no stale options).
     const open = await read($, expanded)
     const row = open === null ? undefined : rows.find(r => r.q === open.q)
@@ -111,12 +167,12 @@ export async function resetPane($: $): Promise<void> {
   await update($, notice, () => null)
 }
 
-async function toggle($: $, q: number): Promise<void> {
-  const open = await read($, expanded)
-  if (open?.q === q) {
-    await update($, expanded, () => null)
-    return
-  }
+/**
+ * Expands Q<q>: reads its file and shows its context, its options and the
+ * answer field (any other question folds, one is expanded at a time). One
+ * resolved meanwhile is said so in the pane. It never folds Q<q>.
+ */
+async function expand($: $, q: number): Promise<void> {
   const found = await readQuestion($, q).catch(() => null)
   if (found === null) {
     await update($, notice, () => ({ q, text: SAID.gone(q), tone: 'warn' as const }))
@@ -129,7 +185,38 @@ async function toggle($: $, q: number): Promise<void> {
   await update($, notice, () => null)
 }
 
+/** A card's own press: folds Q<q> when it is the one expanded, else expands it. */
+async function toggle($: $, q: number): Promise<void> {
+  if ((await read($, expanded))?.q === q) {
+    await update($, expanded, () => null)
+    return
+  }
+  await expand($, q)
+}
+
+/**
+ * Opens the pane with Q<q> expanded: where a row of the band lands. It only
+ * ever expands: the same row pressed twice, however close together, leaves the
+ * question expanded (a press never reads the fold to decide), and one resolved
+ * meanwhile is said so in the pane.
+ */
+export async function focusQuestion($: $, q: number): Promise<void> {
+  await openPane($)
+  await expand($, q)
+}
+
 // ── opening, closing, polling ────────────────────────────────────────────────
+
+/** Blank as a surface reads a tab's label: nothing but whitespace and zero-width marks. */
+const BLANK = /^(?:\s|\u200c|\u200d|\u200e|\u200f|\u061c|\ufe0e|\ufe0f)*$/
+
+/**
+ * An open of the pane with its tab's title in place: a missing or blank title,
+ * or the bare id (what the engine labels an untitled pane with), becomes
+ * `Questions`; a title someone chose is handed back untouched.
+ */
+export const withTitle = <E extends { id: string; title?: string }>(e: E): E =>
+  typeof e.title !== 'string' || BLANK.test(e.title) || e.title === e.id ? { ...e, title: TITLE } : e
 
 let poll: Timer | undefined
 
@@ -154,9 +241,28 @@ async function tick($: $): Promise<void> {
   await refresh($)
 }
 
-/** Opens the pane, refreshes the list, and polls while it stays open. */
-export async function openPane($: $): Promise<void> {
-  await $.ui.open({ id: PANE, title: TITLE })
+/** How the pane is opened: `widget` asks the surface to start it in a widget's seat. */
+export type Opening = { widget?: boolean }
+
+/**
+ * What an open of the pane hands the engine: its id and its tab's title, and
+ * for a widget `placement: 'widget'` (from Claude Code 2.1.330). That is a
+ * request the surface decides: the desktop app starts the pane as a widget, a
+ * surface with no widgets opens the full pane, and an older engine drops the
+ * word. A surface reads it when it first shows the pane, so asked of a pane
+ * already seated it may change nothing; no call moves a widget.
+ */
+export const opening = (how: Opening = {}): { id: string; title: string; placement?: 'widget' } => ({
+  id: PANE,
+  title: TITLE,
+  ...(how.widget === true ? { placement: 'widget' as const } : {}),
+})
+
+/** Opens the pane (as a widget when asked), refreshes the list, and polls while it stays open. */
+export async function openPane($: $, how: Opening = {}): Promise<void> {
+  // Held in a name of its own: an engine before 2.1.330 has no `placement` in its types, and takes the open all the same.
+  const pane = opening(how)
+  await $.ui.open(pane)
   await refresh($)
   poll ??= $.clock.every(POLL_MS, () => void tick($))
 }
@@ -171,44 +277,243 @@ async function togglePane($: $): Promise<string> {
   return 'Questions pane opened.'
 }
 
+/**
+ * `/marvin-questions widget`: opens the pane asking for the widget seat. An
+ * open pane is asked again and never closed (the plain command closes it).
+ */
+async function openWidget($: $): Promise<string> {
+  const wasOpen = await isOpen($).catch(() => false)
+  await openPane($, { widget: true })
+  return wasOpen
+    ? 'Questions pane is already open: asked again for the widget seat. If it did not move, minimize it in the app, or close it with /marvin-questions and run /marvin-questions widget.'
+    : 'Questions pane opened as a widget (the desktop app; a surface without widgets shows the full pane).'
+}
+
 // ── drawing ──────────────────────────────────────────────────────────────────
 
-const MARK = {
-  gate: 'waiting on you — answer in the question prompt',
-  answered: 'answered — waiting for Marvin to resolve',
-  untrusted: 'not opened here — read-only',
-}
+/** The states, most pressing first. */
+const STATES = (Object.keys(WEIGHT) as CardState[]).sort((a, b) => WEIGHT[a] - WEIGHT[b])
+
+/** A state's mark, so the label never rests on colour alone. */
+export const GLYPH: Record<CardState, string> = { waiting: '●', gate: '◆', answered: '✓', untrusted: '!' }
+
+/** The states that wait on nobody's answer here are drawn dimmed. */
+export const DIMMED: Record<CardState, boolean> = { waiting: false, gate: false, answered: true, untrusted: true }
+
+/** A state's count in the header: `2 waiting`, `1 gate`, `2 gates`. */
+const counted = (state: CardState, n: number): string =>
+  state === 'gate' ? `${n} ${n === 1 ? 'gate' : 'gates'}` : state === 'untrusted' ? `${n} ${LABEL.untrusted}` : `${n} ${state}`
+
+/** The most questions a widget's glance lists. */
+const GLANCE_ROWS = 3
+
+const EDGES = ['top', 'right', 'bottom', 'left'] as const
+type Edge = (typeof EDGES)[number]
+
+/**
+ * The edges of the chat area a widget is anchored on, as the render props say
+ * them (`anchoredEdges`): `["bottom", "right"]` in that corner, `["right"]`
+ * stacked on another widget there, none in the session rail (the column beside
+ * the chat). Anything that is not one of the four edges is ignored, and no list
+ * at all reads as the rail.
+ */
+const anchoredOn = (edges: unknown): Edge[] => (Array.isArray(edges) ? EDGES.filter(edge => edges.includes(edge)) : [])
 
 /** A label that already ends with the marker keeps it alone: the pane never doubles it. */
 const RECOMMENDED = /\(recommended\)\s*$/i
 
-const markOf = (r: QuestionsRow) => (!r.trusted ? MARK.untrusted : r.status === 'gate' ? MARK.gate : r.status === 'answered' ? MARK.answered : null)
+const SEP = ' › '
 
-/** Rows in order; for a fleet master, grouped under their epic keys in order of first appearance, `other` last. */
-const groupsOf = (value: QuestionsList): { head: string | null; rows: QuestionsRow[] }[] => {
-  if (!value.isMaster) return [{ head: null, rows: value.rows }]
+/** The story as one line of text, in three parts: the steps behind, the current one, the steps to come. */
+const storyText = (at: number): { before: string; now: string; after: string } => ({
+  before: STORY.slice(0, at)
+    .map(step => `${step} ✓${SEP}`)
+    .join(''),
+  now: `${STORY[at]} ●`,
+  after: STORY.slice(at + 1)
+    .map(step => `${SEP}${step}`)
+    .join(''),
+})
+
+/** The groups in the order they came (a fleet master: one per epic, `other` last), the cards of each sorted. */
+const groupsOf = (value: QuestionsList, now: number): { head: string | null; rows: QuestionsRow[] }[] => {
+  if (!value.isMaster) return value.rows.length === 0 ? [] : [{ head: null, rows: sortCards(value.rows, now) }]
   const groups = new Map<string, QuestionsRow[]>()
   for (const r of value.rows.filter(r => r.epic !== undefined)) groups.set(r.epic!, [...(groups.get(r.epic!) ?? []), r])
   const other = value.rows.filter(r => r.epic === undefined)
-  return [...[...groups].map(([head, rows]) => ({ head, rows })), ...(other.length > 0 ? [{ head: 'other', rows: other }] : [])]
+  return [...[...groups].map(([head, rows]) => ({ head, rows })), ...(other.length > 0 ? [{ head: 'other', rows: other }] : [])].map(g => ({
+    head: g.head,
+    rows: sortCards(g.rows, now),
+  }))
 }
 
 export const registerQuestionsPane = (on: On): void => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Button, Input, Markdown, Text } = $.ui.resolve(e)
+    const els = $.ui.resolve(e)
+    const { Box, Button, Input, Link, Markdown, Text } = els
+    // The rich card is the desktop's and the mobile apps'. Every other surface gets the text card, VS Code
+    // included (its table has an Svg; the terminal's constructor draws an empty Box), so the surface is asked.
+    const isRich = e.surface === 'desktop' || e.surface === 'mobile'
+    const Svg = isRich && 'Svg' in els ? els.Svg : undefined
     const value = await read($, list)
+
+    // A state's count as a chip in its colour (what waits on the person stands out, the rest is dimmed), and a
+    // row of them for the states that have any.
+    const count = (state: CardState) => value.rows.filter(r => stateOf(r) === state).length
+    const chip = (state: CardState) => (
+      <Text color={COLOR[state]} {...(DIMMED[state] ? { dimColor: true } : { weight: 'semibold' as const })}>
+        {counted(state, count(state))}
+      </Text>
+    )
+    const chips = (states: CardState[]) =>
+      states.filter(s => count(s) > 0).flatMap((s, i) => (i === 0 ? [chip(s)] : [<Text dimColor> · </Text>, chip(s)]))
+    /** `oldest <age>` for the question that has waited longest (sortCards puts it first among the waiting), highlighted from a day on. */
+    const oldestWait = (now: number) => {
+      const oldest = sortCards(
+        value.rows.filter(r => stateOf(r) === 'waiting'),
+        now,
+      )[0]
+      return oldest === undefined ? null : (
+        <Text {...(isStale(oldest.opened, now) ? { color: COLOR.waiting, weight: 'bold' as const } : { dimColor: true })}>
+          {`oldest ${age(oldest.opened, now)}`}
+        </Text>
+      )
+    }
+
+    /**
+     * What a widget draws: read in one look, and whole without a click (a click may not reach a widget, so
+     * there is no Button, no Input and no Link). The counts and the oldest wait, then the questions that
+     * have waited longest, one line each: the state's mark, `Q<n>`, the brief cut at its end, the age.
+     *
+     * One skeleton in every seat, so it reads the same wherever the person moves it: the counts that wait
+     * on them at the start of the first line and the oldest wait at its end, the rows under it, each age at
+     * its row's end. The seat sets how much room it takes. In the session rail (no anchored edge) it is a
+     * tile in a column of its own: a gap under the counts, and a last quiet line for how many more wait and
+     * for the counts that wait on nobody (answered, not opened here). Anchored on an edge of the chat area
+     * (a corner, or stacked on another widget there) it lies over the chat, so it is as short as it can
+     * be: no gap, no last line, only what waits on the person.
+     */
+    const glance = (now: number, isRail: boolean) => {
+      // sortCards puts the waiting before the gates and the longest wait first: gates fill the rows the waiting leave.
+      const pending = sortCards(value.rows.filter(isPending), now)
+      if (pending.length === 0) {
+        return (
+          <Box key="questions-glance" flexDirection="column">
+            <Text dimColor>Nothing waiting on you.</Text>
+          </Box>
+        )
+      }
+      const listed = pending.slice(0, GLANCE_ROWS)
+      const more = pending.length - listed.length
+      const oldest = oldestWait(now)
+      const rest = chips(STATES.filter(s => DIMMED[s]))
+      const line = (r: QuestionsRow) => {
+        const state = stateOf(r)
+        return (
+          <Box key={`glance-row:${r.q}`} flexDirection="row" justifyContent="space-between" columnGap={2}>
+            <Box flexShrink={1}>
+              <Text wrap="truncate-end">
+                <Text color={COLOR[state]}>{GLYPH[state]}</Text>
+                <Text weight="semibold">{` Q${r.q} `}</Text>
+                {r.brief}
+              </Text>
+            </Box>
+            <Box flexShrink={0}>
+              <Text {...(isStale(r.opened, now) ? { color: COLOR[state], weight: 'bold' as const } : { dimColor: true })}>{age(r.opened, now)}</Text>
+            </Box>
+          </Box>
+        )
+      }
+      return (
+        <Box key="questions-glance" flexDirection="column" {...(isRail ? { rowGap: 'sm' as const } : {})}>
+          {/* The counts are never cut: where the seat is too narrow for one line, the oldest wait moves under them. */}
+          <Box key="glance-head" flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={2}>
+            <Box flexShrink={1}>
+              <Text>{chips(STATES.filter(s => !DIMMED[s]))}</Text>
+            </Box>
+            {oldest !== null && <Box flexShrink={0}>{oldest}</Box>}
+          </Box>
+          <Box flexDirection="column">{listed.map(line)}</Box>
+          {isRail && (more > 0 || rest.length > 0) && (
+            <Box key="glance-foot" flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={2}>
+              {more > 0 && (
+                <Box key="glance-more" flexShrink={0}>
+                  <Text dimColor>{`+${more} more`}</Text>
+                </Box>
+              )}
+              {rest.length > 0 && (
+                <Box key="glance-rest" flexShrink={1}>
+                  <Text wrap="truncate-end">{rest}</Text>
+                </Box>
+              )}
+            </Box>
+          )}
+        </Box>
+      )
+    }
+
+    // The seat, as the engine names it (from 2.1.330; before it `dock`, `inline` or no word at all). Only
+    // `widget` draws the glance: a missing word and any other value draw the full pane, as a dock.
+    const seat = e.props as { placement?: unknown; anchoredEdges?: unknown }
+    if (seat.placement === 'widget') {
+      // Reading the beat draws the glance again at each one: its ages are taken from the clock as it draws.
+      const [now] = await Promise.all([$.clock.now(), readBeat($)])
+      return glance(now, anchoredOn(seat.anchoredEdges).length === 0)
+    }
+
     const open = await read($, expanded)
     const typed = await read($, draft)
     const said = await read($, notice)
+    // Reading the beat draws the pane again at each one: the ages below are taken from the clock as it draws.
+    const [now] = await Promise.all([$.clock.now(), readBeat($)])
+    // The stepper at its own size, scaled down where the pane is narrower than it (a cell is about 8px), but
+    // never so far that its labels stop being legible.
+    const storyWidth = Math.max(STORY_SIZE.minWidth, Math.min(STORY_SIZE.width, (e.props.bodyColumns || 40) * 8 - 48))
+    const storyHeight = Math.round((storyWidth * STORY_SIZE.height) / STORY_SIZE.width)
+
+    const header = () => {
+      const hasPending = count('waiting') + count('gate') > 0
+      const oldest = oldestWait(now)
+      const rest = chips(STATES.filter(s => DIMMED[s]))
+      // No count is ever cut: where the pane is too narrow for one row, the oldest age moves under the counts.
+      return (
+        <Box key="questions-head" flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={2}>
+          <Box flexShrink={1}>{hasPending ? <Text>{chips(STATES)}</Text> : <Text dimColor>Nothing waiting on you.</Text>}</Box>
+          {hasPending && oldest !== null && <Box flexShrink={0}>{oldest}</Box>}
+          {!hasPending && rest.length > 0 && (
+            <Box flexShrink={0}>
+              <Text>{rest}</Text>
+            </Box>
+          )}
+        </Box>
+      )
+    }
+
+    const story = (state: CardState) => {
+      const at = storyIndex(state)
+      if (Svg !== undefined) {
+        const drawn = storySvg(at, COLOR[state], `Step ${at + 1} of ${STORY.length}: ${STORY[at]} — ${LABEL[state]}`)
+        return <Svg source={drawn.source} alt={drawn.alt} width={storyWidth} height={storyHeight} />
+      }
+      const told = storyText(at)
+      return (
+        <Text wrap="truncate-end">
+          {told.before === '' ? null : <Text dimColor>{told.before}</Text>}
+          <Text color={COLOR[state]} weight="semibold">
+            {told.now}
+          </Text>
+          {told.after === '' ? null : <Text dimColor>{told.after}</Text>}
+        </Text>
+      )
+    }
 
     const detail = (d: QuestionsExpanded) => {
       const canAnswer = d.trusted && d.status === 'open'
       const text = typed?.q === d.q ? typed.text : ''
       return (
-        <Box flexDirection="column" paddingLeft={2} marginBottom={1}>
+        <Box flexDirection="column" marginTop="sm" paddingLeft={isRich ? 0 : 2}>
           <Markdown text={d.context.trim() === '' ? '_No context given._' : d.context} />
-          {!d.trusted && <Text color="warning">Not opened here: this file is read-only, and none of it is sent as your answer.</Text>}
-          {d.trusted && d.status === 'gate' && <Text color="warning">A decision gate: answer it in the question prompt.</Text>}
+          {!d.trusted && <Text color={COLOR.untrusted}>This file is read-only: none of it is sent as your answer.</Text>}
           {canAnswer &&
             d.options.map((o, i) => (
               <Button key={`opt:${d.q}:${i + 1}`} onPress={() => send($, d.q, o.label)}>
@@ -217,6 +522,7 @@ export const registerQuestionsPane = (on: On): void => {
                 {o.detail === '' ? '' : <Text dimColor> — {o.detail}</Text>}
               </Button>
             ))}
+          {/* The one send control on every surface: Enter in the field, which the surface labels `send`. */}
           {canAnswer && (
             <Input
               key={`answer:${d.q}`}
@@ -228,49 +534,76 @@ export const registerQuestionsPane = (on: On): void => {
               onSubmit={value => send($, d.q, value)}
             />
           )}
-          {canAnswer && (
-            <Button
-              key={`send:${d.q}`}
-              label="Send"
-              variant="primary"
-              onPress={async () => {
-                const now = await read($, draft)
-                if (now?.q === d.q) await send($, d.q, now.text)
-              }}
-            />
+        </Box>
+      )
+    }
+
+    const card = (r: QuestionsRow) => {
+      const state = stateOf(r)
+      const color = COLOR[state]
+      const isDim = DIMMED[state]
+      const label = `${GLYPH[state]} ${LABEL[state]}`
+      const crumbs = breadcrumbs(r)
+      // Only a file written here, and only an https address, is ever a link: a hand-edited file may carry any.
+      const isLinked = r.trusted && Boolean(r.issue) && typeof r.issueUrl === 'string' && r.issueUrl.startsWith('https://')
+      // The frame's padding is a step name: each rich surface sizes it on its own spacing scale.
+      const frame = isRich
+        ? { borderStyle: 'round', borderColor: color, ...(isDim ? { borderDimColor: true } : {}), paddingX: 'md' as const, paddingY: 'sm' as const }
+        : {}
+      return (
+        <Box key={`row:${r.q}`} flexDirection="column" {...frame}>
+          <Box flexDirection="row" justifyContent="space-between" columnGap={2}>
+            <Box flexShrink={1}>
+              {state === 'waiting' ? (
+                <Text backgroundColor={color} color="inverseText" weight="semibold" wrap="truncate-end">{` ${label} `}</Text>
+              ) : (
+                <Text color={color} wrap="truncate-end" {...(isDim ? { dimColor: true } : { weight: 'semibold' as const })}>
+                  {label}
+                </Text>
+              )}
+            </Box>
+            <Box flexShrink={0}>
+              <Text {...(!isDim && isStale(r.opened, now) ? { color, weight: 'bold' as const } : { dimColor: true })}>{age(r.opened, now)}</Text>
+            </Box>
+          </Box>
+          <Button key={`q:${r.q}`} plain onPress={() => toggle($, r.q)}>
+            <Text weight="semibold" wrap="truncate-end">{`Q${r.q} ${r.brief}`}</Text>
+          </Button>
+          {crumbs.length > 0 && (
+            <Text wrap="truncate-end">
+              {crumbs.flatMap((crumb, i) => [
+                ...(i === 0 ? [] : [<Text dimColor>{SEP}</Text>]),
+                i === 0 && isLinked ? <Link href={r.issueUrl!}>{crumb}</Link> : crumb,
+              ])}
+            </Text>
           )}
+          {r.sessionTitle !== undefined && r.sessionTitle !== '' && (
+            <Text dimColor wrap="truncate-end">
+              {r.sessionTitle}
+            </Text>
+          )}
+          {story(state)}
+          {open?.q === r.q && detail(open)}
         </Box>
       )
     }
 
     return (
-      <Box flexDirection="column">
+      <Box flexDirection="column" gap="md">
         {said !== null && <Text color={said.tone === 'ok' ? 'success' : 'warning'}>{said.text}</Text>}
-        {value.rows.length === 0 && <Text dimColor>No open questions.</Text>}
-        {groupsOf(value).map(g => (
-          <Box key={`g:${g.head ?? ''}`} flexDirection="column" marginTop={g.head === null ? 0 : 1}>
+        {header()}
+        {groupsOf(value, now).map(g => (
+          <Box key={`g:${g.head ?? ''}`} flexDirection="column" gap="md">
             {g.head !== null && <Text weight="semibold">{g.head}</Text>}
-            {g.rows.map(r => {
-              const mark = markOf(r)
-              return (
-                <Box key={`row:${r.q}`} flexDirection="column">
-                  <Button key={`q:${r.q}`} plain onPress={() => toggle($, r.q)}>
-                    {`Q${r.q} ${r.brief}`}
-                  </Button>
-                  {mark !== null && (
-                    <Text dimColor={r.status === 'answered'} color={r.status === 'answered' ? 'subtle' : 'warning'}>
-                      {`  ${mark}`}
-                    </Text>
-                  )}
-                  {open?.q === r.q && detail(open)}
-                </Box>
-              )
-            })}
+            {g.rows.map(card)}
           </Box>
         ))}
       </Box>
     )
   })
+
+  // Every open of the pane reaches the engine titled, whoever made it (withTitle); a failure passes the open on.
+  on('ui.open', { id: PANE }, ($, e, next) => next(withTitle(e))).catch(($, e, next) => next(e))
 
   // Never keeps the pane open: it only stops the poll, and on a failure the close goes on.
   on('ui.close', { id: PANE }, ($, e, next) => {
@@ -283,12 +616,20 @@ export const registerQuestionsPane = (on: On): void => {
     return next(e)
   })
 
-  // `/marvin-questions`, registered in start.ts under this literal name.
-  on('command.run', { command: 'marvin-questions' }, async $ => {
+  // `/marvin-questions`, registered in start.ts under this literal name: plain, it toggles the pane; with
+  // `widget` after the name it opens the pane asking for the widget seat. Anything else typed there changes
+  // nothing and says so.
+  on('command.run', { command: 'marvin-questions' }, async ($, e) => {
+    const typed = typeof e.args === 'string' ? e.args.trim() : ''
+    const isWidget = typed.toLowerCase() === 'widget'
+    if (typed !== '' && !isWidget) {
+      const shown = typed.length > 40 ? typed.slice(0, 40) : typed
+      return { text: `Unknown argument "${shown}": /marvin-questions toggles the pane; /marvin-questions widget opens it as a widget.` }
+    }
     try {
-      return { text: await togglePane($) }
+      return { text: isWidget ? await openWidget($) : await togglePane($) }
     } catch {
-      return { text: 'The Questions pane could not be toggled.' }
+      return { text: isWidget ? 'The Questions pane could not be opened as a widget.' : 'The Questions pane could not be toggled.' }
     }
   })
 }

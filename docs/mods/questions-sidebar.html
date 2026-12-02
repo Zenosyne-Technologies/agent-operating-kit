@@ -23,8 +23,8 @@
 <li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
-<li class="tree__section is-current"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html" aria-current="page">Questions sidebar</a><ul class="tree__headings"><li><a href="#pane">The pane</a></li><li><a href="#band">The band</a></li><li><a href="#answer">Answering</a></li><li><a href="#fallback">Where it doesn't load</a></li></ul></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li></ul></li>
-<li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.46.1.html">v0.46.1</a></li><li><a href="../releases/v0.46.0.html">v0.46.0</a></li><li><a href="../releases/v0.45.1.html">v0.45.1</a></li><li><a href="../releases/v0.45.0.html">v0.45.0</a></li><li><a href="../releases/v0.44.0.html">v0.44.0</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html" aria-current="page">Questions sidebar</a><ul class="tree__headings"><li><a href="#pane">The pane</a></li><li><a href="#band">The band</a></li><li><a href="#widget">The widget</a></li><li><a href="#answer">Answering</a></li><li><a href="#fallback">Where it doesn't load</a></li></ul></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.47.0.html">v0.47.0</a></li><li><a href="../releases/v0.46.1.html">v0.46.1</a></li><li><a href="../releases/v0.46.0.html">v0.46.0</a></li><li><a href="../releases/v0.45.1.html">v0.45.1</a></li><li><a href="../releases/v0.45.0.html">v0.45.0</a></li></ul></li>
 </ul>
 </nav>
 </details>
@@ -35,24 +35,27 @@
 <p class="lede" id="what">Open questions leave the chat. Each one waits in a pane beside the conversation, so it never scrolls away.</p>
 
 <div class="diagram" id="see">
-<svg viewBox="0 0 440 250" role="img" aria-label="Where the questions sidebar sits: the Questions pane lists each open question beside the chat, and a band above the prompt counts them">
+<svg viewBox="0 0 440 250" role="img" aria-label="The questions pane shows each open question as a card with a state chip, the Q number and brief, origin crumbs and a five-dot story stepper; above the prompt a folded band reads 3 waiting, oldest 2h">
 <rect class="static" x="8" y="8" width="424" height="234" rx="8"/>
 <text class="lbl" x="22" y="30">CHAT</text>
 <text class="ds" x="22" y="54">Marvin keeps working.</text>
 <text class="ds" x="22" y="70">The update tail just points at the pane.</text>
+<text class="lbl" x="22" y="160">THE BAND, FOLDED</text>
 <rect class="done" x="22" y="168" width="232" height="24" rx="5"/>
-<text class="pn" x="32" y="184">❓ 3 open questions</text>
-<text class="lbl" x="22" y="160">THE BAND</text>
+<text class="pn" x="32" y="184">❓ 3 waiting · oldest 2h ▸</text>
 <rect class="static" x="22" y="200" width="232" height="28" rx="5"/>
 <text class="mdl" x="32" y="218">›  your prompt</text>
 <rect class="static" x="268" y="22" width="150" height="206" rx="6"/>
 <text class="lbl" x="280" y="42">THE PANE · QUESTIONS</text>
-<rect class="done" x="280" y="54" width="126" height="40" rx="4"/>
-<text class="pn" x="288" y="70">Q1</text><text class="ds" x="288" y="86">Context · options</text>
-<rect class="static" x="280" y="102" width="126" height="40" rx="4"/>
-<text class="pn" x="288" y="118">Q2</text><text class="ds" x="288" y="134">Context · options</text>
-<rect class="static" x="280" y="150" width="126" height="40" rx="4"/>
-<text class="pn" x="288" y="166">Q3 · consent</text><text class="ds" x="288" y="182">Read-only mirror</text>
+<rect class="done" x="280" y="54" width="126" height="86" rx="4"/>
+<text class="ds" x="288" y="70">WAITING ON YOU · 2h</text>
+<text class="pn" x="288" y="88">Q7 Keep both?</text>
+<text class="ds" x="288" y="106">issue › step › agent</text>
+<text class="pn" x="288" y="126">● ● ○ ○ ○</text>
+<rect class="static" x="280" y="148" width="126" height="34" rx="4"/>
+<text class="pn" x="288" y="170">Q8 · waiting</text>
+<rect class="static" x="280" y="190" width="126" height="30" rx="4"/>
+<text class="pn" x="288" y="209">Q9 · gate</text>
 </svg>
 </div>
 <p class="hint">A sketch of the layout, not a screenshot.</p>
@@ -60,26 +63,40 @@
 <h2 id="pane">The pane</h2>
 <!-- screenshot slot: pane-list.png, question-expanded.png and gate-read-only.png belong here once they exist -->
 <ul>
-<li>A pane titled "Questions" lists every open question, oldest first.</li>
-<li>Expand one to read its context and options.</li>
-<li><code>/marvin-questions</code> opens and closes it.</li>
+<li>Each open question is a card: its state, <code>Q&lt;n&gt;</code>, the brief and its age.</li>
+<li>Beneath: where it arose, <code>issue · title › step › agent</code>, and the session title.</li>
+<li>A five-dot story runs <code>arose · asked · you · answered · resolved</code>.</li>
+<li>Four states: <strong>waiting on you</strong> (amber), <strong>gate, answer in the prompt</strong> (blue), <strong>answered, Marvin acting</strong> (green, dimmed), <strong>not opened here</strong> (red, dimmed).</li>
+<li>The header counts them. Most pressing first, then oldest.</li>
+<li>Expand a card for its context and options. <code>/marvin-questions</code> opens and closes the pane.</li>
+<li id="origin">Marvin records where a question arose (issue, step, agent, session) when it knows, never guessed. It is display only.</li>
 <li id="fleet">In a <a href="../concepts/fleet.html">fleet</a>, the master's pane groups each child's questions under its epic.</li>
 </ul>
 
 <h2 id="band">The band</h2>
-<!-- screenshot slot: prompt-band.png belongs here once it exists -->
+<!-- screenshot slot: prompt-band.png and band-expanded.png belong here once they exist -->
 <ul>
-<li>A row above the prompt reads <code>❓ &lt;N&gt; open questions</code>. Click it to open the pane.</li>
+<li>Folded, one line: <code>❓ &lt;W&gt; waiting · oldest &lt;age&gt;</code>, or <code>❓ 1 gate</code> / <code>❓ &lt;G&gt; gates</code> when only gates wait. Its colour follows the most pressing state.</li>
+<li>Press the header to unfold mini rows, five at most, then <code>+N more</code>. Each row opens that question in the pane; <code>open pane</code> opens it whole.</li>
+<li>Folded or unfolded is remembered per session.</li>
 <li>With the <a href="marvin-progress.html">progress panel</a>, progress comes first and <code>❓</code> last.</li>
 <li id="names">Session titles show who waits on you: <code>❓ Q7 · …</code> (<a href="../reference.html#session-names">rules</a>).</li>
+</ul>
+
+<h2 id="widget">The widget</h2>
+<!-- screenshot slot: widget-rail.png belongs here once it exists -->
+<ul>
+<li><code>/marvin-questions widget</code> asks the desktop app for a glance widget: counts, the oldest wait, the top three waiting rows. Nothing to click.</li>
+<li>Where the desktop seats it is the app's choice.</li>
+<li>A surface without widgets shows the full pane.</li>
 </ul>
 
 <h2 id="answer">Answering</h2>
 <!-- screenshot slot: answered.png belongs here once it exists -->
 <ul>
-<li>Click an option (the recommended one is marked) or type your own text.</li>
+<li>Press an option (the recommended one is marked) to send it, or type your own in the one answer field and send.</li>
 <li>It reaches the session as your words: <code>Q&lt;n&gt; answer: &lt;text&gt;</code>.</li>
-<li>Marvin acts, records the decision and resolves the question. The row leaves the pane.</li>
+<li>Marvin acts, records the decision and resolves the question. The card leaves the pane.</li>
 <li>If the asking session ended, the answer arrives as <code>ORPHAN Q&lt;n&gt; answer: …</code>. Marvin re-checks before acting.</li>
 <li id="gates"><strong>Consent gates are read-only.</strong> Answer them in the question prompt; a pane answer is never consent.</li>
 </ul>

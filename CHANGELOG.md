@@ -2,6 +2,36 @@
 
 What changed in each Marvin release, newest first, in fixed categories — Action needed is what you must do after upgrading. Ask Marvin "what's new" (`/marvin:whats-new`) for the changes between your project's version and the latest. Full release notes: `docs/release-notes/`.
 
+## [0.47.0] — 2026-12-01
+
+### Added
+- Questions pane cards. Each question shows its state chip, `Q<n>`, the brief and its age. Under that are the origin line (`issue · title › step › agent`), the session title, and a five-step story: arose, asked, you, answered, resolved.
+- Desktop and mobile draw the story as a small stepper; the terminal and VS Code draw it as a line of text.
+- Four colour-coded states: waiting on you, gate (answer in the prompt), answered (Marvin acting), not opened here. A header counts them, and cards sort most pressing first, then oldest.
+- Origin fields on `questions_open`: `issue`, `issue_title`, `issue_url`, `step`, `agent` and `session_title`. They are optional and display-only, fingerprinted and secret-checked, and never read by routing.
+- `issue` takes a tracker key (`AOS-291`) or an issue number (`42`). A link is drawn only for a trusted `https://` address with no userinfo.
+- The compact band: `❓ <N> waiting · oldest <age>` unfolds into up to five mini rows, each with a mini stepper. A row or `open pane` opens the full pane. Folded or unfolded is remembered per session.
+- `/marvin-questions widget` asks the desktop app for a glance widget: counts, the oldest wait, and the top three waiting rows. An unknown argument changes nothing.
+
+### Changed
+- The band reads `❓ <W> waiting · oldest <age>` (or `❓ 1 gate` / `❓ <G> gates`) instead of `❓ <N> open questions`, coloured by the most pressing state. A click unfolds it instead of opening the pane. The band order with marvin-progress is unchanged.
+- Ages in the band, pane and widget tick every minute while a question waits.
+- `questions.md` tells Marvin to pass the origin fields when it knows them, and never to guess them.
+- `questions_list` returns the origin keys in snake_case (`issue_title`, `issue_url`, `session_title`), the same spelling `questions_open` takes.
+- Docs site: the Progress panel page covers marvin-progress v0.2.1, with persona labels and agent cards, and adds the first two live screenshots (agents, band).
+
+### Fixed
+- An expanded question had two send controls; it now has one, the answer field.
+- A gate's hint showed twice; it now shows once.
+- A card's origin line keeps an issue title that has no issue key, and never shows an empty agent label.
+- A pane opened without a title is titled "Questions". A desktop tab reading "Plugin" may be the app's own label for the tile, and AOS-342 checks it live.
+
+### Removed
+- The five v0.45 Questions sidebar screenshots, which show a look that no longer ships. Shots of the v0.47 build follow in AOS-342.
+
+### Action needed
+- Run `/marvin:upgrade-agent-os`, then reload every open session (`/reload-plugins` or a restart). A session still on v0.46 shows new questions as read-only.
+
 ## [0.46.1] — 2026-11-30
 
 ### Added

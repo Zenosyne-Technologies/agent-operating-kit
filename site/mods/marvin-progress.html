@@ -25,17 +25,19 @@
 <ul>
 <li>Milestone and epic, a bar of tasks accepted out of planned.</li>
 <li>The active task's key, its gate, and the crew count.</li>
-<li>Click the crew count for the agents pane; click <code>❓</code> for the <a href="questions-sidebar.html">questions pane</a>.</li>
+<li>Click the crew count for the agents pane; the <code>❓</code> band unfolds the <a href="questions-sidebar.html">questions</a>.</li>
 <li>Progress first, <code>❓</code> last. When space runs short, the questions segment is never cut.</li>
 </ul>
 
 <h2 id="agents">The agents pane</h2>
-<!-- screenshot slot: agents.png and avatar-declaration.png belong here once they exist -->
+<!-- screenshot slot: agents.png, avatar-declaration.png and agent-card.png belong here once they exist -->
 <ul>
 <li><code>/marvin-agents</code> opens and closes it: Running, Planned and Done.</li>
 <li>Rows group under their issue key, with a gate strip.</li>
 <li>A validator's <code>VERDICT:</code> line ticks the gate or bounces the task to build.</li>
 <li id="avatars">Each persona is its own crab, declared in its own definition file.</li>
+<li id="persona">Each card names its persona and tier, then model and effort: <code>validator-completion · heavy · &lt;model&gt; · medium</code>.</li>
+<li id="cards">Open a card to see the work behind it: task, gate, steps, time, spend and its run report. On desktop, <em>Details</em> appears on hover.</li>
 <li id="steps">Sub-agents report progress through the <code>step</code> tool. It is never part of their final message.</li>
 <li id="pricing">Costs are live estimates, never report figures (<a href="../reference.html#token-economics">token economics</a>).</li>
 </ul>
