@@ -1734,11 +1734,12 @@ m = re.search(r"The static gate's ([a-z-]+) checks", t); assert m and W.index(m.
 PY
 
 hd "rules: 8, 10 and 11 name the site"
-python3 - "$ROOT" <<'PY' && ok "CLAUDE.md and AGENTS.md carry the same rules 8/10/11, and they name site/, the build and its check" || bad "rules 8/10/11"
+python3 - "$ROOT" <<'PY' && ok "AGENTS.md mirrors CLAUDE.md exactly, and rules 8/10/11 name site/, the build and its check" || bad "rules 8/10/11"
 import re, sys, pathlib
 root = pathlib.Path(sys.argv[1])
 def rules(f):
     return {m.group(1): m.group(0) for m in re.finditer(r"^(8|10|11)\. .*$", (root / f).read_text(encoding="utf-8"), re.M)}
+assert (root / "CLAUDE.md").read_bytes() == (root / "AGENTS.md").read_bytes(), "AGENTS.md is not an exact mirror of CLAUDE.md"
 c, a = rules("CLAUDE.md"), rules("AGENTS.md")
 assert set(c) == {"8", "10", "11"}, sorted(c)
 for k in c: assert c[k] == a.get(k), f"rule {k} differs between CLAUDE.md and AGENTS.md"

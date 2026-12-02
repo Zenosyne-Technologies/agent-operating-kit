@@ -1,4 +1,3 @@
-<p class="eyebrow">Concepts</p>
 <h1>Agentic security</h1>
 <p class="lede">Marvin maps itself to the OWASP Agentic Skills Top 10, one risk at a time, and names the check that runs for each. It is a map of controls, not a compliance claim: no badge, and a risk is marked partial while anything is left open.</p>
 
@@ -17,7 +16,7 @@
 <tr id="ast04"><td>AST04</td><td><span class="st st--covered">Covered</span></td><td>Insecure metadata: invisible or smuggled text in prose and frontmatter.</td><td>Lint <code>hidden-unicode</code>, <code>bidi</code>, <code>tag-chars</code>, <code>control-char</code>, <code>base64-run</code>; the <code>agentic-lint</code> gate runs it on the kit's own files.</td><td>None.</td></tr>
 <tr id="ast05"><td>AST05</td><td><span class="st st--partial">Partial</span></td><td>Untrusted external instructions: an agent told to follow a remote page.</td><td>The intake guide is inlined (<a href="../reference.html#intake-guide"><code>intake-guide.md</code></a>), the tracker copy is data; lint <code>runtime-fetch</code> for consumer skills.</td><td>Follow-up: solution research has no fetch or domain rule.</td></tr>
 <tr id="ast06"><td>AST06</td><td><span class="st st--partial">Partial</span></td><td>Weak isolation: hosts, sandboxes, shadowed skills.</td><td>Codex write lanes run in a sandbox and only in a Marvin worktree (<code>marvin-codex.sh</code>); the persona scope limits each persona's paths.</td><td><a href="#follow-ups">AOS-363</a>, <a href="#follow-ups">AOS-364</a>. Claude sub-agents have no container.</td></tr>
-<tr id="ast07"><td>AST07</td><td><span class="st st--partial">Partial</span></td><td>Update drift: files that change without a reviewed update.</td><td>The kit manifest (<code>marvin-kit-manifest.sh</code>): hashes recorded at install and upgrade, one line at session start, Marvin asks before trusting a drifted file.</td><td><a href="#follow-ups">AOS-361</a>: the docs still suggest auto-update.</td></tr>
+<tr id="ast07"><td>AST07</td><td><span class="st st--partial">Partial</span></td><td>Update drift: files that change without a reviewed update.</td><td>The kit manifest (<code>marvin-kit-manifest.sh</code>): hashes recorded at install and upgrade, one line at session start, Marvin asks before trusting a drifted file.</td><td>Automatic updates are opt-in, asked once, and the repo still changes only through the reviewed upgrade. Updates carry no signature check: <a href="#follow-ups">AOS-359</a>, <a href="#follow-ups">AOS-381</a>.</td></tr>
 <tr id="ast08"><td>AST08</td><td><span class="st st--partial">Partial</span></td><td>Poor scanning: payloads written to slip past a scanner.</td><td>The lint runs before any model reads the change; one shared secret-pattern list; the Codex prompt is secret-scanned; reviewed text is data (<a href="../reference.html#agentic-skills"><code>agentic-skills.md</code></a>).</td><td>Follow-up: wording with no pattern depends on the reviewing model.</td></tr>
 <tr id="ast09"><td>AST09</td><td><span class="st st--partial">Partial</span></td><td>No governance: no inventory, audit trail or revocation.</td><td>The kit manifest is the inventory of kit files with version and hash; the install and upgrade plan is saved in a committed report.</td><td><a href="#follow-ups">AOS-366</a>: no durable audit trail. Follow-up: no revocation path.</td></tr>
 <tr id="ast10"><td>AST10</td><td><span class="st st--covered">Covered</span></td><td>Cross-platform reuse: controls lost when a skill moves to another agent.</td><td>One owner for the security checklist, shared by the Claude stage and the Codex lane; Codex lanes cite the guardrails baseline; the consumer guide says to re-validate a port.</td><td>None. A signed skill format is not adopted.</td></tr>
@@ -43,10 +42,10 @@
 <ul>
 <li><strong>AOS-359:</strong> signed tags and commits, release checksums or attestation.</li>
 <li><strong>AOS-360:</strong> pin CodeGuard, the Codex plugin and the Codex CLI by hash.</li>
-<li><strong>AOS-361:</strong> replace the auto-update advice with pinned upgrades.</li>
 <li><strong>AOS-362:</strong> the questions write guard misses two write tools; its routing marker is unguarded.</li>
 <li><strong>AOS-363, AOS-364:</strong> spoofable Docker labels; the legacy persona fallback.</li>
 <li><strong>AOS-365, AOS-366:</strong> where the question HMAC key lives; a durable audit trail.</li>
-<li><strong>No ticket yet:</strong> a fetch rule for solution research, a revocation path for a bad release, and the test-hardening gaps the build found.</li>
+<li><strong>AOS-381:</strong> a revocation path: withdraw a bad release and tell installed projects.</li>
+<li><strong>No ticket yet:</strong> a fetch rule for solution research and the test-hardening gaps the build found.</li>
 </ul>
 <p id="credit" class="hint">The ten risks are the OWASP Agentic Skills Top 10 (AST01 to AST10), read at repository commit <code>d6f7d7d</code>, licensed CC BY-SA 4.0. Every risk line here is a paraphrase. The full audit is the committed report <code>docs/decisions/2026-12-01-owasp-agentic-skills-top-10.md</code>.</p>

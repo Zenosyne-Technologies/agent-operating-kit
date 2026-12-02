@@ -20,30 +20,51 @@
 <summary>Contents</summary>
 <nav aria-label="Contents">
 <ul class="tree">
-<li class="tree__section is-current"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html" aria-current="page">Upgrading</a><ul class="tree__headings"><li><a href="#two-steps">Two steps</a></li><li><a href="#good-to-know">Good to know</a></li><li><a href="#renamed">Renamed and moved</a></li><li><a href="#manual-install">Without the plugin</a></li></ul></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html" aria-current="page">Upgrading</a><ul class="tree__headings"><li><a href="#two-steps">Two steps</a></li><li><a href="#auto-update">Automatic updates</a></li><li><a href="#good-to-know">Good to know</a></li><li><a href="#renamed">Renamed and moved</a></li><li><a href="#manual-install">Without the plugin</a></li></ul></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li><li><a href="../concepts/agentic-security.html">Agentic security</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
-<li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li><li><a href="../mods/token-telemetry.html">Token telemetry</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.48.0.html">v0.48.0</a></li><li><a href="../releases/v0.47.0.html">v0.47.0</a></li><li><a href="../releases/v0.46.1.html">v0.46.1</a></li><li><a href="../releases/v0.46.0.html">v0.46.0</a></li><li><a href="../releases/v0.45.1.html">v0.45.1</a></li></ul></li>
 </ul>
 </nav>
 </details>
 </aside>
 <main id="main">
-<p class="eyebrow">Getting started</p>
 <h1>Updating and upgrading</h1>
-<p class="lede">Update the plugin, then upgrade each repo you installed into. Installed plugins are pinned snapshots, so neither happens by itself.</p>
+<p class="lede">Update the plugin, then upgrade each repo you installed into. With <a href="#auto-update">automatic updates</a> on, Claude Code does the first step for you. The second is always yours.</p>
 
 <h2 id="two-steps">Two steps</h2>
 <ol class="steps">
 <li><b>Update the plugin</b><p>The CLI and the desktop app behave the same.</p>
 <pre><code>claude plugin marketplace update emprove     # refresh the marketplace clone
 claude plugin update marvin@emprove</code></pre>
-<p class="hint">Or enable auto-update once: <code>/plugin</code> → Marketplaces → emprove → Enable auto-update. An open CLI session needs <code>/reload-plugins</code>.</p></li>
+<p class="hint">Skip this step with <a href="#auto-update">automatic updates</a>. An open CLI session needs <code>/reload-plugins</code>.</p></li>
 <li><b>Upgrade each repo</b><p>Run it in every project. It walks each release's upgrade note in order, so a repo several versions behind gets every step. After a clean refresh it records <code>.marvin/kit-manifest</code> and commits it with the refreshed files.</p>
 <pre><code>/marvin:upgrade-agent-os</code></pre></li>
 </ol>
 <p><code>/marvin:whats-new</code> explains what changed between your project's version and the plugin's, Action needed first. <a href="../releases/index.html">Releases</a> has every version's notes.</p>
+
+<h2 id="auto-update">Automatic updates</h2>
+<div class="diagram">
+<svg viewBox="0 0 440 104" role="img" aria-label="Automatic updates: Claude Code updates the plugin in the background, the next session says Marvin updated itself, then you run the upgrade in each repo">
+<defs><marker id="ahU" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah-ink"/></marker></defs>
+<rect class="static" x="8" y="22" width="124" height="62" rx="6"/>
+<text class="lbl" x="18" y="40">CLAUDE CODE</text><text class="ds" x="18" y="58">updates the plugin</text><text class="ds" x="18" y="72">in the background</text>
+<path class="gate" d="M134 53H156" marker-end="url(#ahU)"/>
+<rect class="static" x="158" y="22" width="124" height="62" rx="6"/>
+<text class="lbl" x="168" y="40">NEXT SESSION</text><text class="ds" x="168" y="58">Marvin updated</text><text class="ds" x="168" y="72">itself to vX</text>
+<path class="gate" d="M284 53H306" marker-end="url(#ahU)"/>
+<rect class="static" x="308" y="22" width="124" height="62" rx="6"/>
+<text class="lbl" x="318" y="40">YOU, PER REPO</text><text class="mdl" x="318" y="58">/marvin:upgrade-</text><text class="mdl" x="318" y="72">agent-os</text>
+</svg>
+</div>
+<ul>
+<li>The install, or your first upgrade to v0.49.0, asks once. A yes adds <code>autoUpdate: true</code> for the <code>emprove</code> marketplace to <code>.claude/settings.json</code>. Commit it and the whole team gets it.</li>
+<li>It covers marvin, marvin-progress and token-telemetry. The answer is kept as <a href="../settings.html#plugin_autoupdate"><code>plugin_autoupdate</code></a>, and the upgrade never asks again.</li>
+<li>Your repo's files still change only through the upgrade, which lists every change and asks once.</li>
+<li><code>DISABLE_UPDATES</code>, <code>DISABLE_AUTOUPDATER</code> or <code>CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC</code> turns it off.</li>
+</ul>
+<p class="hint">The trade-off: a new release installs without your review and without a signed-update check. Signing is <a href="../concepts/agentic-security.html#follow-ups">AOS-359</a>; withdrawing a bad release is <a href="../concepts/agentic-security.html#follow-ups">AOS-381</a>. Prefer pinned updates? Answer <em>Not now</em> and update by hand as above.</p>
 
 <h2 id="good-to-know">Good to know</h2>
 <table class="oneline-table" aria-label="Upgrade notes">
