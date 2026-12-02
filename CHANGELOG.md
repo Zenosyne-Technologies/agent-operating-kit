@@ -2,6 +2,29 @@
 
 What changed in each Marvin release, newest first, in fixed categories — Action needed is what you must do after upgrading. Ask Marvin "what's new" (`/marvin:whats-new`) for the changes between your project's version and the latest. Full release notes: `docs/release-notes/`.
 
+## [0.49.0] — 2026-12-02
+
+### Added
+- Plugin auto-update, asked once by install and upgrade. A yes adds `autoUpdate: true` for the `emprove` marketplace to the committed `.claude/settings.json`, covering marvin, marvin-progress and token-telemetry.
+- `scripts/marvin-autoupdate.sh check|enable`: reports `on`, `off`, `declared`, `absent` or `error <reason>`. It merges the key without touching any other key, writes atomically, restores the file on any failure, and never follows a symlink.
+- `plugin_autoupdate: on | off` in `PROJECT-INFO.md`. Absent means not asked yet; an unknown value counts as `off`. `/marvin:info` reports it with the live status.
+- `scripts/test-autoupdate.sh`, the 24th suite, run by CI.
+- Docs site: a *Token telemetry* page for the companion plugin, and an *Automatic updates* flow on the Upgrading page.
+
+### Changed
+- With auto-update on, the session-start message says *Marvin updated itself to vX*, followed by the same upgrade steps.
+- Docs site clears the Impeccable 4.13 design findings: no side-tab bars, glows or eyebrow labels, and an 11px floor for small text. Montserrat stays as the brand face (AOS-377).
+- Docs site: the marvin-progress page covers v0.3.2's agents pane, with an illustrative render.
+- `agentic-skills.md` names the consented `emprove` auto-update as the one AST02/AST07 exception; any other `autoUpdate: true` is a finding.
+- `AGENTS.md` is a byte copy of `CLAUDE.md`, and the docs test holds it so.
+
+### Security
+- Only the kit's own `emprove` source counts, read as Claude Code reads it: one source object, each key once, the type deciding which key names the repo. Any other entry, or a settings key written with an escape, is refused and reported, never turned on.
+- The question discloses that updates install without review or a signed-update check (AOS-359, AOS-381); the upgrade plan lists the key, the command and GitHub as its network host.
+
+### Action needed
+- Run `/marvin:upgrade-agent-os` and answer the auto-update question. After a yes, commit `.claude/settings.json`.
+
 ## [0.48.0] — 2026-12-02
 
 ### Added
