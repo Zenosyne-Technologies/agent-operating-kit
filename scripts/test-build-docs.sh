@@ -27,8 +27,10 @@ hd()  { CURRENT="$1"; printf '\n== %s\n' "$1"; }
 ok()  { PASSED=$((PASSED+1)); printf '   ok    %s\n' "$1"; }
 bad() { FAILED=$((FAILED+1)); printf '   FAIL  [%s] %s\n' "$CURRENT" "$1"; }
 rc()  { if [ "$RC" = "$1" ]; then ok "exit $1"; else bad "exit $RC, want $1 ($OUT)"; fi; }
-has() { if printf '%s\n' "$OUT" | grep -Fq -- "$1"; then ok "has: $1"; else bad "missing: $1 (got: $OUT)"; fi; }
-lacks() { if printf '%s\n' "$OUT" | grep -Fq -- "$1"; then bad "unexpected: $1"; else ok "lacks: $1"; fi; }
+# here-strings, not a pipe: grep -q stops at the first match, and where SIGPIPE is ignored (GitHub's runner)
+# printf then fails the pipeline under pipefail — has would miss a match, lacks would pass one
+has() { if grep -Fq -- "$1" <<<"$OUT"; then ok "has: $1"; else bad "missing: $1 (got: $OUT)"; fi; }
+lacks() { if grep -Fq -- "$1" <<<"$OUT"; then bad "unexpected: $1"; else ok "lacks: $1"; fi; }
 
 MOD="$MODULE"   # the module under test; the mutation block repoints it at a mutated copy
 # render <markdown text>: writes it to a fixture file, renders it, OUT = stdout+stderr, RC = exit code
