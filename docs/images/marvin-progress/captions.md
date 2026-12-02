@@ -1,2 +1,2 @@
-- band.png: The progress band — milestone and epic, the epic's progress, the newest worker's crab and the crew count.
-- agents.png: The agents panel — each run's persona, tier, model and effort, its last step, context, cost and time.
+- band.png: The progress band — milestone and epic, the epic's progress, the newest worker's crab and the crew count. (v0.2.1)
+- agents.png: The agents panel — each run's persona, tier, model and effort, its last step, context, cost and time. (v0.2.1)
