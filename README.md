@@ -191,7 +191,7 @@ scripts/marvin-codeguard.sh          read-only CodeGuard install/enable check �
 scripts/test-codeguard.sh            fixture suite for it, incl. an inline mutation check (CI runs it too)
 scripts/marvin-placeholder-check.sh  read-only check that no install-time {{PLACEHOLDER}} is left in the installed kit files (run by install/upgrade as their last check)
 scripts/test-placeholder-check.sh    fixture suite for it: the real templates rendered, each leftover form, scope and symlink cases, inline mutations (CI runs it too)
-scripts/marvin-agentic-lint.sh       read-only agent-surface lint (`[--diff <base>] [--allow <file>] <path>...`): hidden Unicode, bidi, tag and control chars, base64 runs, shared secret patterns, runtime fetches, curl|sh, unconfirmed installs, agents without tools, unpinned plugin/MCP sources, risky settings; prints `<file>:<line> <rule-id>` only (validate-kit `agentic-lint` runs it on the kit's tracked files under `--strict-allow`)
+scripts/marvin-agentic-lint.sh       read-only agent-surface lint (`[--diff <base>] [--allow <file> [--strict-allow]] <path>...`): hidden Unicode, bidi, tag and control chars, base64 runs, shared secret patterns, runtime fetches, curl|sh, unconfirmed installs, agents without tools (no fence exempts any line), unpinned plugin/MCP sources and risky settings judged on python3's JSON parser (unparsed JSON or no usable python3 fails closed as `json-unparsed`); prints `<file>:<line> <rule-id>` only (validate-kit `agentic-lint` runs it on the kit's tracked files under `--strict-allow`)
 scripts/lib/secret-patterns.txt      the shared secret-pattern list (`<id><TAB><ERE>`): read by the agentic lint; the questions store's `SECRETS` keeps the same ids
 scripts/lib/agentic-lint-allow.txt   the justified `<file>:<line> <rule-id>` entries validate-kit's `agentic-lint` suppresses
 scripts/test-agentic-lint.sh         behavioural suite for the agentic lint (a fixture per rule, both hidden-content paths, the store id parity), incl. inline mutation checks (CI runs it too)
@@ -216,6 +216,7 @@ templates/
     model-profile.md               the version's two model profiles (`opus` default, `fable`) — tier → concrete model → context window → default effort each — the profile-dependent Phrases, shared model-specific rules, per-profile validated-set statement
     model-profile-codex.md         the Codex lanes' profile — tier → Codex model → default effort per lane, the Astra and effort-ceiling rules, validated-set statement (read by marvin-codex.sh)
     session-budget.md              how long a session runs — the 400k / 700k budgets, the 70 / 80 / 90 % context ladder, the stop-and-compact nudge, the handoff
+    agentic-skills.md              OWASP Agentic Skills Top 10 for projects that build skills, agents, commands, hooks, plugins or MCP servers — one paraphrased line per AST01..AST10 mapped to an agentic-lint rule id or validator check, and the security validator's lint-then-checklist step
     guardrails.md                  the DO NOT framework — four dispositions, the escalation chain, a generic baseline table, per-persona additions
     information-guide.md           the dynamic rule system — what earns a file, tagging, index, briefing duty, lifecycle
     information-severity.md        the four severity levels, their reading obligations, and the severity × relevance matrix

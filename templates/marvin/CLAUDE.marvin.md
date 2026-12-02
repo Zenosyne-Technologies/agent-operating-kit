@@ -45,6 +45,7 @@ Keep context lean: load a reference ONLY when performing that activity, and cite
 - Producing any report (digest / close-out / stakeholder) → `.marvin/agents/reporting.md` (snapshot first, render second); token/cost reporting + the telemetry context sidecar on tracker-issue start/switch → `.marvin/agents/token-economics.md`
 - Bound by a DO NOT — about to do something destructive, out-of-scope or irreversible → `.marvin/agents/guardrails.md` (the four dispositions, the escalation chain, the generic baseline + your persona's rows)
 - Any task touching auth, input boundaries, data exposure, secrets, or dependencies → `.marvin/agents/security.md`; with `security_rules: codeguard`, also `.marvin/agents/codeguard.md`
+- Building skills, agents, commands, hooks, plugins or MCP servers → `.marvin/agents/agentic-skills.md` (OWASP AST01–AST10 mapped to the agentic lint and the security validator's checklist)
 - An open question for the user (the Questions sidebar), a `Q<n> answer:` message, or a consent gate to mirror → `.marvin/agents/questions.md`
 - The optional live progress panel (marvin-progress mod) → .marvin/agents/progress-panel.md
 - Titling this session (`<state> <identity>`, the live state prefix, a fleet's sidebar group) → `.marvin/agents/session-names.md`
