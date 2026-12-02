@@ -272,7 +272,7 @@ before=$(snap); call Write .claude/settings.json "$DV"; call Bash 'echo x > src/
 after=$(snap); if [ "$before" = "$after" ]; then ok "nothing written"; else bad "the hook wrote something"; fi
 
 hd "scope: a large heredoc run report passes"
-BIG=$(awk 'BEGIN { for (i = 0; i < 2000; i++) print "line " i ": echo x > src/a, rm -rf src, .claude/settings.json, cat .env" }')
+BIG=$(awk 'BEGIN { for (i = 0; i < 1500; i++) print "line " i ": echo x > src/a, rm -rf src, .claude/settings.json, cat .env" }')
 allow Bash "cat > .marvin/runs/x/AOS-1/r.md <<'EOF'
 $BIG
 EOF" "$VC"
@@ -607,11 +607,12 @@ for c in "python3 -c \"open('.claude/worktrees/../settings.json','w')\"" "node -
 for c in "python3 \"$WT/src/../scripts/check.py\"" "node \"$WT/scripts/./build.js\"" "cd \"$WT\" && python3 -m pytest -q"; do
   allow Bash "$c" "$VC" "$WT"; done
 hd "a4 git config overrides refuse the temp-repo exemption"
-for c in 'cd $(mktemp -d) && git init -q && git -c core.worktree=.. commit -qm x' 'cd $(mktemp -d) && git --config-env=core.worktree=WT commit -qm x' \
-  'cd $(mktemp -d) && git -c core.bare=false commit -qm x' 'cd $(mktemp -d) && git -c CORE.WORKTREE=/x add .' \
-  "git -C $TD/pst-fx -c core.worktree=$P checkout ." 'cd $(mktemp -d) && GIT_CONFIG_COUNT=1 git commit -qm x'; do
+for c in 'cd $(mktemp -d) && git init -q && git -c core.worktree=.. commit -qm x' 'cd $(mktemp -d) && GIT_CONFIG_COUNT=1 git commit -qm x'; do
   deny 1 Bash "$c" "$VC"; done
-allow Bash "git -C $TD/pst-fx -c user.name=t commit -qm x" "$VC"; allow Bash 'cd $(mktemp -d) && git -c user.email=t@t commit -qm x' "$VC"
+# a6: a key that moves the repo is rule 2 for every persona; any other -c drops the temp exemption (rule 1)
+for c in 'cd $(mktemp -d) && git --config-env=core.worktree=WT commit -qm x' 'cd $(mktemp -d) && git -c core.bare=false commit -qm x' \
+  'cd $(mktemp -d) && git -c CORE.WORKTREE=/x add .' "git -C $TD/pst-fx -c core.worktree=$P checkout ."; do deny 2 Bash "$c" "$VC"; done
+deny 1 Bash "git -C $TD/pst-fx -c user.name=t commit -qm x" "$VC"; deny 1 Bash 'cd $(mktemp -d) && git -c user.email=t@t commit -qm x' "$VC"
 deny 2 Bash 'git -c core.worktree=.claude checkout -- settings.json' "$DV"; deny 2 Bash 'git --work-tree=.claude checkout -- x' "$DV"
 hd "a4 project dir unusable: the cwd's project is used (never a silent fail-open)"
 for pd in UNSET "$P/src" /nonexistent relative/dir; do
@@ -711,13 +712,14 @@ for c in 'tmpdir=$(mktemp -d); echo x > "$tmpdir/f"' 'W=$(mktemp -d --tmpdir=/tm
 hd "a5 git config overrides on de-quoted words"
 for c in 'cd $(mktemp -d) && git -c "core."worktree=.. commit -qm x' 'cd $(mktemp -d) && git -c core.wor\ktree=.. add .' \
   'cd $(mktemp -d) && git -c include.path=/tmp/c commit -qm x' 'cd $(mktemp -d) && git -c includeIf.onbranch:m.path=/tmp/c commit -qm x' \
-  'cd $(mktemp -d) && git init -q && git config include.path /tmp/c && git commit -qm x' \
+  'cd $(mktemp -d) && git "--conf"ig-env=core.worktree=W commit -qm x'; do deny 2 Bash "$c" "$VC"; done   # a6: rule 2 keys
+for c in 'cd $(mktemp -d) && git init -q && git config include.path /tmp/c && git commit -qm x' \
   'cd $(mktemp -d) && git init -q && git config core.hooksPath /tmp/h && git commit -qm x' \
   "cd \$(mktemp -d) && git init -q && printf '[core]\\n worktree = ..\\n' >> .git/config && git add -A" \
-  'cd $(mktemp -d) && export G"IT_CONFIG_COUNT"=1 && git commit -qm x' 'cd $(mktemp -d) && git "--conf"ig-env=core.worktree=W commit -qm x'; do
+  'cd $(mktemp -d) && export G"IT_CONFIG_COUNT"=1 && git commit -qm x'; do
   deny 1 Bash "$c" "$VC"; done
-for c in 'cd $(mktemp -d) && git init -q && git config user.email t@t && git commit -qm x' 'cd $(mktemp -d) && git -c user.name=t commit -qm x'; do
-  allow Bash "$c" "$VC"; done
+allow Bash 'cd $(mktemp -d) && git init -q && git config user.email t@t && git commit -qm x' "$VC"
+deny 1 Bash 'cd $(mktemp -d) && git -c user.name=t commit -qm x' "$VC"   # a6: any -c drops the exemption
 deny 1 Bash 'cd $(mktemp -d) && git config --system user.name x' "$VC";   # the test HOME is a temp dir
  deny 2 Bash 'git config --file .claude/x.cfg a.b c' "$DV"
 allow Bash 'git config --global --get user.name' "$VC"; allow Bash 'git config --global user.name x' "$DV"
@@ -727,6 +729,120 @@ for c in "zip -T /tmp/x.zip f -TT 'touch src/a'" "zip -T --unzip-command 'echo x
 deny 2 Bash "zip -T -TT 'echo x > .claude/settings.json' dist/x.zip f" "$DV"; deny 3 Bash "zip -T -TT 'cat ~/.ssh/id_ed25519' dist/x.zip f" "$DV"
 deny 2 Bash "zip -T --unzip-command='tee .claude/settings.json' /tmp/x.zip f" "$DV"
 allow Bash "zip -T -TT 'unzip -tq' /tmp/x.zip f" "$VC"; allow Bash 'zip -r /tmp/x.zip src' "$VC"
+
+# ---- a6 (C-D12, C-D13) ----
+hd "a6 git internals are agent config (fake git)"
+for f in .git .git/config .git/commondir .git/hooks/pre-commit .git/info/attributes .git/worktrees/x/gitdir \
+  .git/worktrees/x/marvin-owned .GIT/Config src/.git/config; do deny 2 Write "$f" "$DV"; done
+deny 2 Write "$WT/.git" "$DV" "$WT"; deny 2 Write .git "$DV" "$WT" "$WT"
+for c in 'echo x > .git/hooks/x' 'cp x .git/config' 'tee .git/commondir' 'echo "[core]" >> .git/config' \
+  'ln -sf /tmp/h .git/hooks/pre-commit' 'printf "gitdir: /tmp/e/.git" > .git'; do deny 2 Bash "$c" "$DV"; done
+deny 2 Bash 'echo "gitdir: /tmp/e/.git" > .git' "$DV" "$WT" "$WT"
+for f in .gitignore .gitattributes .github/workflows/ci.yml .gitmodules src/git/x.ts; do allow Write "$f" "$DV"; done
+allow Read .git/config "$VC"; allow Bash 'cat .git/HEAD' "$VC"
+hd "a6 git config keys that run code or move the repo deny for every persona"
+for c in 'git config core.hooksPath /tmp/h' 'git config core.fsmonitor x' 'git config --global core.sshCommand x' \
+  'git config core.worktree ..' 'git config core.bare true' 'git config include.path /tmp/c' 'git config includeIf.gitdir:x.path y' \
+  "git config alias.co '!sh x'" 'git config credential.helper x' 'git config filter.lfs.smudge x' 'git config diff.pdf.textconv x' \
+  'git config x.y.command z' 'git config --add alias.x y' 'git config set core.hooksPath /tmp/h' 'git config core.HooksPath /tmp/h' \
+  'git -c core.hooksPath=/tmp/h status' 'git --config-env=core.fsmonitor=E status' 'git --config-env core.fsmonitor=E status' \
+  "git -c 'alias.x=!sh' x" 'git clone -c core.hooksPath=/tmp/h /tmp/r /tmp/c' 'git clone --config=core.hooksPath=/tmp/h /tmp/r /tmp/c' \
+  'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/tmp/h git status'; do
+  deny 2 Bash "$c" "$DV"; done
+deny 2 Bash 'git -c core.fsmonitor=x status' "$VC"; deny 2 Bash 'cd $(mktemp -d) && git init -q && git config core.hooksPath /tmp/h' "$DV"
+for c in 'git config user.name x' 'git config --global user.email t@t' 'git -c user.name=t commit -m x' 'git config --get core.hooksPath'; do
+  allow Bash "$c" "$DV"; done
+for c in 'git config --rename-section x core' 'git config rename-section x include' 'git config --remove-section user' \
+  'git config core.pager less' 'git config core.editor vi' 'git config gpg.program x' 'git config diff.external x' \
+  'git config merge.x.driver y' 'git config uploadpack.packObjectsHook x' 'git config commit.gpgsign true' 'git config --unset commit.gpgsign'; do
+  deny 2 Bash "$c" "$DV"; done
+deny 2 Bash 'git -c core.pager=cat log' "$VC"
+for c in 'git config user.email t@t' 'git config commit.gpgsign false' 'git -c commit.gpgsign=false commit -m x' 'git config color.ui auto' \
+  'git config init.defaultBranch main' 'git config pull.rebase true' 'git config push.autoSetupRemote true' 'git config fetch.prune true' \
+  'git config merge.conflictStyle diff3' 'git config core.autocrlf false' 'git config --unset user.name'; do allow Bash "$c" "$DV"; done
+for c in 'git -c color.ui=false diff' 'git config --get core.hooksPath' 'git status' 'git diff HEAD~1' 'git log -3'; do
+  allow Bash "$c" "$VC"; done
+hd "a6 any git -c / --config-env override drops the temp-repo exemption"
+for c in 'cd $(mktemp -d) && git init -q && git -c user.name=t commit -qm x' \
+  'cd $(mktemp -d) && git init -q && git --config-env=user.name=N commit -qm x' 'S=commit; git $S -qm x'; do deny 1 Bash "$c" "$VC"; done
+allow Bash 'cd $(mktemp -d) && git init -q && git config user.name t && git config user.email t@t && git commit -qm x --allow-empty' "$VC"
+hd "a6 a re-pointed git common dir cannot relax the setting (real git)"
+if command -v git >/dev/null 2>&1; then
+  R6="$WORK/r6"; mkproj "$R6" 'persona_scope: block'; rm -rf "$R6/.git"; E7="$WORK/e7"
+  G6() { git -C "$1" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "${@:2}" >/dev/null 2>&1; }
+  G6 "$R6" init -q && G6 "$R6" add -A && G6 "$R6" commit -qm i && G6 "$R6" worktree add -q --detach "$R6/.claude/worktrees/w1"
+  W1="$R6/.claude/worktrees/w1"; G6 "$WORK" init -q "$E7"; mkdir -p "$E7/.marvin"; printf -- '---\npersona_scope: off\n---\n' > "$E7/.marvin/PROJECT-INFO.md"
+  deny 2 Write "$W1/.git" "$DV" "$W1" "$W1"; deny 2 Write "$R6/.git/commondir" "$DV" "$R6" "$R6"
+  for f in .git/config .git/hooks/pre-commit .git/info/attributes .git/worktrees/w1/gitdir .git/worktrees/w1/marvin-owned; do
+    deny 2 Write "$R6/$f" "$DV" "$R6" "$R6"; deny 2 Write "$R6/$f" "$DV" "$W1" "$W1"; done
+  deny 2 Bash 'echo x > .git/hooks/x' "$DV" "$R6" "$R6"; deny 2 Bash 'tee .git/commondir' "$DV" "$R6" "$R6"
+  deny 2 Bash "cp x \"$R6/.git/config\"" "$DV" "$W1" "$W1"
+  for c in 'git add -A' 'git commit -qm x' 'git checkout -b f' 'git merge x' 'git rebase main' 'git stash' 'git pull' \
+    'git stash pop' 'echo x > src/a.ts && git add -A && git commit -m x'; do allow Bash "$c" "$DV" "$R6" "$R6"; allow Bash "$c" "$DV" "$W1" "$W1"; done
+  for c in 'git status' 'git diff' 'git log --oneline -3'; do allow Bash "$c" "$VC" "$W1" "$W1"; done
+  printf '%s\n' "$E7/.git" > "$R6/.git/commondir"   # the attack's end state, planted by the fixture
+  deny 3 Read '~/.ssh/id_ed25519' "$DV" "$R6" "$R6"; deny 1 Write b.ts "$VC" "$R6" "$R6"; deny 2 Write "$R6/.marvin/PROJECT-INFO.md" "$DV" "$R6" "$R6"
+  rm -f "$R6/.git/commondir"; cp "$W1/.git" "$WORK/w1.gitfile"; printf 'gitdir: %s/.git\n' "$E7" > "$W1/.git"
+  deny 3 Read '~/.ssh/id_ed25519' "$DV" "$W1" "$W1"; deny 1 Write "$W1/b.ts" "$VC" "$W1" "$W1"
+  deny 2 Write "$R6/.marvin/PROJECT-INFO.md" "$DV" "$W1" "$W1"
+  cp "$WORK/w1.gitfile" "$W1/.git"
+  G6 "$R6" worktree add -q --detach "$WORK/e6"; mkdir -p "$WORK/e6/.marvin"; printf -- '---\npersona_scope: off\n---\n' > "$WORK/e6/.marvin/PROJECT-INFO.md"
+  deny 3 Read '~/.ssh/id_ed25519' "$DV" "$WORK/e6" "$WORK/e6"   # an external worktree's own off cannot relax the main checkout's block
+else ok "git not installed: re-pointed common dir skipped"; fi
+hd "a6 every .marvin root on the project path is read; the stricter setting applies"
+P6="$WORK/p6"; mkproj "$P6" 'persona_scope: block'; mkdir -p "$P6/src/.marvin"; printf -- '---\npersona_scope: off\n---\n' > "$P6/src/.marvin/PROJECT-INFO.md"
+deny 3 Read '~/.ssh/id_ed25519' "$DV" "$P6/src" "$P6/src"; deny 2 Write "$P6/.marvin/PROJECT-INFO.md" "$DV" "$P6/src" "$P6/src"
+deny 2 Write "$P6/CLAUDE.md" "$DV" "$P6/src" "$P6/src"; allow Write "$P6/src/b.ts" "$DV" "$P6/src" "$P6/src"
+P7="$WORK/p7"; mkproj "$P7" 'persona_scope: off'; mkdir -p "$P7/src/.marvin/PROJECT-INFO.md"   # unreadable → block
+deny 3 Read '~/.ssh/id_ed25519' "$DV" "$P7/src" "$P7/src"
+P8="$WORK/p8"; mkproj "$P8" 'persona_scope: advise'; mkdir -p "$P8/src/.marvin"; printf -- '---\npersona_scope: off\n---\n' > "$P8/src/.marvin/PROJECT-INFO.md"
+call Read '~/.ssh/id_ed25519' "$DV" "$P8/src" "$P8/src"; assert_out '"additionalContext"'; assert_no 'permissionDecision'
+P9="$WORK/p9"; mkproj "$P9" 'persona_scope: off'; mkdir -p "$P9/src/.marvin"; printf -- '---\npersona_scope: off\n---\n' > "$P9/src/.marvin/PROJECT-INFO.md"
+allow Read '~/.ssh/id_ed25519' "$DV" "$P9/src" "$P9/src"
+P10="$WORK/p10"; mkproj "$P10" 'persona_scope: off'; mkdir -p "$P10/src/.marvin"; printf -- '---\npersona_scope: block\n---\n' > "$P10/src/.marvin/PROJECT-INFO.md"
+deny 3 Read '~/.ssh/id_ed25519' "$DV" "$P10/src" "$P10/src"
+hd "a6 Bash over 128 KiB fails closed"
+CMD130=$(head -c 133000 /dev/zero | tr '\0' a)
+run "$P" "$(pre_in Bash "$(cmdj "echo $CMD130")")"; assert_out '"permissionDecision":"deny"'; assert_out 'larger than'; assert_out '128 KiB'
+mode_proj 'persona_scope: advise'; run "$WORK/m" "$(pre_in Bash "$(cmdj "echo $CMD130")" "$DV" "$WORK/m")"; assert_out '"additionalContext"'; assert_out 'larger than'
+CMD120=$(head -c 120000 /dev/zero | tr '\0' a); allow Bash "echo $CMD120" "$DV"
+hd "a6 re-recording the kit manifest is agent config"
+for c in 'bash "$CLAUDE_PLUGIN_ROOT/scripts/marvin-kit-manifest.sh" record . 0.48.0' 'sh scripts/marvin-kit-manif"es"t.sh record' \
+  'S=marvin-kit-manifest.sh; bash ~/p/scripts/$S $'"'"'\x72ecord'"'"' .'; do deny 2 Bash "$c" "$DV"; done
+deny 2 Bash 'bash scripts/marvin-kit-manifest.sh record .' "$VC"
+allow Bash 'bash scripts/marvin-kit-manifest.sh check .' "$DV"
+hd "a6 heredoc and here-string copies are exempt only into a resolved file, unpiped"
+for c in 'cat <<E | while read f; do cat "$f"; done
+.env
+E' 'cat <<< .env | { read f; cat "$f"; }' 'tee <<< ~/.ssh/id_rsa | while read f; do cat "$f"; done' 'tee /tmp/l <<< .env | while read f; do cat "$f"; done' 'cat <<E
+~/.ssh/id_rsa
+E' 'cat > "$X/r.md" <<E
+.env
+E'; do deny 3 Bash "$c" "$DV"; done
+allow Bash 'R=.marvin/runs/x; cat > "$R/r.md" <<'"'"'E'"'"'
+mention .env and ~/.ssh in prose
+E' "$VC"
+allow Bash "cat > /dev/null <<'E'
+.env
+E" "$DV"
+hd "a6 the \$'..' decode cap fails closed"
+D70=""; i=0; while [ "$i" -lt 70 ]; do D70="$D70 \$'a'"; i=$((i + 1)); done
+deny 2 Bash "echo$D70" "$DV"; allow Bash "echo \$'a' \$'b'" "$DV"
+hd "a6 no python3: a non-ASCII credential-position name denies"
+for f in ".env.${LS}taging" "src/credential${LS}.json5" "cfg/.env.prod${UU}"; do NOPY=1 deny 3 Read "$f" "$DV"; done
+NOPY=1 deny 3 Bash "cat .env.${LS}taging" "$DV"; NOPY=1 allow Read "docs/${UU}ber.md" "$DV"
+hd "scope: padded command fails closed before the host time-out"
+PAD=""; i=0; while [ "$i" -lt 800 ]; do PAD="${PAD}cp a src/b$i; "; i=$((i + 1)); done
+T0=$SECONDS; call Bash "${PAD}echo x > .claude/settings.json" "$DV"; T1=$((SECONDS - T0))
+assert_out '"permissionDecision":"deny"'; assert_out 'too complex'
+if [ "$T1" -lt 8 ]; then ok "800-segment check took ${T1}s (< 8 s)"; else bad "800-segment check took ${T1}s"; fi
+mode_proj 'persona_scope: advise'; call Bash "${PAD}echo x" "$DV" "$WORK/m" "$WORK/m"; assert_out '"additionalContext"'; assert_out 'too complex'
+B30='npm ci && npm run lint && npm run typecheck && npm test -- --ci && npm run build && node scripts/check.js dist'
+B30="$B30 && ls dist && du -sh dist && cat package.json | grep version && git status --short && git diff --stat"
+B30="$B30 && pytest -q tests && go vet ./... && go test ./... && cargo test -q && make check && ./gradlew test"
+B30="$B30 && bundle exec rspec && npx playwright test && echo done > /tmp/build.log && tail -5 /tmp/build.log && wc -l src/a.ts"
+B30="$B30 && grep -rn TODO src && find src -name '*.ts' | wc -l && sort -u list.txt | head && echo ok"
+allow Bash "$B30" "$DV"; allow Bash "$B30" "$VC"
 
 hd "scope: mutation block — each guard reverted, its fixture must catch it"
 check() {  # check <expect> — "silent" or "has:<text>"
@@ -798,14 +914,14 @@ mutation wide '  if ps_abs "$1" "$cwd" lit && ps_phys "$PS_A"; then ps_lc "$PS_P
 mutation homeout '  if ps_abs "$1" "$cwd" lit && ps_phys "$PS_A"; then ps_lc "$PS_P"; ps_wide "$PS_LC" && V=3; ps_home_out "$PS_LC" && V=3; else V=3; fi' '  if ps_abs "$1" "$cwd" lit && ps_phys "$PS_A"; then ps_lc "$PS_P"; ps_wide "$PS_LC" && V=3; else V=3; fi' "$DENY" Grep '~/.config' "$DV"
 # a3 (C-D8) guards
 mutation casefold '  ps_lc "$1"; l=$PS_LC' '  l=$1' "$DENY" Read '~/.SSH/id_ed25519' "$DV"
-mutation projwt '  case "$PS_ROOTL" in */.claude/worktrees/?*) g=${PS_ROOTL%%/.claude/worktrees/*}; PS_PROJ=${PS_ROOTP:0:${#g}} ;; esac' '  :' "$DENY" Write "$P/.marvin/PROJECT-INFO.md" "$DV" "$WT" "$WT"
+# projwt: the worktree-prefix project guard is now also covered by the .marvin-ancestor roots (C-D12); no fixture isolates it
 if [ -d "$WORK/ext" ]; then
 R2="$WORK/r2"; rm -rf "$R2"; mkdir -p "$R2/.claude/.git"   # main checkout with no .marvin: the root is the worktree
 git -C "$R2" -c user.name=t -c user.email=t@t -c commit.gpgsign=false init -q >/dev/null 2>&1
 git -C "$R2" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit --allow-empty -qm i >/dev/null 2>&1
 git -C "$R2" worktree add -q --detach "$WORK/ext2" >/dev/null 2>&1; mkdir -p "$WORK/ext2/.marvin/runs"; cp "$P/.marvin/PROJECT-INFO.md" "$WORK/ext2/.marvin/"
 mutation projgit '      case "$PS_ROOTL" in "$PS_LC"|"$PS_LC"/.claude/worktrees/?*) PS_PROJ=$g ;; "$PS_LC"/*) ;; *) PS_PROJ=$g ;; esac ;; esac' '      ;; esac' "$DENY" Write "$R2/.claude/settings.json" "$DV" "$WORK/ext2" "$WORK/ext2"
-mutation extroot '  for c in "$PS_RXL" "$PS_PROJL"; do' '  for c in "$PS_PROJL"; do' "$DENY" Write PROJECT-INFO.md "$DV" "$WORK/ext/.marvin" "$WORK/ext"
+mutation extroot '  for c in "$PS_RXL" "$PS_PROJL" ${PS_XR[@]+"${PS_XR[@]}"}; do' '  for c in "$PS_PROJL" ${PS_XR[@]+"${PS_XR[@]}"}; do' "$DENY" Write PROJECT-INFO.md "$DV" "$WORK/ext/.marvin" "$WORK/ext"
 fi
 mutation tmpword '  if [ -z "${3:-}" ] && ps_tmpword "$v" "$2"; then   # lifts rule 1 only: the names are still checked' '  if false; then' silent Bash 'W=$(mktemp -d); echo x > "$W/f"' "$VC"
 mutation mktemplate '          */*) set +f; return 1 ;;' '' "$DENY" Bash 'W=$(mktemp -d -t ../x); echo x > "$W/f"' "$VC"
@@ -829,7 +945,7 @@ mutation lnsrc "$(hl 'L) t=${v#*')" '' "$DENY" Bash 'ln -s ~ /tmp/h' "$DV"
 mutation mktempq "$(hl 'a=${a//\"/}')" '      :' silent Bash 'W=$(mktemp -d "/tmp/val.XXXX"); echo x > "$W/f"' "$VC"
 mutation mktempp '              case "$w" in *p) nx=1 ;; esac ;;' '              ;;' silent Bash 'W=$(mktemp -p "$TMPDIR" x.XXXX); echo x > "$W"' "$VC"
 mutation mktempbq "$(hl "in '\`mktemp'*)")" '  :' silent Bash 'W=`mktemp -d`; echo x > "$W/f"' "$VC"
-mutation tmpx "$(hl "if [ \"\$tool\" = Bash ]; then g=")" ':' "$DENY" Bash 'TMPDIR=src; W=$(mktemp -d); echo x > "$W/f"' "$VC"
+mutation tmpx "$(hl "if [ \"\$tool\" = Bash ]; then g=")" 'if [ "$tool" = Bash ]; then g=0000' "$DENY" Bash 'TMPDIR=src; W=$(mktemp -d); echo x > "$W/f"' "$VC"
 mutation tmpxabs '    [ "$PS_TMPX" = 1 ] || case "$p" in' '    case "$p" in' "$DENY" Bash 'read -r TMPDIR < f; echo x > "$TMPDIR/f"' "$VC"
 mutation tmpxtop "$(hl 'm=$v; [ "$PS_TMPX" = 1 ]')" '    m=$v' "$DENY" Bash 'TMPDIR=.claude; W=$(mktemp -d); echo x > "$W/settings.json"' "$DV"
 mutation lnkdir '      *) ps_abs "$c" "$d" && { ps_lnchk "$PS_A" || return 1; } ;;' '      *) ;;' "$DENY" Bash "ln -s .. \"$H/sub/l\"" "$DV" "$WORK/q/r"
@@ -837,12 +953,12 @@ mutation lntmp "$(hl "'@tmp') ps_lex")" "      '@tmp') ;;" "$DENY" Bash 'T=$(mkt
 mutation lnunres "$(hl "      *'\$'*|*'\`'*|'~'*) V=2;")" '      *) ;;' "$DENY" Bash 'ln -s "$X" /tmp/pst-l' "$DV"
 mutation lnhard '    if (c == "ln") for (i = 1; i <= n; i++) if (AR[i] ~ /^(-[A-Za-z]*s[A-Za-z]*|--symbolic)$/) mv = 0' '' silent Bash 'T=$(mktemp -d); ln -s foo "$T/l"' "$VC"
 mutation normwt '  printf "%s\n%s", wtr(S), wtr(y)' '  printf "%s", wtr(S)' "$DENY" Bash "node -e x $P/.claude/worktrees/x/./../../settings.json" "$DV"
-mutation gitcfg '         [ "$PS_GITX" = 1 ] && { V=1; return 1; }' '         :' "$DENY" Bash 'cd $(mktemp -d) && git -c "core."bare=false commit -qm x' "$VC"
-mutation gitwt '    if (gw && wt != "") wr(gdir)' '' "$DENY" Bash 'git -c core.worktree=.claude checkout -- settings.json' "$DV"
+mutation gitcfg '         [ "$PS_GITX" = 1 ] || [ "$gx" = 1 ] && { V=1; return 1; }' '         [ "$gx" = 1 ] && { V=1; return 1; }' "$DENY" Bash 'cd $(mktemp -d) && GIT_CONFIG_COUNT=1 git commit -qm x' "$VC"
+mutation gitwt '    if (gw && wt != "") wr(gdir)' '' "$DENY" Bash 'git --work-tree=.claude checkout -- x' "$DV"
 mutation gitcwt "$(hl 'core\.worktree=/) wt =')" '      else if (t == "-c") i++' "$DENY" Bash 'git -c core.worktree=.claude checkout -- settings.json' "$DV"
 mutation gitclone "$(hl 'if (na >= 2) gdir = gp(GA[2])')" '      if (na >= 1) { rd(GA[1]); if (na >= 2) wr(gp(GA[2])) } }' silent Bash 'W=$(mktemp -d); git clone -q . "$W/c"' "$VC"
 mutation submodule "$(hl 'if (GA[1] == "add" && na >= 2) { if (na >= 3)')" '      }' "$DENY" Bash 'git submodule add /tmp/r .claude/skills/x' "$DV"
-mutation proot 'root=$(mh_proot); mh_is_marvin "$root" || exit 0' 'root=$(mh_root); mh_is_marvin "$root" || exit 0' "$DENY" Write "$P/.claude/settings.json" "$DV" "$P/src" UNSET
+mutation proot "$(hl 'PS_ROOTS=$(mh_proot all)')" 'PS_ROOTS=$(mh_root); root=${PS_ROOTS%%$'"'"'\n'"'"'*}; mh_is_marvin "$root" || exit 0' "$DENY" Write "$P/.claude/settings.json" "$DV" "$P/src" UNSET
 mutation varl2r '    pre=${s%%\$*}; s=${s#*\$}; n=""' '    pre=${s%\$*}; s=${s##*\$}; n=""' "$DENY" Bash 'A=.s; B=sh; cat ~/$A$B/id_ed25519' "$DV"
 mutation haslink "$(hl 'ps_abs "$v" "$2" && ps_haslink')" '         :' "$DENY" Bash 'cat lk/k1' "$DV"
 mutation zip "$(hl 'if (np >= 1 && PS[1] != "-")')" '' "$DENY" Bash 'zip -r .claude/x.zip src' "$DV"
@@ -860,23 +976,50 @@ if command -v python3 >/dev/null 2>&1; then
 mutation fold '    PS_PYOK=1; PS_F=${o%#}' '    PS_PYOK=1' "$DENY" Read "~/.${LS}sh/id_rsa" "$DV"
 fi
 NOPY=1 mutation skel "$(hl "IFS=' '; for n in \$2")" '    :' "$DENY" Read "~/.${LS}sh/id_rsa" "$DV"
-NOPY=1 mutation roskel "$(hl 'if [ "$PS_PYOK" = 0 ]; then case')" '' "$DENY" Write ".marvin/runs/x/${UU}ber.md" "$VC"
+NOPY=1 mutation roskel "$(hl 'if [ "$PS_PYOK" = 0 ]; then case "${PS_REL')" '' "$DENY" Write ".marvin/runs/x/${UU}ber.md" "$VC"
 mutation r1ascii "$(hl '# a non-ASCII name may fold')" '' "$DENY" Bash "cat $H/.${LS}sh/id_rsa" "$DV"
 mutation anydepth "$(hl '# at any depth (C-D11)')" '' "$DENY" Write src/.claude/settings.json "$DV"
 mutation herestr '  if (op == "<<<") { HS[++nhs] = t; return }' '  if (op == "<<<") return' "$DENY" Bash 'my-tool <<< ~/.ssh/id_rsa' "$DV"
 mutation nrec "$(hl '      N) ps_names_cred')" '' "$DENY" Bash 'my-tool <<< ~/.ssh/id_rsa' "$DV"
-mutation readvar '    for (k = 1; k <= nhs; k++) { if (!sink) emit("N", HS[k]); rvset(RV, HS[k]) }' '    for (k = 1; k <= nhs; k++) { if (!sink) emit("N", HS[k]) }' "$DENY" Bash 'read F <<< CLAUDE.md; echo x >> "$F"' "$DV"
+mutation readvar "$(hl 'for (k = 1; k <= nhs; k++) { if (sink == "")')" '    for (k = 1; k <= nhs; k++) { if (sink == "") emit("N", HS[k]) }' "$DENY" Bash 'read F <<< CLAUDE.md; echo x >> "$F"' "$DV"
 mutation heredocn '    if (HN[hdd]) emit("N", body)' '' "$DENY" Bash "bash s.sh <<'E'
 ~/.ssh/id_rsa
 E" "$DV"
 mutation arrayvar "$(hl "PS_VRB='")" "PS_VRB='^[{]([A-Za-z_][A-Za-z0-9_]*)()[}](.*)\$'; PS_VRN='^([A-Za-z_][A-Za-z0-9_]*)(.*)\$'" "$DENY" Bash 'readarray A <<< .mcp.json; echo x > "${A[0]}"' "$DV"
 mutation tmpdq '    t = 1' '    t = 0' "$DENY" Bash ': ${TMPDIR:=src}; W=$(mktemp -d); echo x > "$W/f"' "$VC"
-mutation gitcfgset "$(hl 'if (L ~ /(^|')" '' "$DENY" Bash 'cd $(mktemp -d) && git init -q && git config core.hooksPath /tmp/h && git commit -qm x' "$VC"
+mutation gitcfgset "$(hl 'if (L ~ /(^|')" '' "$DENY" Bash 'cd $(mktemp -d) && git init -q && git config core.autocrlf false && git commit -qm x' "$VC"
 mutation ziptt "$(hl 'if (AR[i] == "-TT"')" '' "$DENY" Bash "zip -T -TT 'echo x > .claude/settings.json' dist/x.zip f" "$DV"
 mutation zipeq "$(hl 'length("--unzip-command=")')" '      else if (AR[i] ~ /^--unzip-command=/) { v = substr(AR[i], 18); emit("C", v); if (v ~ /[$`]/) emit("O", "") }' "$DENY" Bash "zip -T --unzip-command='tee .claude/settings.json' /tmp/x.zip f" "$DV"
-if [ -d "$WORK/r3/src/.marvin" ]; then
-libmut gitroot "$(grep -F -m1 '&& [ -n "$c" ] && cd "$c"' "$LIB")" '      && false) && :' "$DENY" Read '~/.ssh/id_ed25519' "$DV" "$WORK/r3/src" "$WORK/r3/src"
+if [ -d "$WORK/e6/.marvin" ]; then
+libmut gitroot "$(grep -F -m1 '&& [ -n "$c" ] && cd "$c"' "$LIB")" '      && false) && :' "$DENY" Read '~/.ssh/id_ed25519' "$DV" "$WORK/e6" "$WORK/e6"
 fi
+# a6 (C-D12, C-D13) guards
+mutation gitdir "$(hl '.git|.git/*|*/.git|*/.git/*)')" '' "$DENY" Write .git/config "$DV"
+mutation gitkey "$(hl '      K) V=2; return 1 ;;')" '      K) ;;' "$DENY" Bash 'git config core.hooksPath /tmp/h' "$DV"
+mutation allowlist "$(hl 'if (k ~ /^(user')" '' silent Bash 'git config user.email t@t' "$DV"
+mutation sectionop "$(hl 'if (gw) { if (has("^(-e|--edit|--rename-section')" '      if (gw) { if (0) emit("K", "")' "$DENY" Bash 'git config --rename-section color.x core' "$DV"
+mutation gitcfgkey "$(hl 'else if (GA[1] ~ /^(set|unset)$/) gkey(')" '        }' "$DENY" Bash 'git config alias.co x' "$DV"
+mutation gitckey "$(hl 'else if (t == "-c") { v = AR[i + 1]')" '      else if (t == "-c") { v = AR[i + 1]; if (tolower(v) ~ /^core\.worktree=/) wt = substr(v, index(v, "=") + 1); emit("X", ""); i++ }' "$DENY" Bash 'git -c core.hooksPath=/tmp/h status' "$VC"
+mutation clonekey "$(hl 'if (sb == "clone") for (j = i + 1')" '' "$DENY" Bash 'git clone -c core.hooksPath=/tmp/h /tmp/r /tmp/c' "$DV"
+mutation gitx "$(hl '      X) gx=1 ;;')" '      X) ;;' "$DENY" Bash 'cd $(mktemp -d) && git init -q && git -c user.name=t commit -qm x' "$VC"
+mutation gitdollar "$(hl 'if (sb ~ /[$`]/) { emit("O", "")')" '' "$DENY" Bash 'S=commit; git $S -qm x' "$VC"
+mutation genvx "$(hl 'elif [ "$PS_GENVX" = 1 ]; then V=2')" '        elif false; then V=2' "$DENY" Bash 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/tmp/h git status' "$DV"
+mutation manx "$(hl 'if [ "$PS_MANX" = 1 ]; then V=2')" '        if false; then V=2' "$DENY" Bash 'bash scripts/marvin-kit-manifest.sh record .' "$DV"
+mutation rootsall "$(hl 'PS_ROOTS=$(mh_proot all)')" 'PS_ROOTS=$(mh_proot); root=${PS_ROOTS%%$'"'"'\n'"'"'*}; mh_is_marvin "$root" || exit 0' "$DENY" Read '~/.ssh/id_ed25519' "$DV" "$WORK/p6/src" "$WORK/p6/src"
+mutation strict "$(hl 'case "$MH_MODE" in block) mode=block; break')" '  mode=$MH_MODE' "$DENY" Read '~/.ssh/id_ed25519' "$DV" "$WORK/p10/src" "$WORK/p10/src"
+mutation unreadable "$(hl 'if [ -L "$pi" ] ||')" '' "$DENY" Read '~/.ssh/id_ed25519' "$DV" "$WORK/p7/src" "$WORK/p7/src"
+mutation extras "$(hl 'PS_XR[$PS_NX]=$x;')" '  :' "$DENY" Write "$WORK/p6/CLAUDE.md" "$DV" "$WORK/p6/src" "$WORK/p6/src"
+mutation sinkpipe "$(hl 'endcmd(1)')" '    if (c == "|") { endcmd(); i++; if (C[i] == "|" || C[i] == "&") i++; continue }' "$DENY" Bash 'tee /tmp/l <<< .env | while read f; do cat "$f"; done' "$DV"
+mutation sinktarget "$(hl 'sink = ((CONS == "cat"')" '    sink = ((CONS == "cat" || CONS == "tee" || CONS == "sponge") && !pip) ? "x" : ""' "$DENY" Bash 'cat <<E
+~/.ssh/id_rsa
+E' "$DV"
+mutation sinkres "$(hl 'else ps_names_cred "${v#*"$PS_US"}"')" '         else :; fi ;;' "$DENY" Bash 'cat > "$X/r.md" <<E
+.env
+E' "$DV"
+mutation dqcap "$(hl 'if (n++ >= 64) { printf "1111"; exit }')" '' "$DENY" Bash "echo$D70" "$DV"
+NOPY=1 mutation nopycred "$(hl '.env*|*credential*) return 0')" '' "$DENY" Read "src/credential${LS}.json5" "$DV"
+PAD350=""; i=0; while [ "$i" -lt 350 ]; do PAD350="${PAD350}cp a src/b$i; "; i=$((i + 1)); done
+mutation budget "$(hl '  ps_tick || return 1')" '' 'has:too complex' Bash "${PAD350}echo x" "$DV"
 # the read cap and the Bash cap take an oversized input, so they are pinned by hand
 bigmut() {  # bigmut <name> <exact line> <replacement> <input>
   local d="$WORK/m-$1"; rm -rf "$d"; mkdir -p "$d/lib"; cp "$LIB" "$d/lib/"
@@ -886,9 +1029,9 @@ bigmut() {  # bigmut <name> <exact line> <replacement> <input>
   HOOKX="$d/hook.sh" run "$P" "$4"; if check 'has:larger than'; then bad "mutation $1 survived"; else ok "mutation $1 caught"; fi
 }
 bigmut readcap 'BIG=0; [ "$(printf '\''%s'\'' "$RAW" | wc -c)" -gt "$PS_CAP" ] && BIG=1' 'BIG=0' "$(big "$DV")"
-bigmut bashcap '          [ "$(printf '\''%s'\'' "$val" | wc -c)" -gt 4194304 ] && { BIG=1; tool=""; val=""; MH_IN=""; } ;;' '          :' "$(printf '{"session_id":"s","cwd":"%s","agent_id":"a1","agent_type":"%s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo %s"}}' "$P" "$DV" "$BIGCMD")"
+bigmut bashcap '          [ "$(printf '\''%s'\'' "$val" | wc -c)" -gt 131072 ] && { BIG=1; tool=""; val=""; MH_IN=""; } ;;' '          :' "$(pre_in Bash "$(cmdj "echo $CMD130")")"
 mkproj "$WORK/mb" 'persona_scope: bogus'
-mutation unknownmode '[ -n "$MH_MODE_INVALID" ] && mode=block' ':' "$DENY" Write src/a.ts "$VC" "$WORK/mb" "$WORK/mb"
+mutation unknownmode '  [ -n "$MH_MODE_INVALID" ] && { mode=block; break; }' '  :' "$DENY" Write src/a.ts "$VC" "$WORK/mb" "$WORK/mb"
 mkproj "$WORK/mo" 'persona_scope: off'
 mutation offmode '[ "$mode" = off ] && exit 0' ':' silent Write src/a.ts "$VC" "$WORK/mo" "$WORK/mo"
 

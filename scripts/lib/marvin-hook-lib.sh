@@ -138,14 +138,18 @@ mh_is_marvin() { [ ! -L "$1/.marvin" ] && [ -d "$1/.marvin" ]; }
 # (no git, or a main checkout without .marvin) the nearest ancestor holding .marvin — CLAUDE_PROJECT_DIR itself
 # first. Prints mh_root's answer when none is (the caller's mh_is_marvin then stays silent). Used by the persona
 # scope only; mh_root is unchanged.
+# mh_proot all (C-D12) — every candidate root of the first usable base, one per line, the git one first: the
+# main checkout and EVERY ancestor holding .marvin (a re-pointed git common dir cannot hide the real project;
+# the caller applies the stricter setting of them all).
 mh_proot() {
-  local r="${CLAUDE_PROJECT_DIR:-}" b c g
+  local r="${CLAUDE_PROJECT_DIR:-}" b c g all="${1:-}" out="" nl=$'\n'
   for b in "$r" "$(printf '%s' "${MH_IN:-}" | mh_get cwd 2>/dev/null)" "$PWD"; do
     case "$b" in /*) [ -d "$b" ] || continue ;; *) continue ;; esac
     g=$(cd "$b" 2>/dev/null && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR && c=$(git rev-parse --git-common-dir 2>/dev/null) \
-      && [ -n "$c" ] && cd "$c" 2>/dev/null && pwd -P) && case "$g" in */.git) g=${g%/.git}; mh_is_marvin "$g" && { printf '%s' "$g"; return 0; } ;; esac
+      && [ -n "$c" ] && cd "$c" 2>/dev/null && pwd -P) && case "$g" in */.git) g=${g%/.git}; mh_is_marvin "$g" && { [ -n "$all" ] || { printf '%s' "$g"; return 0; }; out="$g$nl"; } ;; esac
     c=$b
-    while [ -n "$c" ]; do mh_is_marvin "$c" && { printf '%s' "$c"; return 0; }; c=${c%/*}; done
+    while [ -n "$c" ]; do mh_is_marvin "$c" && { [ -n "$all" ] || { printf '%s' "$c"; return 0; }; out="$out$c$nl"; }; c=${c%/*}; done
+    [ -n "$out" ] && { printf '%s' "$out"; return 0; }
   done
   mh_root
 }
