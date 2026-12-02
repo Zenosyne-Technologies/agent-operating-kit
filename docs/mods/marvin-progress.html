@@ -23,7 +23,7 @@
 <li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li><li><a href="../concepts/agentic-security.html">Agentic security</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
-<li class="tree__section is-current"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html" aria-current="page">Progress panel</a><ul class="tree__headings"><li><a href="#band">The band</a></li><li><a href="#details">Details</a></li><li><a href="#agents">The agents pane</a></li><li><a href="#fleet">The Fleet pane</a></li><li><a href="#install">Install</a></li><li><a href="#fallback">Where it's absent</a></li><li><a href="#see-it-in-claude-code">See it in Claude Code</a></li></ul></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html" aria-current="page">Progress panel</a><ul class="tree__headings"><li><a href="#band">The band</a></li><li><a href="#details">Details</a></li><li><a href="#widget">The Marvin widget</a></li><li><a href="#agents">The agents pane</a></li><li><a href="#fleet">The Fleet pane</a></li><li><a href="#install">Install</a></li><li><a href="#fallback">Where it's absent</a></li><li><a href="#see-it-in-claude-code">See it in Claude Code</a></li></ul></li></ul></li>
 <li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.47.0.html">v0.47.0</a></li><li><a href="../releases/v0.46.1.html">v0.46.1</a></li><li><a href="../releases/v0.46.0.html">v0.46.0</a></li><li><a href="../releases/v0.45.1.html">v0.45.1</a></li><li><a href="../releases/v0.45.0.html">v0.45.0</a></li></ul></li>
 </ul>
 </nav>
@@ -32,10 +32,10 @@
 <main id="main">
 <p class="eyebrow">Mods</p>
 <h1>Progress panel</h1>
-<p class="lede" id="what">See a Marvin session work: a band for where the run stands, a pane for every sub-agent. It is an optional companion plugin and requires marvin-progress 0.3.0.</p>
+<p class="lede" id="what">See a Marvin session work: a band for where the run stands, a pane for every sub-agent. It is an optional companion plugin and requires marvin-progress 0.3.1.</p>
 
 <div class="diagram" id="see">
-<svg viewBox="0 0 440 250" role="img" aria-label="The progress panel: a band above the prompt with milestone, epic, a task bar, the active task and gate, the crew count, a Details button and the open-questions count last; an agents pane with Running, Planned and Done sections and a gate strip per issue">
+<svg viewBox="0 0 440 250" role="img" aria-label="The progress panel: a band above the prompt with milestone, epic, a task bar, the active task and gate, the crew count, a Show button and the open-questions count last; an agents pane with Running, Planned and Done sections and a gate strip per issue">
 <rect class="static" x="8" y="8" width="424" height="234" rx="8"/>
 <text class="lbl" x="22" y="30">THE AGENTS PANE</text>
 <rect class="static" x="22" y="40" width="396" height="128" rx="6"/>
@@ -47,29 +47,41 @@
 <text class="lbl" x="34" y="156">DONE</text><text class="ds" x="96" y="156">collapsible</text>
 <text class="lbl" x="22" y="190">THE BAND</text>
 <rect class="done" x="22" y="198" width="396" height="30" rx="5"/>
-<text class="mdl" x="32" y="217">Milestone · epic  ▮▮▮▯ 3/5  KEY-12 security  ×2  Details  │  ❓ 1</text>
+<text class="mdl" x="32" y="217">Milestone · epic  ▮▮▮▯ 3/5  KEY-12 security  ×2  Show  │  ❓ 1</text>
 </svg>
 </div>
 <p class="hint">A sketch of the layout, not a screenshot.</p>
 
 <h2 id="band">The band</h2>
-<!-- screenshot slot: band.png belongs here once it exists -->
+<figure class="shot" id="marvin-progress-band-render-inline"><a class="shot__open" href="#marvin-progress-band-render"><img loading="lazy" src="../images/marvin-progress/band-render.png" width="1728" height="460" alt="Illustrative render (v0.3.1): the band collapsed, Show at the right end."></a><figcaption>Illustrative render (v0.3.1): the band collapsed, Show at the right end.</figcaption></figure>
 <ul>
 <li>Milestone and epic, a bar of tasks accepted out of planned.</li>
 <li>The active task's key, its gate, and the crew count.</li>
 <li id="idle">No close button: in a Marvin session the band is always shown. With nothing in progress it rests as one idle row: the conductor crab, <code>Marvin · idle</code>, and <code>last: &lt;epic&gt; ✓ x/y</code>.</li>
 <li id="crew"><code>×N</code> beside the crab counts live and planned work only. Closed tasks and finished agents drop off; <code>x/y</code> does not change.</li>
+<li><em>Show</em> sits at the right end of the band; see <a href="#details">Details</a> below.</li>
 <li>Click the crew count for the agents pane; the <code>❓</code> band unfolds the <a href="questions-sidebar.html">questions</a>.</li>
 <li>Progress first, <code>❓</code> last. When space runs short, the questions segment is never cut.</li>
 </ul>
-<p class="hint">Screenshots below show v0.2.1; v0.3.0 shots follow in AOS-331.</p>
+<p class="hint">Renders are illustrative (v0.3.1), not live screenshots. <code>band.png</code> and <code>agents.png</code> are live v0.2.1 shots; v0.3.x live shots follow in AOS-331.</p>
 
 <h2 id="details">Details</h2>
+<figure class="shot" id="marvin-progress-band-expanded-render-inline"><a class="shot__open" href="#marvin-progress-band-expanded-render"><img loading="lazy" src="../images/marvin-progress/band-expanded-render.png" width="1728" height="720" alt="Illustrative render (v0.3.1): the band expanded in place, tasks as tiles grouped running, waiting and done."></a><figcaption>Illustrative render (v0.3.1): the band expanded in place, tasks as tiles grouped running, waiting and done.</figcaption></figure>
 <ul>
-<li>The <em>Details</em> button opens every task behind <code>x/y</code>.</li>
-<li>Each row: key, title, size, persona, state and its step bar.</li>
-<li>Closed rows stay checked and fade.</li>
-<li>Press <em>Details</em> again, or <code>Esc</code>, to close it. <code>/marvin-tasks</code> does the same.</li>
+<li>Not a pane: <em>Show</em> / <em>Hide</em> at the band's right end opens the band in place, downwards, like the usage bar.</li>
+<li>Tasks are compact tiles, grouped running, waiting, done. Done is folded, and the height is capped.</li>
+<li>An idle band expands the same way, to the last epic's summary.</li>
+<li><code>/marvin-tasks</code> toggles it too.</li>
+</ul>
+<figure class="shot" id="marvin-progress-idle-expanded-render-inline"><a class="shot__open" href="#marvin-progress-idle-expanded-render"><img loading="lazy" src="../images/marvin-progress/idle-expanded-render.png" width="1728" height="1120" alt="Illustrative render (v0.3.1): the idle band expanded to the last epic&#x27;s summary."></a><figcaption>Illustrative render (v0.3.1): the idle band expanded to the last epic&#x27;s summary.</figcaption></figure>
+
+<h2 id="widget">The Marvin widget</h2>
+<figure class="shot" id="marvin-progress-widget-render-inline"><a class="shot__open" href="#marvin-progress-widget-render"><img loading="lazy" src="../images/marvin-progress/widget-render.png" width="2120" height="1400" alt="Illustrative render (v0.3.1): the Marvin widget in the Claude desktop side panel, framing is a sketch."></a><figcaption>Illustrative render (v0.3.1): the Marvin widget in the Claude desktop side panel, framing is a sketch.</figcaption></figure>
+<ul>
+<li>In the Claude desktop side panel: <em>Marvin is active</em>, the epic's <code>x/y</code> or the idle state, and the running agents.</li>
+<li>Two buttons open <code>/marvin-agents</code> and <code>/marvin-fleet</code>.</li>
+<li>It opens once per Marvin session, on the desktop only, never on a terminal.</li>
+<li>Before Claude Code 2.1.330 it shows as an ordinary pane.</li>
 </ul>
 
 <h2 id="agents">The agents pane</h2>
@@ -80,7 +92,7 @@
 <li>A validator's <code>VERDICT:</code> line ticks the gate or bounces the task to build.</li>
 <li id="avatars">Each persona is its own crab, declared in its own definition file.</li>
 <li id="persona">Each card names its persona and tier, then model and effort: <code>validator-completion · heavy · &lt;model&gt; · medium</code>.</li>
-<li id="cards">Open a card to see the work behind it: task, gate, steps, time, spend and its run report. On desktop, <em>Details</em> appears on hover.</li>
+<li id="cards">Open a card to see the work behind it: task, gate, steps, time, spend and its run report. On desktop, a card's <em>Details</em> button appears on hover.</li>
 <li id="steps">Sub-agents report progress through the <code>step</code> tool. It is never part of their final message.</li>
 <li id="pricing">Costs are live estimates, never report figures (<a href="../reference.html#token-economics">token economics</a>).</li>
 </ul>
@@ -111,6 +123,10 @@
 <div class="gallery" id="g-marvin-progress">
 <figure class="shot" id="marvin-progress-band"><a class="shot__open" href="#marvin-progress-band"><img loading="lazy" src="../images/marvin-progress/band.png" width="783" height="48" alt="The progress band — milestone and epic, the epic&#x27;s progress, the newest worker&#x27;s crab and the crew count. (v0.2.1)"></a><figcaption>The progress band — milestone and epic, the epic&#x27;s progress, the newest worker&#x27;s crab and the crew count. (v0.2.1)</figcaption><a class="shot__close" href="#g-marvin-progress">Close</a></figure>
 <figure class="shot" id="marvin-progress-agents"><a class="shot__open" href="#marvin-progress-agents"><img loading="lazy" src="../images/marvin-progress/agents.png" width="529" height="522" alt="The agents panel — each run&#x27;s persona, tier, model and effort, its last step, context, cost and time. (v0.2.1)"></a><figcaption>The agents panel — each run&#x27;s persona, tier, model and effort, its last step, context, cost and time. (v0.2.1)</figcaption><a class="shot__close" href="#g-marvin-progress">Close</a></figure>
+<figure class="shot" id="marvin-progress-band-render"><a class="shot__open" href="#marvin-progress-band-render"><img loading="lazy" src="../images/marvin-progress/band-render.png" width="1728" height="460" alt="Illustrative render (v0.3.1): the band collapsed, Show at the right end."></a><figcaption>Illustrative render (v0.3.1): the band collapsed, Show at the right end.</figcaption><a class="shot__close" href="#g-marvin-progress">Close</a></figure>
+<figure class="shot" id="marvin-progress-band-expanded-render"><a class="shot__open" href="#marvin-progress-band-expanded-render"><img loading="lazy" src="../images/marvin-progress/band-expanded-render.png" width="1728" height="720" alt="Illustrative render (v0.3.1): the band expanded in place, tasks as tiles grouped running, waiting and done."></a><figcaption>Illustrative render (v0.3.1): the band expanded in place, tasks as tiles grouped running, waiting and done.</figcaption><a class="shot__close" href="#g-marvin-progress">Close</a></figure>
+<figure class="shot" id="marvin-progress-idle-expanded-render"><a class="shot__open" href="#marvin-progress-idle-expanded-render"><img loading="lazy" src="../images/marvin-progress/idle-expanded-render.png" width="1728" height="1120" alt="Illustrative render (v0.3.1): the idle band expanded to the last epic&#x27;s summary."></a><figcaption>Illustrative render (v0.3.1): the idle band expanded to the last epic&#x27;s summary.</figcaption><a class="shot__close" href="#g-marvin-progress">Close</a></figure>
+<figure class="shot" id="marvin-progress-widget-render"><a class="shot__open" href="#marvin-progress-widget-render"><img loading="lazy" src="../images/marvin-progress/widget-render.png" width="2120" height="1400" alt="Illustrative render (v0.3.1): the Marvin widget in the Claude desktop side panel, framing is a sketch."></a><figcaption>Illustrative render (v0.3.1): the Marvin widget in the Claude desktop side panel, framing is a sketch.</figcaption><a class="shot__close" href="#g-marvin-progress">Close</a></figure>
 </div>
 </section>
 

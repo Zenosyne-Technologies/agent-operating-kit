@@ -1,9 +1,9 @@
 <p class="eyebrow">Mods</p>
 <h1>Progress panel</h1>
-<p class="lede" id="what">See a Marvin session work: a band for where the run stands, a pane for every sub-agent. It is an optional companion plugin and requires marvin-progress 0.3.0.</p>
+<p class="lede" id="what">See a Marvin session work: a band for where the run stands, a pane for every sub-agent. It is an optional companion plugin and requires marvin-progress 0.3.1.</p>
 
 <div class="diagram" id="see">
-<svg viewBox="0 0 440 250" role="img" aria-label="The progress panel: a band above the prompt with milestone, epic, a task bar, the active task and gate, the crew count, a Details button and the open-questions count last; an agents pane with Running, Planned and Done sections and a gate strip per issue">
+<svg viewBox="0 0 440 250" role="img" aria-label="The progress panel: a band above the prompt with milestone, epic, a task bar, the active task and gate, the crew count, a Show button and the open-questions count last; an agents pane with Running, Planned and Done sections and a gate strip per issue">
 <rect class="static" x="8" y="8" width="424" height="234" rx="8"/>
 <text class="lbl" x="22" y="30">THE AGENTS PANE</text>
 <rect class="static" x="22" y="40" width="396" height="128" rx="6"/>
@@ -15,29 +15,41 @@
 <text class="lbl" x="34" y="156">DONE</text><text class="ds" x="96" y="156">collapsible</text>
 <text class="lbl" x="22" y="190">THE BAND</text>
 <rect class="done" x="22" y="198" width="396" height="30" rx="5"/>
-<text class="mdl" x="32" y="217">Milestone · epic  ▮▮▮▯ 3/5  KEY-12 security  ×2  Details  │  ❓ 1</text>
+<text class="mdl" x="32" y="217">Milestone · epic  ▮▮▮▯ 3/5  KEY-12 security  ×2  Show  │  ❓ 1</text>
 </svg>
 </div>
 <p class="hint">A sketch of the layout, not a screenshot.</p>
 
 <h2 id="band">The band</h2>
-<!-- screenshot slot: band.png belongs here once it exists -->
+<!-- shot: band-render.png -->
 <ul>
 <li>Milestone and epic, a bar of tasks accepted out of planned.</li>
 <li>The active task's key, its gate, and the crew count.</li>
 <li id="idle">No close button: in a Marvin session the band is always shown. With nothing in progress it rests as one idle row: the conductor crab, <code>Marvin · idle</code>, and <code>last: &lt;epic&gt; ✓ x/y</code>.</li>
 <li id="crew"><code>×N</code> beside the crab counts live and planned work only. Closed tasks and finished agents drop off; <code>x/y</code> does not change.</li>
+<li><em>Show</em> sits at the right end of the band; see <a href="#details">Details</a> below.</li>
 <li>Click the crew count for the agents pane; the <code>❓</code> band unfolds the <a href="questions-sidebar.html">questions</a>.</li>
 <li>Progress first, <code>❓</code> last. When space runs short, the questions segment is never cut.</li>
 </ul>
-<p class="hint">Screenshots below show v0.2.1; v0.3.0 shots follow in AOS-331.</p>
+<p class="hint">Renders are illustrative (v0.3.1), not live screenshots. <code>band.png</code> and <code>agents.png</code> are live v0.2.1 shots; v0.3.x live shots follow in AOS-331.</p>
 
 <h2 id="details">Details</h2>
+<!-- shot: band-expanded-render.png -->
 <ul>
-<li>The <em>Details</em> button opens every task behind <code>x/y</code>.</li>
-<li>Each row: key, title, size, persona, state and its step bar.</li>
-<li>Closed rows stay checked and fade.</li>
-<li>Press <em>Details</em> again, or <code>Esc</code>, to close it. <code>/marvin-tasks</code> does the same.</li>
+<li>Not a pane: <em>Show</em> / <em>Hide</em> at the band's right end opens the band in place, downwards, like the usage bar.</li>
+<li>Tasks are compact tiles, grouped running, waiting, done. Done is folded, and the height is capped.</li>
+<li>An idle band expands the same way, to the last epic's summary.</li>
+<li><code>/marvin-tasks</code> toggles it too.</li>
+</ul>
+<!-- shot: idle-expanded-render.png -->
+
+<h2 id="widget">The Marvin widget</h2>
+<!-- shot: widget-render.png -->
+<ul>
+<li>In the Claude desktop side panel: <em>Marvin is active</em>, the epic's <code>x/y</code> or the idle state, and the running agents.</li>
+<li>Two buttons open <code>/marvin-agents</code> and <code>/marvin-fleet</code>.</li>
+<li>It opens once per Marvin session, on the desktop only, never on a terminal.</li>
+<li>Before Claude Code 2.1.330 it shows as an ordinary pane.</li>
 </ul>
 
 <h2 id="agents">The agents pane</h2>
@@ -48,7 +60,7 @@
 <li>A validator's <code>VERDICT:</code> line ticks the gate or bounces the task to build.</li>
 <li id="avatars">Each persona is its own crab, declared in its own definition file.</li>
 <li id="persona">Each card names its persona and tier, then model and effort: <code>validator-completion · heavy · &lt;model&gt; · medium</code>.</li>
-<li id="cards">Open a card to see the work behind it: task, gate, steps, time, spend and its run report. On desktop, <em>Details</em> appears on hover.</li>
+<li id="cards">Open a card to see the work behind it: task, gate, steps, time, spend and its run report. On desktop, a card's <em>Details</em> button appears on hover.</li>
 <li id="steps">Sub-agents report progress through the <code>step</code> tool. It is never part of their final message.</li>
 <li id="pricing">Costs are live estimates, never report figures (<a href="../reference.html#token-economics">token economics</a>).</li>
 </ul>
