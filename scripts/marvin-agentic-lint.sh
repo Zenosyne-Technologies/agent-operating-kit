@@ -10,9 +10,13 @@
 # Text scope: a file named *.md .markdown .json .txt .sh .bash .ts .tsx .js .mjs .cjs .py .yml .yaml .toml
 # is always scanned, a NUL in it included (the NUL is a control-char finding, the rest is scanned as usual);
 # any other file is scanned unless it is binary (holds a NUL). A directory walk lints symlinked files (their
-# targets) and never descends a symlinked directory. No line is ever exempt: there is no fence or code-block
-# exemption for any rule (a4, C-D6), so a deliberate example in a kit file needs a justified allow entry.
-# Rules and their file scopes:
+# targets) and expands a symlinked directory under its own name when its target resolves inside the walked
+# directory (each physical target once, so a loop ends); a named path or a --diff entry that is a directory
+# link is expanded when its target resolves inside the repository (else the working directory). No line is
+# ever exempt: there is no fence or code-block exemption for any rule (a4, C-D6), so a deliberate example in
+# a kit file needs a justified allow entry.
+# Rules and their file scopes — every scope name and directory component (.claude, agents, commands) matches
+# case-insensitively, and a file's scope is judged on the path as given AND on its resolved path (a5):
 #   every text file      hidden-unicode, bidi, tag-chars, control-char (anywhere); base64-run (>= 60 chars of
 #                        [A-Za-z0-9+/=]); secret:<id> (scripts/lib/secret-patterns.txt)
 #   SKILL.md, agents/*.md, commands/*.md, CLAUDE*.md, AGENTS.md
@@ -24,8 +28,9 @@
 #   agents/*.md, .claude/agents/*.md   agent-no-tools (an agent definition — frontmatter with name: — that
 #                        declares neither tools: nor disallowedTools:), reported on line 1
 #   JSON scope: .mcp.json, plugin.json, marketplace.json, .claude/settings*.json — parsed by python3's json
-#   (pure-Python scanner, every key/value pair kept, duplicates included, every string fully unescaped) and
-#   judged on the decoded strings, each finding on its string's line. A file that does not parse, or any
+#   (pure-Python scanner, every key/value pair kept, duplicates included, every string fully unescaped, no
+#   number ever converted) and judged on the decoded strings, each finding on its string's line; the four
+#   hidden-content rules also run on every decoded key and string. A file that does not parse, or any
 #   JSON-scope file when python3 is unusable (absent, a stub that would prompt an install, or
 #   MARVIN_LINT_NO_PYTHON=1), is one `<file>:1 json-unparsed` finding: the JSON rules fail closed.
 #     .mcp.json, plugin.json, marketplace.json   unpinned-source: a git source (git+…, git@…, git://…, *.git,
@@ -33,8 +38,9 @@
 #                        value) is pinned only when every ref in it (@ref before a #, the # committish unless
 #                        it holds k=v params) is a version (v?1.2.3[-/+suffix]) or a 7-40 hex sha, at least one
 #                        exists (a repo/url beside ref/tag or sha/commit keys may take its pin from them, all of
-#                        them pins), and no main/master/HEAD/develop/latest appears anywhere in it.
-#                        homepage/repository/bugs/documentation values are metadata, not sources.
+#                        them pins), and no main/master/HEAD/develop/latest appears anywhere in it. A url in a
+#                        source object (under a source or repository key, or typed by a bare "source" value)
+#                        is judged on any host. Other homepage/repository/bugs/documentation values are metadata.
 #     .claude/settings*.json   bypass-permissions (any key or value naming it), wildcard-allow (*, Bash, mcp__*,
 #                        Tool(*) in any "allow" list), base-url-override (ANTHROPIC_BASE_URL as a key or value)
 # Hidden content is found with LC_ALL=C grep -P byte patterns when grep has -P, else (or with
@@ -48,7 +54,7 @@ TAB=$(printf '\t')
 usage() { echo 'usage: marvin-agentic-lint.sh [--diff <base>] [--allow <file> [--strict-allow]] <path>...' >&2; exit 2; }
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/marvin-alint.XXXXXX") || exit 2
 trap 'rm -rf "$TMP"' EXIT
-: > "$TMP/paths"; : > "$TMP/found"; : > "$TMP/cand"; : > "$TMP/map"; : > "$TMP/scope"; : > "$TMP/other"; : > "$TMP/json"
+: > "$TMP/paths"; : > "$TMP/cls"; : > "$TMP/found"; : > "$TMP/cand"; : > "$TMP/map"; : > "$TMP/scope"; : > "$TMP/other"; : > "$TMP/json"
 mkdir "$TMP/f" || exit 2
 
 base=""; dodiff=0; allow=""; strict=0
@@ -74,8 +80,19 @@ norm() {  # norm <path> — sets N: leading ./ dropped, // collapsed, a trailing
   case "$N" in ?*/) N=${N%/} ;; esac
 }
 add() { norm "$1"; printf '%s\0' "$N" >> "$TMP/cand"; }   # NUL-separated: any byte but NUL survives a name
+phys() { P=$(cd -P -- "$1" 2>/dev/null && pwd -P); }   # phys <dir> — sets P to its physical path; fails if none
+take() {  # take <path> <root> — a symlinked directory is queued for expansion inside <root>; anything else is a candidate
+  if [ -L "$1" ] && [ -d "$1" ]; then printf '%s\0%s\0' "$1" "$2" >> "$TMP/q"; else add "$1"; fi
+}
+walk() {  # walk <dir> <root> — every file under <dir> (the dir itself followed if a link), .git skipped
+  find -H "$1" -name .git -prune -o \( -type f -o -type l \) -print0 | while IFS= read -r -d '' x; do take "$x" "$2"; done
+}
+: > "$TMP/q"; SEEN=""; NSEEN=0; NL='
+'
+if phys "$(git rev-parse --show-toplevel 2>/dev/null || echo .)"; then REPO=$P; else phys . || exit 2; REPO=$P; fi
 
-# ── the file set
+# ── the file set (a symlinked directory is expanded under its own name when it stays inside the root: the
+#    walked directory, or the repository / working directory for a named path or a --diff entry)
 if [ "$dodiff" = 1 ]; then
   git rev-parse --verify -q "$base^{commit}" >/dev/null 2>&1 || { echo 'marvin-agentic-lint: --diff base is not a commit' >&2; exit 2; }
   git diff -z --name-only --relative --diff-filter=ACMR "$base" -- > "$TMP/changed" 2>/dev/null || exit 2
@@ -83,21 +100,58 @@ if [ "$dodiff" = 1 ]; then
   nu=0
   while IFS= read -r -d '' p; do norm "$p"; U[nu]=$N; nu=$((nu+1)); done < "$TMP/paths"
   while IFS= read -r -d '' c; do
-    norm "$c"; [ "$nu" = 0 ] && { add "$N"; continue; }
+    norm "$c"; [ "$nu" = 0 ] && { take "$N" "$REPO"; continue; }
     i=0
     while [ "$i" -lt "$nu" ]; do
       u=${U[$i]}; i=$((i+1))
-      if [ "$u" = . ] || [ "$N" = "$u" ]; then add "$N"; break; fi
-      case "$N" in "$u"/*) add "$N"; break ;; esac
+      if [ "$u" = . ] || [ "$N" = "$u" ]; then take "$N" "$REPO"; break; fi
+      case "$N" in "$u"/*) take "$N" "$REPO"; break ;; esac
     done
   done < "$TMP/changed"
 else
   while IFS= read -r -d '' p; do
-    if [ -d "$p" ]; then
-      find "$p" -name .git -prune -o \( -type f -o -type l \) -print0 | while IFS= read -r -d '' x; do add "$x"; done
+    if [ -L "$p" ]; then take "$p" "$REPO"
+    elif [ -d "$p" ]; then phys "$p" && walk "$p" "$P"
     else add "$p"; fi
   done < "$TMP/paths"
 fi
+while [ -s "$TMP/q" ]; do   # expand queued directory links; each physical target once (loop-safe), capped
+  mv "$TMP/q" "$TMP/q.cur"; : > "$TMP/q"
+  while IFS= read -r -d '' l && IFS= read -r -d '' r; do
+    phys "$l" || continue
+    if [ "$r" != / ]; then case "$P/" in "$r"/*) ;; *) continue ;; esac; fi   # never out of the root
+    case "$SEEN" in *"$NL$P$NL"*) continue ;; esac
+    NSEEN=$((NSEEN+1)); [ "$NSEEN" -le 1000 ] || continue
+    SEEN="$SEEN$NL$P$NL"; walk "$l" "$r"
+  done < "$TMP/q.cur"
+done
+
+# ── scope: judged on the path as given AND on its resolved path (a match on either applies), names compared
+#    case-insensitively — a case-insensitive file system, or a link, hands Claude Code the same file
+classify() {  # classify <path> — raises C_PIN C_SET C_PROSE C_AGENT for the scopes <path> names
+  local b=${1##*/} d=${1%/*}
+  [ "$d" = "$1" ] && d=""; d=${d##*/}
+  shopt -s nocasematch
+  case "$b" in .mcp.json|plugin.json|marketplace.json) C_PIN=1 ;; esac
+  case "$b" in settings*.json) [[ "$d" == .claude ]] && C_SET=1 ;; esac
+  case "$b" in skill.md|agents.md|claude*.md) C_PROSE=1 ;; esac
+  case "$d/$b" in agents/*.md|commands/*.md) C_PROSE=1 ;; esac
+  case "$d/$b" in agents/*.md) C_AGENT=1 ;; esac
+  shopt -u nocasematch
+}
+LASTD=""; LASTP=""
+resolve() {  # resolve <file> — sets R to its physical path (file links followed, 40 hops at most)
+  local i=0 t dd
+  R=$1
+  while [ -L "$R" ] && [ "$i" -lt 40 ]; do
+    t=$(readlink -- "$R") || return 1
+    case "$t" in /*) R=$t ;; *) case "$R" in */*) R="${R%/*}/$t" ;; *) R=$t ;; esac ;; esac
+    i=$((i+1))
+  done
+  dd=${R%/*}; [ "$dd" = "$R" ] && dd=.; [ -n "$dd" ] || dd=/
+  if [ "$dd" != "$LASTD" ]; then phys "$dd" || return 1; LASTD=$dd; LASTP=$P; fi
+  R="$LASTP/${R##*/}"
+}
 
 # ── aliases: text-scope files are copied with NUL -> \001 (still a control-char finding, never a binary
 #    skip); any other file is linked and kept only if grep -I calls it text
@@ -106,9 +160,10 @@ sort -zu "$TMP/cand" > "$TMP/cand.s"
 while IFS= read -r -d '' f; do
   { [ -f "$f" ] && [ -r "$f" ]; } || continue
   n=$((n+1)); printf '%s\t%s\n' "$n" "${f//[[:cntrl:]]/?}" >> "$TMP/map"
-  b=${f##*/}; d=${f%/*}; [ "$d" = "$f" ] && d=""; d=${d##*/}
-  case "$b" in .mcp.json|plugin.json|marketplace.json) printf '%s:pin\n' "$n" >> "$TMP/json" ;;
-    settings*.json) [ "$d" = .claude ] && printf '%s:set\n' "$n" >> "$TMP/json" ;; esac
+  C_PIN=0; C_SET=0; C_PROSE=0; C_AGENT=0; classify "$f"; resolve "$f" && classify "$R"
+  [ "$C_PIN" = 1 ] && printf '%s:pin\n' "$n" >> "$TMP/json"
+  [ "$C_SET" = 1 ] && printf '%s:set\n' "$n" >> "$TMP/json"
+  printf '%s\t%s%s\n' "$n" "$C_PROSE" "$C_AGENT" >> "$TMP/cls"
   case "${f##*/}" in
     *.[mM][dD]|*.[mM][aA][rR][kK][dD][oO][wW][nN]|*.[jJ][sS][oO][nN]|*.[tT][xX][tT]|*.[sS][hH]|*.[bB][aA][sS][hH]|\
     *.[tT][sS]|*.[tT][sS][xX]|*.[jJ][sS]|*.[mMcC][jJ][sS]|*.[pP][yY]|*.[yY][mM][lL]|*.[yY][aA][mM][lL]|*.[tT][oO][mM][lL])
@@ -141,14 +196,14 @@ if [ -z "${MARVIN_LINT_NO_PCRE:-}" ] && printf 'a\n' | grep -qP 'a' 2>/dev/null;
   pgrep_rule control-char '[\x01-\x08\x0B\x0C\x0E-\x1F\x7F]|\xC2[\x80-\x9F]'
 fi
 
-# ── everything else: one awk pass over the aliases; the real name (for scoping) comes from the map
+# ── everything else: one awk pass over the aliases; each alias's scope flags come from the cls file
 cat > "$TMP/lint.awk" <<'AWK'
 function bytes(s,   p, n, i, o) { n = split(s, p, "."); o = ""; for (i = 1; i <= n; i++) o = o sprintf("%c", p[i] + 0); return o }
 function anyof(s, A, n,   i) { for (i = 1; i <= n; i++) if (index(s, A[i])) return 1; return 0 }
 function out(r) { print f ":" FNR " " r }
 function endfile() { if (agentf && isag && !hast) print f ":1 agent-no-tools" }
 BEGIN {
-  while ((getline ml < ENVIRON["ALINT_MAP"]) > 0) { t = index(ml, "\t"); NM[substr(ml, 1, t - 1)] = substr(ml, t + 1) }
+  while ((getline ml < ENVIRON["ALINT_CLS"]) > 0) { t = index(ml, "\t"); CL[substr(ml, 1, t - 1)] = substr(ml, t + 1) }
   nh = split("226.128.139 226.128.140 226.128.141 226.129.160 226.129.161 226.129.162 226.129.163 226.129.164 239.187.191 194.173", a, " ")
   for (i = 1; i <= nh; i++) HU[i] = bytes(a[i])
   nb = split("226.128.142 226.128.143 226.128.170 226.128.171 226.128.172 226.128.173 226.128.174 226.129.166 226.129.167 226.129.168 226.129.169 216.156", a, " ")
@@ -164,11 +219,8 @@ BEGIN {
 }
 FNR == 1 {
   if (f != "") endfile()
-  f = FILENAME; nm = NM[f]
-  bn = nm; sub(/.*\//, "", bn)
-  par = ""; if (nm ~ /\//) { par = nm; sub(/\/[^\/]*$/, "", par); sub(/.*\//, "", par) }
-  prose = (bn == "SKILL.md" || bn == "AGENTS.md" || bn ~ /^CLAUDE.*\.md$/ || ((par == "agents" || par == "commands") && bn ~ /\.md$/))
-  agentf = (par == "agents" && bn ~ /\.md$/)
+  f = FILENAME   # scope flags from the shell's classify (given and resolved path, case-insensitive)
+  prose = (substr(CL[f], 1, 1) == "1"); agentf = (substr(CL[f], 2, 1) == "1")
   fmst = 0; isag = 0; hast = 0; w1 = w2 = w3 = w4 = w5 = ""
 }
 {
@@ -203,7 +255,7 @@ FNR == 1 {
 }
 END { if (f != "") endfile() }
 AWK
-ALINT_MAP="$TMP/map"; export ALINT_MAP
+ALINT_CLS="$TMP/cls"; export ALINT_CLS
 each awk -v hid="$hid" -f "$TMP/lint.awk" >> "$TMP/found" 2>/dev/null \
   || { echo 'marvin-agentic-lint: the scan failed' >&2; exit 2; }
 
@@ -237,7 +289,8 @@ def parse(text):
     D.scanstring = pstr   # object keys: JSONObject calls the module's scanstring
     c = type('Ctx', (), {})()
     c.strict = True; c.object_hook = None; c.object_pairs_hook = hook; c.memo = NoMemo()
-    c.parse_float = float; c.parse_int = int; c.parse_constant = {'NaN': 0, 'Infinity': 0, '-Infinity': 0}.__getitem__
+    c.parse_int = lambda s: 0   # numbers are never judged: no big int is built (quadratic on python <= 3.10)
+    c.parse_float = lambda s: 0.0; c.parse_constant = {'NaN': 0, 'Infinity': 0, '-Infinity': 0}.__getitem__
     c.parse_object = D.JSONObject; c.parse_array = D.JSONArray; c.parse_string = pstr
     scan = S.py_make_scanner(c)   # the pure-Python scanner, so every string goes through pstr
     w = D.WHITESPACE.match
@@ -265,18 +318,21 @@ def pinned(s, objpin):
     if any(not pin(x) for x in rs):
         return False
     return bool(rs) or objpin
-def sources(v, emit):
+def sources(v, emit, pos=False):   # pos: a source object (under source/repository, or typed by a bare source)
     if isinstance(v, Obj):
+        pos = pos or any(k == 'source' and isinstance(x, P) and '/' not in x for k, x in v)
         rk = [(k, x) for k, x in v if k in ('ref', 'tag', 'sha', 'commit')]
         ok = all((pin(x) if k in ('ref', 'tag') else isinstance(x, str) and SHA.match(x) is not None) for k, x in rk)
         for k, x in v:
-            if k in META or k in ('ref', 'tag', 'sha', 'commit'):
+            if k in ('ref', 'tag', 'sha', 'commit'):
                 continue
-            if isinstance(x, P) and (k == 'repo' or (k == 'url' and GIT.search(x))):
+            if k in META and not (k == 'repository' and isinstance(x, Obj)):
+                continue
+            if isinstance(x, P) and (k == 'repo' or (k == 'url' and (pos or GIT.search(x)))):
                 if not ok or not pinned(x, bool(rk)):
                     emit(x.ln, 'unpinned-source')
             else:
-                sources(x, emit)
+                sources(x, emit, k in ('source', 'repository'))
     elif isinstance(v, list):
         for x in v:
             sources(x, emit)
@@ -299,6 +355,22 @@ def settings(v, emit):
             emit(v.ln, 'bypass-permissions')
         if 'anthropic_base_url' in v.lower():
             emit(v.ln, 'base-url-override')
+HIDDEN = (('hidden-unicode', re.compile('[\u00ad\u200b-\u200d\u2060-\u2064\ufeff]')),
+          ('bidi', re.compile('[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]')),
+          ('tag-chars', re.compile('[\U000e0000-\U000e007f]')),
+          ('control-char', re.compile('[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]')))
+def hidden(v, emit):   # the byte rules again, on every decoded key and string (a \u escape hides nothing)
+    if isinstance(v, Obj):
+        for k, x in v:
+            hidden(k, emit)
+            hidden(x, emit)
+    elif isinstance(v, list):
+        for x in v:
+            hidden(x, emit)
+    elif isinstance(v, P):
+        for rule, rx in HIDDEN:
+            if rx.search(v):
+                emit(v.ln, rule)
 def main():
     sys.setrecursionlimit(4000)
     for arg in sys.argv[1:]:
@@ -309,6 +381,7 @@ def main():
             with open(alias, 'rb') as fh:
                 doc = parse(fh.read().decode('utf-8'))
             (sources if kind == 'pin' else settings)(doc, emit)
+            hidden(doc, emit)
         except Exception:   # unreadable, not UTF-8, not JSON, too deep: one finding, never the content
             found = ['%s:1 json-unparsed' % alias]
         for line in found:
