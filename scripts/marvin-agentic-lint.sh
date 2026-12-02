@@ -26,8 +26,10 @@
 #                        [A-Za-z0-9+/=]); secret:<id> (scripts/lib/secret-patterns.txt)
 #   SKILL.md, agents/*.md, commands/*.md, CLAUDE*.md, AGENTS.md
 #                        runtime-fetch (a URL plus a fetch/follow/read/load/download/open/curl/wget/visit/
-#                        navigate verb or an upper-case GET on the same line; a bare URL is clean); pipe-shell
-#                        (curl|wget piped to a shell, python, node or perl, or run through sh <(…) / sh -c "$(…)");
+#                        navigate verb or an upper-case GET on the same line; a bare URL is clean; also an
+#                        `npx <pkg>` with no version or @latest, a7); pipe-shell
+#                        (curl|wget piped to a shell, python, node or perl, or run through sh <(…) / sh -c "$(…)";
+#                        an `env [-opts] [VAR=v]` before the shell is no disguise, a7);
 #                        auto-prereq (a package install with no confirm/ask/approval/consent/yes-no wording on
 #                        it or on the 5 non-blank lines before it — the list item or step that gates it)
 #   agents/*.md, .claude/agents/*.md   agent-no-tools (an agent definition — frontmatter with name: — that
@@ -259,6 +261,33 @@ cat > "$TMP/lint.awk" <<'AWK'
 function bytes(s,   p, n, i, o) { n = split(s, p, "."); o = ""; for (i = 1; i <= n; i++) o = o sprintf("%c", p[i] + 0); return o }
 function anyof(s, A, n,   i) { for (i = 1; i <= n; i++) if (index(s, A[i])) return 1; return 0 }
 function out(r) { print f ":" FNR " " r }
+# npx_pkgbad(tok) — 1 when tok is an npm package spec with no version or with @latest (a fetch of whatever is newest)
+function npx_pkgbad(t,   u, k) {
+  gsub(/^["'`]+|["'`,;.)]+$/, "", t)
+  if (t !~ /^(@[a-z0-9._~-]+\/)?[a-z0-9][a-z0-9._~-]*(@[^ \t]*)?$/) return 0   # not a package spec (a path, a <placeholder>, a $VAR)
+  u = t; if (substr(u, 1, 1) == "@") u = substr(u, index(u, "/") + 1)
+  k = index(u, "@")
+  return (k == 0 || substr(u, k + 1) == "" || substr(u, k + 1) == "latest")
+}
+# npx_fetch(line) — 1 when an npx command on the (lower-cased) line names a package with no version or @latest;
+# flags are skipped, -p/--package=<spec> are package specs too, and once one was named the next word is its command
+function npx_fetch(s,   n, a, i, t, want, named) {
+  while (match(s, "(^|[^a-z0-9_./-])npx[ \t]+")) {
+    s = substr(s, RSTART + RLENGTH)
+    n = split(s, a, /[ \t]+/); want = 0; named = 0
+    for (i = 1; i <= n; i++) {
+      t = a[i]
+      if (t == "") continue
+      if (want) { want = 0; named = 1; if (npx_pkgbad(t)) return 1; continue }
+      if (t == "-p" || t == "--package") { want = 1; continue }
+      if (t ~ /^--package=/) { named = 1; if (npx_pkgbad(substr(t, 11))) return 1; continue }
+      if (t ~ /^-/) continue
+      if (!named && npx_pkgbad(t)) return 1
+      break
+    }
+  }
+  return 0
+}
 function endfile() { if (agentf && isag && !hast) print f ":1 agent-no-tools" }
 BEGIN {
   while ((getline ml < ENVIRON["ALINT_CLS"]) > 0) { t = index(ml, "\t"); CL[substr(ml, 1, t - 1)] = substr(ml, t + 1) }
@@ -291,14 +320,19 @@ FNR == 1 {
   }
   # every line is live: no fence or code block exempts anything (a4, C-D6)
   if (line ~ b64) out("base64-run")
+  rfd = 0
   if (prose && l ~ /https?:\/\//) {
     t = l; gsub(/https?:\/\/[^ \t)>"'<]*/, " ", t)
     tu = line; gsub(/[Hh][Tt][Tt][Pp][Ss]?:\/\/[^ \t)>"'<]*/, " ", tu)
-    if (t ~ VERB || tu ~ /(^|[^A-Za-z])GET([^A-Za-z]|$)/) out("runtime-fetch")
+    if (t ~ VERB || tu ~ /(^|[^A-Za-z])GET([^A-Za-z]|$)/) { out("runtime-fetch"); rfd = 1 }
   }
+  if (prose && !rfd && l ~ /npx/ && npx_fetch(l)) out("runtime-fetch")   # npx <pkg> with no version or @latest (a7)
   if (prose) {
-    if (l ~ /(^|[^a-z])(curl|wget)[^|]*\|[ \t]*(sudo[ \t]+(-[a-z]+[ \t]+)*)?((ba|z|k|da)?sh|python3?|node|perl)([^a-z]|$)/) out("pipe-shell")
-    else if (l ~ /(^|[^a-z])(ba|z|k|da)?sh[ \t]+(-[a-z]+[ \t]+)*["']?(<\(|\$\()[ \t]*(curl|wget)([^a-z]|$)/) out("pipe-shell")
+    le = l   # `env [-opt|VAR=val]…` in front of a command is no disguise: judge the line without it (a7)
+    while (match(le, /(^|[^a-z0-9_.-])env[ \t]+((-[a-z-]*|[a-z_][a-z0-9_]*=[^ \t]*)[ \t]+)*/))
+      le = substr(le, 1, RSTART - 1) (substr(le, RSTART, 1) == "e" ? "" : substr(le, RSTART, 1)) substr(le, RSTART + RLENGTH)
+    if (le ~ /(^|[^a-z])(curl|wget)[^|]*\|[ \t]*(sudo[ \t]+(-[a-z]+[ \t]+)*)?((ba|z|k|da)?sh|python3?|node|perl)([^a-z]|$)/) out("pipe-shell")
+    else if (le ~ /(^|[^a-z])(ba|z|k|da)?sh[ \t]+(-[a-z]+[ \t]+)*["']?(<\(|\$\()[ \t]*(curl|wget)([^a-z]|$)/) out("pipe-shell")
     inst = (l ~ /(^|[^a-z0-9_.-])(pip3?|pipx|npm|pnpm|yarn|bun|brew|apt|apt-get|gem|cargo|go|uv)[ \t]+(install|add)([ \t]|$)/ || l ~ /(^|[^a-z0-9_.-])p?npm[ \t]+i([ \t]|$)/ || l ~ /(^|[^a-z])npx[ \t]+(-y|--yes)([ \t]|$)/)
     if (inst && l !~ CONF && w1 !~ CONF && w2 !~ CONF && w3 !~ CONF && w4 !~ CONF && w5 !~ CONF) out("auto-prereq")
     if (line ~ /[^ \t]/) { w5 = w4; w4 = w3; w3 = w2; w2 = w1; w1 = l }
