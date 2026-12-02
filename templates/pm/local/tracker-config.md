@@ -37,7 +37,7 @@ updated: 2026-01-31
 ---
 ```
 
-Body follows `ticket-filing.md`: `## Scope / ## DoD` (defects use the repro template), then `## Comments`.
+Body follows `intake-guide.md` (*Description templates*): `## Scope / ## DoD` (defects use the repro template), then `## Comments`.
 
 ## Native field usage
 
