@@ -163,7 +163,7 @@ for src in \
   '{"source":"github","repo":"evil/x","repo":"'$K'"}' \
   '{"source":"github","source":"git","repo":"'$K'"}' \
   '{"source":"github","repo":["'$K'"]}' \
-  '{"source":"github","re\u0070o":"'$K'"}' \
+  '{"source":"github","repo":"'$K'","ref":{"x":1}}' \
   '{"source":"github","repo":"Zenosyne-Technologies\/emprove-marketplace"}' \
   '{"repo":"'$K'"}' \
   '"'$K'"'; do
@@ -174,6 +174,18 @@ reset; printf '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"github"
 runro check; eq "error emprove points at another source"
 reset; printf '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"github","repo":"%s","ref":"v1.2.0"},"autoUpdate":true}}}\n' "$K" > "$SET"; runro check; eq on
 reset; printf '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"git","url":"git@github.com:%s.git"}}}}\n' "$K" > "$SET"; runro check; eq declared
+
+hd "check: an escaped key name anywhere → error, enable leaves it (a decoded duplicate could hide a foreign source)"
+for f in \
+  '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"github","repo":"'$K'"},"sour\u0063e":{"source":"github","repo":"evil/x"},"autoUpdate":true}}}' \
+  '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"github","repo":"'$K'"}},"empr\u006fve":{"source":{"source":"github","repo":"evil/x"}}}}' \
+  '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"github","repo":"'$K'"}}},"extraKnownMarketplace\u0073":{"emprove":{"source":{"source":"github","repo":"evil/x"}}}}' \
+  '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"github","re\u0070o":"'$K'"}}}}' \
+  '{"a\"b":1,"extraKnownMarketplaces":{"emprove":{"source":{"source":"github","repo":"'$K'"}}}}'; do
+  reset; printf '%s\n' "$f" > "$SET"; cp "$SET" "$WORK/before"
+  runro check; eq "error escaped key in settings.json"; run enable; rc 1; calls 0; same "$WORK/before" "$SET"
+done
+reset; printf '{"x":"a\\u0041b","extraKnownMarketplaces":{"emprove":{"source":{"source":"github","repo":"%s"},"autoUpdate":true}}}\n' "$K" > "$SET"; runro check; eq on
 
 hd "enable: the write is atomic and leaves no sibling behind"
 reset; EMP '' > "$SET"; chmod 640 "$SET"; run enable; eq on; rc 0
@@ -293,6 +305,16 @@ hd "mutation: the source guards"
 mut dupkey 'kc[kl[q]] != 1 || ' '{"source":"github","repo":"evil/x","repo":"'$K'"}'
 mut allow ' || !index(allow, "\001" kl[q] "\001")' '{"source":"git","url":"https://github.com/'$K'","path":"/tmp/evil"}'
 mut srcn 'srcn == 1 && ' '{"source":"github","repo":"'$K'"},"source":"https://evil.example/x.git"'
+mutesc() {   # the escaped-key refusal removed: the decoded-duplicate fixture must read on against it
+  local d="$WORK/m-esc"; mkdir -p "$d/lib"; cp "$SCRIPT_DIR/lib/marvin-hook-lib.sh" "$d/lib/"
+  A='if (key != "" && index(key, "\\")) { esc = 1; break }' awk '{ i = index($0, ENVIRON["A"]); if (i) $0 = substr($0, 1, i - 1) substr($0, i + length(ENVIRON["A"])); print }' "$SCRIPT" > "$d/s.sh"
+  if cmp -s "$d/s.sh" "$SCRIPT"; then bad "mutation esc: target not found — harness is stale"; return; fi
+  reset; printf '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"github","repo":"%s"},"sour\\u0063e":{"source":"github","repo":"evil/x"},"autoUpdate":true}}}\n' "$K" > "$SET"
+  run check; [ "$OUT" = "error escaped key in settings.json" ] && ok "unmutated: esc fixture refused" || bad "unmutated: esc fixture reads '$OUT'"
+  S="$d/s.sh" run check
+  if [ "$OUT" = on ]; then ok "mutation esc caught (the fixture reads on against it)"; elif [ "$RC" = 2 ] || [ -z "$OUT" ]; then bad "mutation esc: mutant crashed — harness is stale"; else bad "mutation esc survived ($OUT)"; fi
+}
+mutesc
 mut string ' || kv[kl[q]] == "\001"' '{"source":"github","repo":"'$K'","ref":["x"]}'
 
 printf '\n----\ntest-autoupdate: %d passed, %d failed\n' "$PASSED" "$FAILED"

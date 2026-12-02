@@ -12,7 +12,8 @@
 #   error <reason>      the file is not well-formed JSON (comments and trailing commas count), it or .claude is a
 #                       symlink (never followed), autoUpdate is not a boolean or is given twice, the emprove entry's
 #                       source is not exactly Zenosyne-Technologies/emprove-marketplace (one source object, each key
-#                       once: github + repo, or git/url + its github URL, ref optional), or the CLI failed
+#                       once: github + repo, or git/url + its github URL, ref optional), a key name holds an escape
+#                       (Claude Code decodes it, so it could hide a second source or emprove), or the CLI failed
 # Exit: check 0 (2 on a usage error or a lib-load failure). enable 0 when the status afterwards is on; 1 on error,
 # the file left byte-identical; 3 on off, untouched; 2 on a usage error.
 # enable: absent -> run "$MARVIN_CLAUDE" plugin marketplace add … --scope project --json in the root (its output goes
@@ -34,7 +35,7 @@ REPO=Zenosyne-Technologies/emprove-marketplace
 KEY=extraKnownMarketplaces.emprove
 
 status() {
-  local doc pr emp n last
+  local doc pr emp n last src wrc
   # a symlinked file or .claude dir could point outside the project (even at user settings): refuse, never follow
   if [ -L "$root/.claude" ] || [ -L "$file" ]; then echo "error settings.json is a symlink"; return; fi
   [ -f "$file" ] || { echo absent; return; }
@@ -42,7 +43,9 @@ status() {
   # members at the root walks the whole object: a comment, a trailing comma or a truncation fails it; walk then
   # refuses any text after the root object
   printf '%s\n' "$doc" | mh_json members "" >/dev/null 2>&1 || { echo "error unreadable settings.json"; return; }
-  pr=$(printf '%s\n' "$doc" | walk probe) || { echo "error unreadable settings.json"; return; }
+  pr=$(printf '%s\n' "$doc" | walk probe); wrc=$?
+  [ "$wrc" = 3 ] && { echo "error escaped key in settings.json"; return; }   # Claude Code would decode it; never guess
+  [ "$wrc" = 0 ] || { echo "error unreadable settings.json"; return; }
   read -r emp n last src <<EOF
 $pr
 EOF
@@ -72,6 +75,7 @@ walk() {
         while (i <= n) { c = substr(s, i, 1); if (c == "\\") { v = v substr(s, i, 2); i += 2; continue } if (c == "\"") break; v = v c; i++ }
         j = i + 1; while (j <= n && index(" \t\r\n", substr(s, j, 1))) j++
         key = (substr(s, j, 1) == ":") ? v : ""
+        if (key != "" && index(key, "\\")) { esc = 1; break }   # an escaped key name: refused, never decoded
         if (key == "autoUpdate" && depth == 3 && path[2] == "extraKnownMarketplaces" && path[3] == "emprove") {
           j++; while (j <= n && index(" \t\r\n", substr(s, j, 1))) j++
           c = substr(s, j, 1)
@@ -99,6 +103,7 @@ walk() {
       if (c == "}" || c == "]") { depth--; key = ""; if (depth == 0) closed = 1; continue }
       if (!index(" \t\r\n:", c)) key = ""
     }
+    if (esc) exit 3
     if (trail) exit 2
     if (mode == "probe") {
       # the source names the kit marketplace the way Claude Code reads it: exactly one source object, every
