@@ -10,7 +10,8 @@
 #   declared            declared without autoUpdate
 #   absent              no settings file, or no emprove entry in it
 #   error <reason>      the file is not well-formed JSON (comments and trailing commas count), it or .claude is a
-#                       symlink (never followed), autoUpdate is not a boolean or is given twice, or the CLI failed
+#                       symlink (never followed), autoUpdate is not a boolean or is given twice, the emprove entry's
+#                       source is not Zenosyne-Technologies/emprove-marketplace, or the CLI failed
 # Exit: check 0 (2 on a usage error or a lib-load failure). enable 0 when the status afterwards is on; 1 on error,
 # the file left byte-identical; 3 on off, untouched; 2 on a usage error.
 # enable: absent -> run "$MARVIN_CLAUDE" plugin marketplace add … --scope project --json in the root (its output goes
@@ -41,10 +42,11 @@ status() {
   # refuses any text after the root object
   printf '%s\n' "$doc" | mh_json members "" >/dev/null 2>&1 || { echo "error unreadable settings.json"; return; }
   pr=$(printf '%s\n' "$doc" | walk probe) || { echo "error unreadable settings.json"; return; }
-  read -r emp n last <<EOF
+  read -r emp n last src <<EOF
 $pr
 EOF
   [ "$emp" = 1 ] || { echo absent; return; }
+  [ "$src" = 1 ] || { echo "error emprove points at another source"; return; }   # never auto-update a foreign source
   [ "$n" = 0 ] && { echo declared; return; }
   [ "$n" = 1 ] || { echo "error duplicate autoUpdate keys"; return; }
   case "$last" in true) echo on ;; false) echo off ;; *) echo "error autoUpdate is not a boolean" ;; esac
@@ -57,7 +59,7 @@ EOF
 # insert (stdin: the file then one \001 sentinel byte, so a missing or present final newline survives the record
 # split) prints the file with "autoUpdate": true added as that object's first member, in the file's own indentation.
 walk() {
-  awk -v mode="$1" '
+  awk -v mode="$1" -v want="$REPO" '
   { s = s $0 "\n" }
   END {
     n = length(s); depth = 0; key = ""; at = 0; emp = 0; cnt = 0; last = ""
@@ -76,16 +78,25 @@ walk() {
           else { raw = ""; while (j <= n && !index(",}] \t\r\n", substr(s, j, 1))) { raw = raw substr(s, j, 1); j++ } }
           cnt++; last = raw
         }
+        if (depth == 4 && path[2] == "extraKnownMarketplaces" && path[3] == "emprove" && path[4] == "source" && (key == "repo" || key == "url")) {
+          j++; while (j <= n && index(" \t\r\n", substr(s, j, 1))) j++
+          if (substr(s, j, 1) == "\"") { src = ""; j++; while (j <= n && substr(s, j, 1) != "\"") { src = src substr(s, j, 1); j++ } srcs = srcs " " src }
+        }
         continue
       }
       if (c == "{" || c == "[") { depth++; path[depth] = key; key = ""
-        if (c == "{" && depth == 3 && path[2] == "extraKnownMarketplaces" && path[3] == "emprove") { at = i; emp = 1; cnt = 0; last = "" }
+        if (c == "{" && depth == 3 && path[2] == "extraKnownMarketplaces" && path[3] == "emprove") { at = i; emp = 1; cnt = 0; last = ""; srcs = "" }
         continue }
       if (c == "}" || c == "]") { depth--; key = ""; if (depth == 0) closed = 1; continue }
       if (!index(" \t\r\n:", c)) key = ""
     }
     if (trail) exit 2
-    if (mode == "probe") { printf "%d %d %s\n", emp, cnt, (last == "" ? "-" : last); exit 0 }
+    if (mode == "probe") {
+      # the source names the kit marketplace: github repo, or a git URL of it (case-insensitive, optional .git)
+      ok = 0; m = split(srcs, sv, " ")
+      for (q = 1; q <= m; q++) { u = tolower(sv[q]); sub(/\.git$/, "", u); sub(/\/$/, "", u)
+        if (u == tolower(want) || u == "https://github.com/" tolower(want) || u == "git@github.com:" tolower(want)) ok = 1 }
+      printf "%d %d %s %d\n", emp, cnt, (last == "" ? "-" : last), ok; exit 0 }
     if (!at) exit 1
     j = at + 1; while (j <= n && index(" \t\r", substr(s, j, 1))) j++
     empty = (substr(s, j, 1) == "}")

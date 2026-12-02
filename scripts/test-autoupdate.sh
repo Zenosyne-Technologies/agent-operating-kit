@@ -37,7 +37,7 @@ case "$STUB_MODE" in
   fail) printf '{"half":' > "$f"; echo "network unreachable"; exit 1 ;;
   noop) echo '{"ok":true}'; exit 0 ;;
   esc) printf '\033[31mred\033[0m\n'; exit 1 ;;
-  false) mkdir -p .claude; printf '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"github","repo":"x/y"},"autoUpdate":false}}}\n' > "$f"; exit 0 ;;
+  false) mkdir -p .claude; printf '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"github","repo":"Zenosyne-Technologies/emprove-marketplace"},"autoUpdate":false}}}\n' > "$f"; exit 0 ;;
 esac
 mkdir -p .claude
 if [ -f "$f" ] && grep -q project-codeguard "$f"; then
@@ -124,7 +124,7 @@ reset; EMP ',
       "autoUpdate": false' > "$SET"; cp "$SET" "$WORK/before"; runro check; eq "error duplicate autoUpdate keys"; run enable; rc 1; same "$WORK/before" "$SET"
 
 hd "check: the last emprove object wins"
-reset; printf '{"extraKnownMarketplaces":{"emprove":{"autoUpdate":true},"emprove":{"source":{}}}}\n' > "$SET"; runro check; eq declared
+reset; printf '{"extraKnownMarketplaces":{"emprove":{"autoUpdate":true},"emprove":{"source":{"source":"github","repo":"Zenosyne-Technologies/emprove-marketplace"}}}}\n' > "$SET"; runro check; eq declared
 
 hd "symlinked settings file or .claude dir → error, target untouched"
 reset; mkdir -p "$WORK/elsewhere"; EMP '' > "$WORK/elsewhere/settings.json"; cp "$WORK/elsewhere/settings.json" "$WORK/before"
@@ -143,6 +143,13 @@ for tail in ' xx' ' // c' ' {}'; do
   reset; printf '%s%s\n' "$(EMP '')" "$tail" > "$SET"; cp "$SET" "$WORK/before"; runro check; eq "error unreadable settings.json"
   run enable; rc 1; calls 0; same "$WORK/before" "$SET"
 done
+
+hd "check: emprove pointing at another source → error, enable never turns it on"
+for src in '{ "source": "github", "repo": "evil/emprove-marketplace" }' '{ "source": "url", "url": "https://evil.example/m.git" }' '{}'; do
+  reset; printf '{\n  "extraKnownMarketplaces": {\n    "emprove": {\n      "source": %s,\n      "autoUpdate": true\n    }\n  }\n}\n' "$src" > "$SET"
+  cp "$SET" "$WORK/before"; runro check; eq "error emprove points at another source"; run enable; rc 1; calls 0; same "$WORK/before" "$SET"
+done
+reset; printf '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"git","url":"https://github.com/Zenosyne-Technologies/emprove-marketplace.git"},"autoUpdate":true}}}\n' > "$SET"; runro check; eq on
 
 hd "check: user-scope entry does not count"
 reset; EMP ',
@@ -173,8 +180,8 @@ hd "enable: declared, compact one-line file → on"
 reset; printf '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"github","repo":"Zenosyne-Technologies/emprove-marketplace"}}},"model":"x"}\n' > "$SET"
 run enable; eq on; rc 0; grep -q '"model":"x"' "$SET" && ok "other key kept" || bad "other key lost"
 
-hd "enable: declared, empty emprove object → on"
-reset; printf '{\n  "extraKnownMarketplaces": {\n    "emprove": {}\n  }\n}\n' > "$SET"; run enable; eq on; rc 0
+hd "enable: an empty emprove object has no source → error, untouched"
+reset; printf '{\n  "extraKnownMarketplaces": {\n    "emprove": {}\n  }\n}\n' > "$SET"; cp "$SET" "$WORK/before"; run enable; eq "error emprove points at another source"; rc 1; same "$WORK/before" "$SET"
 
 hd "enable: an emprove key elsewhere is not the target"
 reset; printf '{\n  "enabledPlugins": { "marvin@emprove": true },\n  "x": { "emprove": { "a": 1 } },\n  "extraKnownMarketplaces": {\n    "emprove": {\n      "source": { "source": "github", "repo": "Zenosyne-Technologies/emprove-marketplace" }\n    }\n  }\n}\n' > "$SET"
