@@ -116,7 +116,8 @@ export const UNTRUSTED_BRIEF = '[untrusted] '
  * @returns The label, the opening fence, the text (newline-terminated) and the closing fence.
  */
 export const asData = (text: string): string => {
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map(run => run.length))
+  let longest = 0
+  for (const run of text.match(/`+/g) ?? []) longest = Math.max(longest, run.length)
   const fence = '`'.repeat(Math.max(3, longest + 1))
   return `${DATA_LABEL}\n${fence}\n${text.endsWith('\n') ? text : `${text}\n`}${fence}`
 }

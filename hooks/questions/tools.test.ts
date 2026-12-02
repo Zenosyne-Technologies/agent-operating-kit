@@ -263,3 +263,20 @@ test('tools: list marks untrusted brief', async ($, on) => {
   expect(rows[1].trusted).toBe(false)
   expect(rows[1].brief).toBe(`[untrusted] ${ASK.brief}`)
 })
+
+test('tools: get survives a context with 300k backtick runs', async ($, on) => {
+  const w = new World()
+  await start($, w, on)
+  const context = '`a'.repeat(300000)
+  expect(JSON.parse((await call($, OPEN, { ...ASK, context })).result)).toEqual({ q: 1 })
+
+  const got = await call($, GET, { q: 1 })
+  expect(got.deny).toBeUndefined()
+  const lines = got.result.split('\n')
+  expect(lines[0]).toBe('trusted: true')
+  expect(lines[1]).toBe(LABEL)
+  expect(lines[2].length).toBeGreaterThan(1)
+  expect(lines[2]).toMatch(/^`+$/)
+  expect(lines[lines.length - 1]).toBe(lines[2])
+  expect(lines.filter(l => l === lines[2])).toHaveLength(2)
+})
