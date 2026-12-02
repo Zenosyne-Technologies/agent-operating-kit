@@ -36,6 +36,7 @@ f=.claude/settings.json
 case "$STUB_MODE" in
   fail) printf '{"half":' > "$f"; echo "network unreachable"; exit 1 ;;
   noop) echo '{"ok":true}'; exit 0 ;;
+  false) mkdir -p .claude; printf '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"github","repo":"x/y"},"autoUpdate":false}}}\n' > "$f"; exit 0 ;;
 esac
 mkdir -p .claude
 if [ -f "$f" ] && grep -q project-codeguard "$f"; then
@@ -109,6 +110,13 @@ hd "check: malformed → error"
 reset; printf '{"extraKnownMarketplaces": {' > "$SET"; runro check; eq "error unreadable settings.json"; rc 0
 reset; printf '' > "$SET"; runro check; eq "error unreadable settings.json"; rc 0
 
+hd "check: autoUpdate not a boolean → error, enable leaves it"
+for v in null 1 '"yes"' '{}'; do
+  reset; EMP ",
+      \"autoUpdate\": $v" > "$SET"; cp "$SET" "$WORK/before"; runro check; eq "error autoUpdate is not a boolean"; rc 0
+  run enable; rc 1; same "$WORK/before" "$SET"
+done
+
 hd "check: user-scope entry does not count"
 reset; EMP ',
       "autoUpdate": true' > "$CFG/settings.json"; runro check; eq absent; rc 0
@@ -171,6 +179,10 @@ reset; rm -rf "$P/.claude"; STUB_MODE=fail; run enable; rc 1; [ ! -e "$SET" ] &&
 hd "enable: cli succeeds but declares nothing → error, file untouched"
 reset; printf '%s\n' "$CG" > "$SET"; cp "$SET" "$WORK/before"; STUB_MODE=noop
 run enable; eq "error not declared after cli"; rc 1; same "$WORK/before" "$SET"
+
+hd "enable: cli writes autoUpdate false → error, file restored"
+reset; printf '%s\n' "$CG" > "$SET"; cp "$SET" "$WORK/before"; STUB_MODE=false
+run enable; eq "error cli declared autoUpdate false"; rc 1; same "$WORK/before" "$SET"
 
 hd "enable: cli missing → exit 1, file untouched"
 reset; printf '%s\n' "$CG" > "$SET"; cp "$SET" "$WORK/before"

@@ -9,7 +9,8 @@
 #   off                 declared with autoUpdate false — the project's own choice, never changed
 #   declared            declared without autoUpdate
 #   absent              no settings file, or no emprove entry in it
-#   error <reason>      the file is not well-formed JSON (comments and trailing commas count), or the CLI failed
+#   error <reason>      the file is not well-formed JSON (comments and trailing commas count), autoUpdate is not a
+#                       boolean, or the CLI failed
 # Exit: check 0 (2 on a usage error or a lib-load failure). enable 0 when the status afterwards is on; 1 on error,
 # the file left byte-identical; 3 on off, untouched; 2 on a usage error.
 # enable: absent -> run "$MARVIN_CLAUDE" plugin marketplace add … --scope project --json in the root (its output goes
@@ -35,8 +36,12 @@ status() {
   # members at the root walks the whole object: a comment, a trailing comma or a truncation fails it
   printf '%s\n' "$doc" | mh_json members "" >/dev/null 2>&1 || { echo "error unreadable settings.json"; return; }
   printf '%s\n' "$doc" | mh_json members "$KEY" >/dev/null 2>&1 || { echo absent; return; }
-  au=$(printf '%s\n' "$doc" | mh_json get "$KEY.autoUpdate" 2>/dev/null) || { echo declared; return; }
-  case "$au" in true) echo on ;; false) echo off ;; *) echo declared ;; esac
+  if ! au=$(printf '%s\n' "$doc" | mh_json get "$KEY.autoUpdate" 2>/dev/null); then
+    # absent, or an object: an object is not "absent", and inserting a second autoUpdate would hide it
+    printf '%s\n' "$doc" | mh_json members "$KEY.autoUpdate" >/dev/null 2>&1 && { echo "error autoUpdate is not a boolean"; return; }
+    echo declared; return
+  fi
+  case "$au" in true) echo on ;; false) echo off ;; *) echo "error autoUpdate is not a boolean" ;; esac
 }
 
 # insert_autoupdate — stdin: the settings file followed by one \001 sentinel byte (so a missing or present final
@@ -105,7 +110,7 @@ if [ "$st" = absent ]; then
   sed 's/^/cli: /' "$tmp/cli" >&2
   [ "$crc" = 0 ] || fail "cli exit $crc"
   st=$(status)
-  case "$st" in on|declared) ;; off) restore; echo off; exit 3 ;; *) fail "not declared after cli" ;; esac
+  case "$st" in on|declared) ;; off) fail "cli declared autoUpdate false" ;; *) fail "not declared after cli" ;; esac
 fi
 
 if [ "$st" = declared ]; then
