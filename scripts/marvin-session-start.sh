@@ -106,6 +106,7 @@ is_semver "$plugin_version" || plugin_version=""
 # ── 4. this project's kit_version, from .marvin/PROJECT-INFO.md frontmatter ──────────────────
 # A symlinked PROJECT-INFO.md is refused (treated as unknown) before it is ever read.
 kit_version=""
+plugin_autoupdate=off
 project_info="$marvin_dir/PROJECT-INFO.md"
 # [ -f ] alone accepts only a regular file (never a FIFO, device, or directory); combined with the
 # ! -L check above it also rejects a symlink, so only a genuine on-disk regular file is read.
@@ -154,6 +155,10 @@ if [ ! -L "$project_info" ] && [ -f "$project_info" ]; then
   fi
   raw=$(printf '%s\n' "$frontmatter" | grep -m1 '^kit_version:' | sed -E 's/^kit_version:[[:space:]]*//')
   kit_version=$(printf '%s' "$raw" | sed -E 's/^[[:space:]"'"'"']+//; s/[[:space:]"'"'"']+$//')
+  # plugin_autoupdate (AOS-374): exactly `on` (bare or in one pair of quotes) names the auto-update path below;
+  # absent, `off` or any other value keeps the plain message
+  au_raw=$(printf '%s\n' "$frontmatter" | grep -m1 '^plugin_autoupdate:' | sed -E 's/^plugin_autoupdate:[[:space:]]*//; s/[[:space:]]+$//')
+  case "$au_raw" in on|'"on"'|"'on'") plugin_autoupdate=on ;; esac
 fi
 is_semver "$kit_version" || kit_version=""
 
@@ -165,7 +170,12 @@ elif [ -n "$plugin_version" ] && [ "$kit_version" != "$plugin_version" ]; then
   if version_gt "$kit_version" "$plugin_version"; then
     status="Marvin: this project's install is v${kit_version}, newer than the plugin (v${plugin_version}) — update the plugin (claude plugin update marvin), don't run the upgrade skill."
   else
-    status="Marvin: this project's install is v${kit_version} but the plugin is v${plugin_version} — a newer Marvin is ready. To update safely: (1) finish the tasks running on this project; (2) start a new session once no agents are working on it; (3) run /marvin:upgrade-agent-os; (4) start a new session again so every change loads. Ask \"what's new\" (/marvin:whats-new) to hear what changed."
+    if [ "$plugin_autoupdate" = on ]; then
+      lead="Marvin updated itself to v${plugin_version} (this project's install is v${kit_version})."
+    else
+      lead="Marvin: this project's install is v${kit_version} but the plugin is v${plugin_version} — a newer Marvin is ready."
+    fi
+    status="${lead} To update safely: (1) finish the tasks running on this project; (2) start a new session once no agents are working on it; (3) run /marvin:upgrade-agent-os; (4) start a new session again so every change loads. Ask \"what's new\" (/marvin:whats-new) to hear what changed."
   fi
 fi
 if [ -n "$status" ]; then

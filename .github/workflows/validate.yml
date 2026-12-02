@@ -46,6 +46,8 @@ jobs:
         run: bash scripts/test-codex.sh
       - name: Run CodeGuard check tests
         run: bash scripts/test-codeguard.sh
+      - name: Run auto-update tests
+        run: bash scripts/test-autoupdate.sh
       - name: Run placeholder check tests
         run: bash scripts/test-placeholder-check.sh
       - name: Run docs-site build tests

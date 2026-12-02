@@ -4,3 +4,4 @@
 - band-expanded-render.png: Illustrative render (v0.3.1): the band expanded in place, tasks as tiles grouped running, waiting and done.
 - idle-expanded-render.png: Illustrative render (v0.3.1): the idle band expanded to the last epic's summary.
 - widget-render.png: Illustrative render (v0.3.1): the Marvin widget in the Claude desktop side panel, framing is a sketch.
+- agents-render.png: Illustrative render (v0.3.2): the agents pane, spend by tier in the header, a running tile with its Details open, planned tasks, and done runs with verdict chips under their gate strips.

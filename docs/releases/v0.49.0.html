@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="generator" content="marvin build-docs">
+<title>v0.49.0 — Plugin auto-update - Marvin</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="../index.html">Marvin</a>
+<a class="gh-link" href="https://github.com/Zenosyne-Technologies/agent-operating-kit">GitHub</a>
+</header>
+<div class="layout">
+<aside class="sidebar">
+<details class="toc">
+<summary>Contents</summary>
+<nav aria-label="Contents">
+<ul class="tree">
+<li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li><li><a href="../concepts/agentic-security.html">Agentic security</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li><li><a href="../mods/token-telemetry.html">Token telemetry</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.49.0.html" aria-current="page">v0.49.0</a><ul class="tree__headings"><li><a href="#release-upgrade">Upgrade</a></li><li><a href="#release-changes">Changes</a></li></ul></li><li><a href="../releases/v0.48.0.html">v0.48.0</a></li><li><a href="../releases/v0.47.0.html">v0.47.0</a></li><li><a href="../releases/v0.46.1.html">v0.46.1</a></li><li><a href="../releases/v0.46.0.html">v0.46.0</a></li></ul></li>
+</ul>
+</nav>
+</details>
+</aside>
+<main id="main">
+<h1 id="v0-49-0-plugin-auto-update">v0.49.0 — Plugin auto-update</h1>
+<p><strong>Consumers:</strong> run <code>/marvin:upgrade-agent-os</code> and answer its one auto-update question. After a yes, commit <code>.claude/settings.json</code>. See <code>upgrades/v0.49.0.md</code>.</p>
+<p><strong>Why.</strong> The architect asked for Marvin and its companion plugins to stay current without a manual <code>claude plugin update</code> in every project, using Claude Code's own marketplace auto-update rather than anything the kit runs itself, and for the token-telemetry companion to get a docs page (epic AOS-370).</p>
+<p><strong>What changed.</strong></p>
+<ul>
+<li><strong>The script (AOS-371).</strong> <code>scripts/marvin-autoupdate.sh check|enable</code> reads the project's <code>.claude/settings.json</code> and reports <code>on</code>, <code>off</code>, <code>declared</code>, <code>absent</code> or <code>error &lt;reason&gt;</code>. <code>enable</code> runs <code>claude plugin marketplace add … --scope project</code> only when <code>emprove</code> is absent, inserts <code>"autoUpdate": true</code> into the <code>emprove</code> object in the file's own indentation and line endings, keeps every other key, and re-checks. Any failure restores the backup. It never follows a symlink, refuses duplicate or non-boolean keys and text after the root object, and refuses an <code>emprove</code> entry whose source is not exactly the kit's: one source object, each key once, <code>github</code> with the kit repo or <code>git</code>/<code>url</code> with its GitHub URL, so no second value can ride along; a key name written with an escape is refused outright, since Claude Code would decode it into a key the check cannot see. The write is atomic (a random-named sibling renamed over the file).</li>
+<li><strong>The setting (AOS-372).</strong> <code>plugin_autoupdate: on | off</code> in <code>PROJECT-INFO.md</code>, after <code>security_rules</code>. Absent means not asked yet; an unknown value counts as <code>off</code>. The project-info skill, <code>/marvin:info</code> and the settings page agree.</li>
+<li><strong>Ask once (AOS-373).</strong> Install step 6f and upgrade step 4a ask <em>Turn on automatic updates for this project (Recommended)</em> · <em>Not now</em>. The question discloses that updates install without review or a signed-update check. A teammate is never asked; <code>off</code> is never re-asked; <code>on</code> is only checked. Both plans list the key, the command and GitHub as the network host.</li>
+<li><strong>The session message (AOS-374).</strong> With <code>plugin_autoupdate: on</code>, a newer plugin reads <em>Marvin updated itself to vX (this project's install is vY)</em>, followed by the same upgrade steps.</li>
+<li><strong>Token telemetry page (AOS-375).</strong> <code>site/mods/token-telemetry.html</code>: how it records, install, everyday commands, how Marvin uses it, and what happens without it.</li>
+<li><strong>Consumer guide (AOS-373).</strong> <code>agentic-skills.md</code> names the consented <code>emprove</code> entry as the one AST02/AST07 exception, so a consumer's security validator does not flag the kit's own recommended change.</li>
+<li><strong>Docs (AOS-376).</strong> The Upgrading page shows the automatic-updates path as a flow with its trade-off; the Agentic security page replaces AOS-361 with AOS-381; the marvin-progress page covers v0.3.2's agents pane with an illustrative render; <code>AGENTS.md</code> is a byte copy of <code>CLAUDE.md</code>, held by the docs test.</li>
+<li><strong>Site style (AOS-377).</strong> The site clears the Impeccable 4.13 design findings: no side-tab bars, glows or eyebrow labels, an 11px floor for small text, and Montserrat kept as the brand face through one ignore-value in <code>.impeccable/config.json</code>.</li>
+</ul>
+<p><strong>Decisions and deviations, flagged for the architect.</strong></p>
+<ul>
+<li><strong>Project scope only.</strong> The question writes the committed project setting, which the team inherits; a personal opt-in stays with <code>/plugin</code>.</li>
+<li><strong>Check errors write <code>off</code>.</strong> A <code>check</code> error on a first install writes <code>off</code>, which the upgrade never re-asks (as 6e does). A re-install keeps an existing key.</li>
+<li><strong>The session message keys on the setting only.</strong> The plugin is newer whichever way it arrived, so after a manual update the wording is slightly off at worst.</li>
+<li><strong>Parked (T1 R2-1).</strong> A hand-crafted file with a later non-object <code>emprove</code>, or a second root key, still reports <code>on</code>. It needs a crafted file and fails toward "not updated".</li>
+<li><strong>The token-telemetry page is screenshot-free.</strong> The plugin has no surface inside Claude Code, so <code>pages.json</code> gives it no <code>feature</code>.</li>
+<li><strong>AOS-361 is superseded:</strong> auto-update is now offered with consent and its trade-off stated.</li>
+</ul>
+<p><strong>Acceptance.</strong></p>
+<ul>
+<li><strong>Documentation (repo rule 10):</strong> README inventory rows for <code>scripts/marvin-autoupdate.sh</code> and <code>scripts/test-autoupdate.sh</code>, the suite count (24) and list; rule 8 lists "auto-update" in <code>CLAUDE.md</code> and <code>AGENTS.md</code>, now byte-identical; the PROJECT-INFO template, <code>site/settings-install.md</code>, the install, upgrade and project-info skills and <code>/marvin:info</code> carry <code>plugin_autoupdate</code>; the consumer guide <code>agentic-skills.md</code> is refreshed; the Upgrading, Agentic security, Token telemetry and marvin-progress pages are updated and regenerated.</li>
+<li><strong>Site (repo rule 11):</strong> (a) the automatic-updates flow is drawn on the Upgrading page, as no concept page covers updating; (b) no new in-Claude-Code surface: the token-telemetry page has none, and the marvin-progress page adds an illustrative v0.3.2 render, captioned as such; live shots stay in AOS-331.</li>
+<li><strong>Gates on <code>release/0.49.0</code></strong> (Claude Code 2.1.332): all 24 <code>scripts/test-*.sh</code> suites pass twice, normally and with SIGPIPE ignored (<code>trap '' PIPE</code>), test-autoupdate at 286 checks; <code>validate-kit.sh</code> (31 checks), <code>build-docs.sh --check</code>, <code>claude plugin validate .</code> (passed with warnings) and <code>claude plugin test .</code> (211 pass, 0 fail) pass. No migration script, so <code>mutate-migrations.sh</code> does not apply.</li>
+<li><strong>Live CLI seam:</strong> the real <code>claude plugin marketplace add Zenosyne-Technologies/emprove-marketplace --scope project --json</code> (2.1.332), run in a scratch repo against a temporary config holding the user-scope <code>emprove</code> registration, with the network denied: rc 0, "already on disk — declared in project settings", and <code>marvin-autoupdate.sh enable .</code> went <code>absent</code> → <code>on</code>, other keys kept; a re-run changed nothing. No user state was touched and nothing was downloaded.</li>
+<li><strong>Scratch install (repo rule 5):</strong> a <code>git init</code> repo with a stub CLI: <code>check</code> absent, a yes → <code>enable</code> on (one CLI call, other keys kept), re-run on with no CLI call; <code>autoUpdate: false</code> → exit 3 untouched; a commented file → exit 1 untouched; the session hook shows the new lead only with <code>plugin_autoupdate: on</code>.</li>
+<li><strong>Reviews:</strong> every story had completion and security validators. The whole-branch completion review failed once (the consumer guide still banned what the release recommends; the live CLI seam unverified) and passed after the fix and the live run. The whole-branch security review failed twice on the foreign-source check (a second <code>repo</code>/<code>url</code> riding along, then escaped key names Claude Code decodes) and passed at r3 across 14 hostile files checked against node's <code>JSON.parse</code>.</li>
+</ul>
+<p><strong>AOS-377 leftovers (not in this release).</strong> The home page grid background, em-dashes in already-released notes, the lifecycle diagram's small text, and the mods sketches on mobile.</p>
+<p><strong>Follow-ups.</strong></p>
+<ul>
+<li>Not yet filed: a check error or CLI failure at first install writes <code>off</code>, which is never asked again (the upgrade note says to delete the key); a re-ask path.</li>
+<li>Not yet filed: the token-telemetry 0.16 minimum is stated, not enforced; an optional dashboard screenshot for its page.</li>
+<li>Not yet filed: a hostile repo's <code>PROJECT-INFO.md</code> can make the session message say <em>updated itself</em> (cosmetic; the upgrade keeps its own gates).</li>
+<li>Not yet filed: crafted settings files that still read <code>on</code> while nothing would update (a later non-object <code>emprove</code> or second root key, text after over 1 MiB of whitespace): they fail toward "not updated".</li>
+<li>Not yet filed: no lock against two hand-run <code>enable</code>s at once; a read-only <code>.claude/</code> reports "restore failed" although the file was never touched.</li>
+<li>Not yet filed: re-run the live CLI check on each new Claude Code version (the seam is verified on 2.1.332 only).</li>
+<li>Filed: AOS-331 (live marvin-progress shots; the render's sample data names AOS-359 as a spike), AOS-359 (signed releases), AOS-381 (release revocation).</li>
+</ul>
+<section class="release-block release-block--upgrade">
+<h2 id="release-upgrade">Upgrade</h2>
+<p>Consumer-facing: <strong>Marvin can keep itself current.</strong> One question turns on Claude Code's own plugin auto-update for the <code>emprove</code> marketplace (marvin, marvin-progress, token-telemetry). Map: <code>docs</code> site page <em>Upgrading → Automatic updates</em>.</p>
+<ul>
+<li>Update the plugin, then run <code>/marvin:upgrade-agent-os</code>. It asks once: <em>Turn on automatic updates for this project</em>. It never asks again, and never asks a teammate.</li>
+<li>A yes runs <code>bash &lt;plugin&gt;/scripts/marvin-autoupdate.sh enable .</code>, which adds <code>autoUpdate: true</code> under <code>extraKnownMarketplaces.emprove</code> in <code>.claude/settings.json</code>. Commit that file so the team gets it.</li>
+<li>The answer is stored as <code>plugin_autoupdate: on | off</code> in <code>.marvin/PROJECT-INFO.md</code>, after <code>security_rules</code>. Absent means not asked yet; any other value counts as <code>off</code>. To be asked again, delete that line and run the upgrade.</li>
+<li>Trade-off: a new release then installs without your review and without a signed-update check (AOS-359, AOS-381). Your repo's files still change only through this upgrade. Answer <em>Not now</em> to keep updating by hand.</li>
+<li><code>DISABLE_UPDATES</code>, <code>DISABLE_AUTOUPDATER</code> or <code>CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC</code> turns it off.</li>
+<li>An <code>emprove</code> entry that points at another source is reported as must-act and is never turned on.</li>
+<li>With it on, the session-start message reads <em>Marvin updated itself to vX</em>. The next step is still <code>/marvin:upgrade-agent-os</code>.</li>
+<li>The refreshed <code>.marvin/agents/agentic-skills.md</code> names this consented <code>emprove</code> entry as the one exception to AST02 and AST07.</li>
+<li>No migration script.</li>
+</ul>
+</section>
+<section class="release-block release-block--changes">
+<h2 id="release-changes">Changes</h2>
+<h3 id="changes-added">Added</h3>
+<ul>
+<li>Plugin auto-update, asked once by install and upgrade. A yes adds <code>autoUpdate: true</code> for the <code>emprove</code> marketplace to the committed <code>.claude/settings.json</code>, covering marvin, marvin-progress and token-telemetry.</li>
+<li><code>scripts/marvin-autoupdate.sh check|enable</code>: reports <code>on</code>, <code>off</code>, <code>declared</code>, <code>absent</code> or <code>error &lt;reason&gt;</code>. It merges the key without touching any other key, writes atomically, restores the file on any failure, and never follows a symlink.</li>
+<li><code>plugin_autoupdate: on | off</code> in <code>PROJECT-INFO.md</code>. Absent means not asked yet; an unknown value counts as <code>off</code>. <code>/marvin:info</code> reports it with the live status.</li>
+<li><code>scripts/test-autoupdate.sh</code>, the 24th suite, run by CI.</li>
+<li>Docs site: a <em>Token telemetry</em> page for the companion plugin, and an <em>Automatic updates</em> flow on the Upgrading page.</li>
+</ul>
+<h3 id="changes-changed">Changed</h3>
+<ul>
+<li>With auto-update on, the session-start message says <em>Marvin updated itself to vX</em>, followed by the same upgrade steps.</li>
+<li>Docs site clears the Impeccable 4.13 design findings: no side-tab bars, glows or eyebrow labels, and an 11px floor for small text. Montserrat stays as the brand face (AOS-377).</li>
+<li>Docs site: the marvin-progress page covers v0.3.2's agents pane, with an illustrative render.</li>
+<li><code>agentic-skills.md</code> names the consented <code>emprove</code> auto-update as the one AST02/AST07 exception; any other <code>autoUpdate: true</code> is a finding.</li>
+<li><code>AGENTS.md</code> is a byte copy of <code>CLAUDE.md</code>, and the docs test holds it so.</li>
+</ul>
+<h3 id="changes-security">Security</h3>
+<ul>
+<li>Only the kit's own <code>emprove</code> source counts, read as Claude Code reads it: one source object, each key once, the type deciding which key names the repo. Any other entry, or a settings key written with an escape, is refused and reported, never turned on.</li>
+<li>The question discloses that updates install without review or a signed-update check (AOS-359, AOS-381); the upgrade plan lists the key, the command and GitHub as its network host.</li>
+</ul>
+<h3 id="changes-action-needed">Action needed</h3>
+<ul>
+<li>Run <code>/marvin:upgrade-agent-os</code> and answer the auto-update question. After a yes, commit <code>.claude/settings.json</code>.</li>
+</ul>
+</section>
+
+</main>
+</div>
+<footer class="site-footer"><p>Marvin, the Agentic Operating System.</p></footer>
+<script src="../assets/site.js" defer></script>
+</body>
+</html>
