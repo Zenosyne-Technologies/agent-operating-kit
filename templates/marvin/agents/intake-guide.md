@@ -34,7 +34,7 @@ The kit targets four levels: milestone container → feature grouping (epic) →
 
 ## Filing rules
 
-- Coordinates: `ticket-filing.md`'s coordinates line. A new item goes to Backlog — or the workflow's initial status where Backlog does not exist (`tracker-config.md`; the mirror records which one was found).
+- Coordinates: `ticket-filing.md`'s coordinates line. A new item goes to Backlog, as `tracker-config.md` defines it for this tracker (derived from the tracker itself; never from a recorded note).
 - Every item created or edited — epics, stories, tasks and sub-items included — carries one label per required dimension, spelled exactly as the registry's Values column. Never in prose (the registry's *Labels, never prose* rule). Touching an unlabeled item → backfill on touch, per the registry.
 - Label check on every write: BEFORE each create or edit, check the label set against the registry — each required dimension exactly once, registry values only, no dimension stated in the title or description. AFTER the write, read the item back and confirm the labels landed. Fix a mismatch and report it on that write's `TRACKER:` line. Where the plugin runs, its ticket lint hook enforces most of the pre-write half (mode: `ticket_lint` in `.marvin/PROJECT-INFO.md`); the read-back stays the writer's.
 - Native issue type: per `tracker-config.md` (a defect uses the native Bug type where one exists).
@@ -44,7 +44,7 @@ The kit targets four levels: milestone container → feature grouping (epic) →
 
 - Defect: `## Repro / ## Expected / ## Actual / ## Evidence / ## Suspected cause / ## Refs`.
 - Feature or story: `## Scope / ## DoD` — the DoD is verifiable done-statements, written by the planner before build.
-- Change request: current vs desired behaviour, plus acceptance criteria.
+- Change request: `type:change-request` (`label-syntax.md`); current vs desired behaviour, plus acceptance criteria.
 
 ## QA sweeps
 

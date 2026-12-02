@@ -14,6 +14,11 @@ Kit target hierarchy: milestone container → feature grouping → work item →
 
 Project → **Milestone** → **Issue** → **Sub-issue**, all native. No virtual constructs: milestones are created directly on the project; epic-scale feature groupings are parent issues with sub-issues.
 
+## Status and search
+
+- **Backlog** = a workflow state of type backlog or unstarted (the team's initial state) — derived from the team's states, nothing recorded.
+- **Duplicate search** (before every filing): `list_issues` with `query` set to the key terms, scoped to the team (Linear MCP).
+
 ## Native field usage
 
 Sev labels are canonical; mirror native Priority per this table (on conflict the label wins):

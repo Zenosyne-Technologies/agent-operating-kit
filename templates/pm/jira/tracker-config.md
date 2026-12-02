@@ -20,6 +20,8 @@ Kit target hierarchy: milestone container → feature grouping → work item →
 
 ## Native field usage
 
+- **Backlog** = status category To Do (`statusCategory = "To Do"`): the Backlog status where the workflow has one, else its initial status — derived from the workflow, nothing recorded.
+- **Duplicate search** (before every filing): JQL `project = {{PROJECT_KEY}} AND text ~ "<terms>"` via `searchJiraIssuesUsingJql`.
 - Issue type: Bug for `type:bug` (Task if Bug is absent), Task otherwise; Story only for feature slices under an epic.
 - Sev labels are canonical; mirror native fields per this table (on conflict the label wins):
 

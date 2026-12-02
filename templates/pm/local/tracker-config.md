@@ -41,7 +41,7 @@ Body follows `intake-guide.md` (*Description templates*): `## Scope / ## DoD` (d
 
 ## Native field usage
 
-- The `labels:` list is the canonical dimension carrier (the `type:` frontmatter field mirrors the `type:*` label for fast reads — on conflict the LABEL wins) — values are identical to the tracker labels in `label-syntax.md`. There are no native mirrors here (as with GitHub): no priority field, no estimate field, do not invent any. `status:` is workflow state, not a label.
+- The `labels:` list is the canonical dimension carrier (the `type:` frontmatter field mirrors the `type:*` label for fast reads — on conflict the LABEL wins) — values are identical to the tracker labels in `label-syntax.md`. There are no native mirrors here (as with GitHub): no priority field, no estimate field, do not invent any. `status:` is workflow state, not a label; **Backlog** = `status: todo` with no `milestone:`, derived from the file.
 - `milestone:<slug>` labels are UNNECESSARY — the `milestone:` field is the real container.
 
 ## INDEX.md (at the root)
