@@ -96,6 +96,15 @@ export async function normalisedSha256(text: string): Promise<string> {
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
 }
 
+/** Whether a symbolic link sits at the path itself, dangling or not (`stat` without `resolve`; false when nothing is there). */
+async function isSymlink($: KitCoreHost, path: string): Promise<boolean> {
+  try {
+    return (await $.fs.stat(path, { resolve: false })).isLink
+  } catch {
+    return false
+  }
+}
+
 /**
  * Whether the kit core differs from its line in the committed `.marvin/kit-manifest` (AOS-353). No manifest:
  * false (an install older than v0.48.0 is never asked about). A manifest that is not a regular file inside
@@ -105,7 +114,8 @@ export async function normalisedSha256(text: string): Promise<string> {
 export async function kitCoreDrift($: KitCoreHost, coreText: string): Promise<boolean> {
   const root = await sessionRoot($)
   const path = `${root}/${MANIFEST_REL}`
-  if (!(await $.fs.exists(path))) return false
+  // `exists` follows a link, so a dangling one reads absent; the link itself is still a manifest path there.
+  if (!(await $.fs.exists(path)) && !(await isSymlink($, path))) return false
   const rootStat = await $.fs.stat(root, { resolve: true })
   const st = await $.fs.stat(path, { resolve: true })
   if (rootStat.realPath === undefined || st.realPath === undefined) return true

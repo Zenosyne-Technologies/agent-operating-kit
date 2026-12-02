@@ -231,6 +231,41 @@ if [ "$UNREADABLE_OK" = 1 ]; then
   run "$TOOL" check "$WORK/un"; assert_rc 0 "readable again, clean"; assert_empty
 else ok "skipped on this host"; fi
 
+# An unreadable folder: find cannot list the files under it, so they must not vanish from the manifest silently.
+# Skipped where mode 000 stays readable (root, or no POSIX modes), as the unreadable-file fixtures are.
+hd "manifest: unreadable subdirectory refuses record"
+mk_repo "$WORK/ud"; chmod 000 "$WORK/ud/.marvin/agents/codex"
+if [ -r "$WORK/ud/.marvin/agents/codex" ] && [ -x "$WORK/ud/.marvin/agents/codex" ]; then
+  ok "this host reads a mode-000 folder (root, or no POSIX modes) — the unreadable-folder fixtures are skipped"; UNREADABLE_DIR_OK=0
+else
+  UNREADABLE_DIR_OK=1
+  cp "$WORK/ud/.marvin/kit-manifest" "$WORK/ud-before"
+  run "$TOOL" record "$WORK/ud" 0.49.0; assert_rc 3 "an unreadable covered folder"
+  [ "$OUT" = "marvin-kit-manifest: a covered file is unreadable; nothing recorded" ]; chk $? "constant refusal text, no path and no content"
+  cmp -s "$WORK/ud-before" "$WORK/ud/.marvin/kit-manifest"; chk $? "the existing manifest is untouched, its files not dropped"
+  [ -z "$(ls -A "$WORK/ud/.marvin" | grep -F kit-manifest. )" ]; chk $? "no temp file left behind"
+fi
+chmod 755 "$WORK/ud/.marvin/agents/codex"
+
+hd "manifest: unreadable subdirectory is drift"
+if [ "$UNREADABLE_DIR_OK" = 1 ]; then
+  mk_repo "$WORK/udd"; chmod 000 "$WORK/udd/.marvin/agents/codex"
+  run "$TOOL" check "$WORK/udd"; assert_rc 1 "an unreadable covered folder"
+  [ "$OUT" = "changed .marvin/agents/codex" ]; chk $? "exactly that folder as changed; its files are not listed missing"
+  chmod 755 "$WORK/udd/.marvin/agents/codex"
+  run "$TOOL" check "$WORK/udd"; assert_rc 0 "readable again, clean"; assert_empty
+else ok "skipped on this host"; fi
+
+hd "manifest: unreadable agents dir is drift"
+if [ "$UNREADABLE_DIR_OK" = 1 ]; then
+  mk_repo "$WORK/uda"; chmod 000 "$WORK/uda/.marvin/agents"
+  run "$TOOL" check "$WORK/uda"; assert_rc 1 "an unreadable .marvin/agents"
+  [ "$OUT" = "changed .marvin/agents" ]; chk $? "exactly the agents folder as changed"
+  run "$TOOL" record "$WORK/uda" 0.49.0; assert_rc 3 "record refuses it"
+  chmod 755 "$WORK/uda/.marvin/agents"
+  run "$TOOL" check "$WORK/uda"; assert_rc 0 "readable again, clean"; assert_empty
+else ok "skipped on this host"; fi
+
 hd "manifest: a non-regular manifest path is drift"
 for case in dir fifo symlink; do
   mk_repo "$WORK/nm"; rm -f "$WORK/nm/.marvin/kit-manifest"
@@ -348,6 +383,24 @@ if mutate always-sed '  if [ "$2" = 1 ]; then' '  if :; then'; then
   OUT=$(PATH="$SHIM:$PATH" bash "$WORK/mut.sh" check "$WORK/u11" 2>&1); RC=$?
   [ -s "$WORK/sed.log" ]; caught $? MUT11-always-sed
 fi
+
+hd "MUT12 the unreadable-folder refusal is dropped from record — 'unreadable subdirectory refuses record' must catch it"
+if [ "$UNREADABLE_DIR_OK" = 1 ]; then
+  if mutate unreadable-dir-record '  [ -z "$(unreadable_dirs)" ] || { printf '"'"'%s\n'"'"' "marvin-kit-manifest: a covered file is unreadable; nothing recorded" >&2; exit 3; }' '  :'; then
+    mk_kit "$WORK/u12"; chmod 000 "$WORK/u12/.marvin/agents/codex"
+    run "$WORK/mut.sh" record "$WORK/u12" 0.48.0; [ "$RC" != 3 ]; caught $? MUT12-unreadable-dir-record
+    chmod 755 "$WORK/u12/.marvin/agents/codex"
+  fi
+else ok "skipped on this host"; fi
+
+hd "MUT13 check no longer names an unreadable folder — 'unreadable subdirectory is drift' must catch it"
+if [ "$UNREADABLE_DIR_OK" = 1 ]; then
+  if mutate unreadable-dir-check '  unread=$(unreadable_dirs)' '  unread=""'; then
+    mk_repo "$WORK/u13"; chmod 000 "$WORK/u13/.marvin/agents/codex"
+    run "$WORK/mut.sh" check "$WORK/u13"; [ "$OUT" != "changed .marvin/agents/codex" ]; caught $? MUT13-unreadable-dir-check
+    chmod 755 "$WORK/u13/.marvin/agents/codex"
+  fi
+else ok "skipped on this host"; fi
 
 printf '\n----\ntest-kit-manifest: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ] || exit 1

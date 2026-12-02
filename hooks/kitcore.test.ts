@@ -9,7 +9,7 @@ const BASE = [
   { id: 'memory', text: 'Memory.', scope: 'session' as const },
 ]
 
-type File = { text: string; mtimeMs?: number; real?: string; kind?: 'file' | 'dir' | 'other'; size?: number }
+type File = { text: string; mtimeMs?: number; real?: string; kind?: 'file' | 'dir' | 'other'; size?: number; dangling?: boolean }
 type Opts = { repo: string | null; root?: string | null; cwd?: string; files: Record<string, File>; statThrows?: boolean; rootThrows?: boolean; base?: { id: string; text: string; scope: 'shared' | 'session' }[] }
 
 /** Answers the module's `$` calls beneath the plugin, as the engine would, and counts its reads and notes. */
@@ -26,11 +26,12 @@ const world = (on: any, o: Opts) => {
     return { value: root }
   })
   on('session.cwd', () => ({ value: cwd }))
-  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: e.path in o.files }))
+  // A dangling link (`dangling`) reads absent to `exists`, which follows links, and has no `realPath` when resolved.
+  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: e.path in o.files && o.files[e.path]?.dangling !== true }))
   on('fs.stat', (_: unknown, e: { path: string; resolve: boolean }) => {
     if (o.statThrows) throw new Error('EIO: stat failed')
     const f = o.files[e.path]
-    const where = e.resolve ? { realPath: f?.real ?? e.path } : {}
+    const where = e.resolve && f?.dangling !== true ? { realPath: f?.real ?? e.path } : {}
     if (f === undefined) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, ...where } }
     return { value: { kind: f.kind ?? 'file', size: f.size ?? f.text.length, mtimeMs: f.mtimeMs ?? 1, isLink: f.real !== undefined, ...where } }
   })
@@ -287,6 +288,13 @@ test('kitcore: a manifest without the core\'s line is drift', async ($, on) => {
   const repo = '/repo/no-line'
   world(on, { repo, files: { [`${repo}/.marvin/CLAUDE.marvin.md`]: { text: CORE }, [`${repo}/${MANIFEST_REL}`]: { text: '# kit_version: 0.48.0\n' } } })
   expect((core(await compose($, []))?.text ?? '').startsWith(DRIFT_NOTE)).toBe(true)
+})
+
+test('kitcore: dangling manifest symlink is drift', async ($, on) => {
+  const repo = '/repo/man-dangling'
+  const w = world(on, { repo, files: { [`${repo}/.marvin/CLAUDE.marvin.md`]: { text: CORE }, [`${repo}/${MANIFEST_REL}`]: { text: '', real: `${repo}/gone`, dangling: true } } })
+  expect((core(await compose($, []))?.text ?? '').startsWith(DRIFT_NOTE)).toBe(true)
+  expect(w.reads).not.toContain(`${repo}/gone`)
 })
 
 test('kitcore: a symlinked manifest outside the root is drift, never read', async ($, on) => {

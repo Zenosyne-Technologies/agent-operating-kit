@@ -14,8 +14,9 @@
 #
 # record: rc 0 written · 2 usage (no .marvin, a version not X.Y.Z, no hash tool) · 3 refused — a symlink
 #   at .marvin, .marvin/agents, the core or the manifest, any non-regular non-directory entry (a symlink,
-#   a FIFO) at the core or under .marvin/agents, or a path there holding a newline, or a covered file that
-#   cannot be read (a constant message on stderr, nothing written, an existing manifest untouched). Writers: only the install and upgrade skills (the orchestrator; .marvin/** is an
+#   a FIFO) at the core or under .marvin/agents, or a path there holding a newline, or a covered file or
+#   folder under .marvin/agents that cannot be read or entered (a constant message on stderr, nothing written,
+#   an existing manifest untouched). Writers: only the install and upgrade skills (the orchestrator; .marvin/** is an
 #   agent-config path), committing it in the same commit as the files it covers.
 # check: stdout is only `changed|missing|extra <path>` lines, or `no-manifest`; rc 0 clean, 1 drift,
 #   4 no manifest. Every non-directory entry is listed; only a regular file is ever opened, nothing is
@@ -23,6 +24,8 @@
 #   a path holding a newline (the format cannot carry it) is `extra .marvin/agents`. Never fails open.
 #   Manifest lines outside the covered scope are ignored, never followed. An unreadable covered file is
 #   `changed` (only itself); a symlink, directory or FIFO at the manifest path is `changed .marvin/kit-manifest`.
+#   An unreadable folder under .marvin/agents (or .marvin/agents itself) is `changed <folder>`, its files never
+#   listed as missing: a folder find cannot enter never drops its files silently.
 # Neither mode ever prints file content; paths print with control characters replaced by `?`.
 set -u
 LC_ALL=C; export LC_ALL
@@ -53,6 +56,25 @@ covered_files() {
     if [ -e "$CORE_REL" ] || [ -L "$CORE_REL" ]; then printf '%s\n' "$CORE_REL"; fi
     if [ -d "$AGENTS_REL" ] && [ ! -L "$AGENTS_REL" ]; then find "$AGENTS_REL" ! -type d ! -path "*$NL*" -print 2>/dev/null; fi
   } | LC_ALL=C sort
+}
+
+# unreadable_dirs — prints each covered folder that cannot be read or entered, one per line: .marvin/agents
+# itself, or a folder under it that find reports (cwd = root). A find that fails with no such folder named
+# (a newline-named folder it cannot enter) names .marvin/agents, so nothing under it is dropped unseen.
+# covered_files cannot carry this out of its pipeline, so record and check ask here, before they list.
+unreadable_dirs() {
+  local dirs d rc n=0
+  [ -d "$AGENTS_REL" ] && [ ! -L "$AGENTS_REL" ] || return 0
+  if [ ! -r "$AGENTS_REL" ] || [ ! -x "$AGENTS_REL" ]; then printf '%s\n' "$AGENTS_REL"; return 0; fi
+  dirs=$(find "$AGENTS_REL" -type d ! -path "*$NL*" -print 2>/dev/null); rc=$?
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    if [ ! -r "$d" ] || [ ! -x "$d" ]; then printf '%s\n' "$d"; n=$((n+1)); fi
+  done <<EOF
+$dirs
+EOF
+  if [ "$rc" != 0 ] && [ "$n" = 0 ]; then printf '%s\n' "$AGENTS_REL"; fi
+  return 0
 }
 
 # newline_names — prints something when a path under .marvin/agents holds a newline (the manifest format
@@ -126,6 +148,7 @@ cmd_record() {
   [ -L .marvin ] && exit 3
   [ -d .marvin ] || usage
   refuse_links || exit 3
+  [ -z "$(unreadable_dirs)" ] || { printf '%s\n' "marvin-kit-manifest: a covered file is unreadable; nothing recorded" >&2; exit 3; }
   pick_hash || { printf '%s\n' "marvin-kit-manifest: no sha256 tool (shasum or sha256sum)" >&2; exit 2; }
   [ -e "$MANIFEST_REL" ] && [ ! -f "$MANIFEST_REL" ] && exit 3
   tmp=$(mktemp .marvin/.kit-manifest.XXXXXX 2>/dev/null) || exit 2
@@ -141,7 +164,7 @@ cmd_record() {
 
 cmd_check() {
   [ $# = 1 ] || usage
-  local want have out p kind line
+  local want have out p kind line unread
   cd -- "$1" 2>/dev/null || { printf 'no-manifest\n'; exit 4; }
   if [ -L .marvin ] || [ ! -d .marvin ]; then printf 'no-manifest\n'; exit 4; fi
   if [ -L "$MANIFEST_REL" ] || { [ -e "$MANIFEST_REL" ] && [ ! -f "$MANIFEST_REL" ]; }; then printf 'changed %s\n' "$MANIFEST_REL"; exit 1; fi
@@ -149,12 +172,17 @@ cmd_check() {
   pick_hash || { printf '%s\n' "marvin-kit-manifest: no sha256 tool (shasum or sha256sum)" >&2; exit 2; }
   want=$(head -c "$MAX_MANIFEST" -- "$MANIFEST_REL" 2>/dev/null | tr -d "$CR" | scope_filter)
   have=$(covered_files | hash_files)
-  out=$(awk '
+  unread=$(unreadable_dirs)
+  out=$(UNREAD="$unread" awk '
     FILENAME == ARGV[1] { if (length($0) > 66) w[substr($0, 67)] = substr($0, 1, 64); next }
     length($0) > 66 { p = substr($0, 67); h[p] = substr($0, 1, 64) }
+    function under(p,   d) { for (d in u) if (p == d || index(p, d "/") == 1) return 1; return 0 }
     END {
-      for (p in w) { if (!(p in h)) print "missing " p; else if (w[p] != h[p]) print "changed " p }
-      for (p in h) if (!(p in w)) print "extra " p
+      n = split(ENVIRON["UNREAD"], D, "\n")
+      for (i = 1; i <= n; i++) if (D[i] != "") u[D[i]] = 1
+      for (p in w) { if (under(p)) continue; if (!(p in h)) print "missing " p; else if (w[p] != h[p]) print "changed " p }
+      for (p in h) if (!(p in w) && !under(p)) print "extra " p
+      for (d in u) print "changed " d
     }' <(printf '%s\n' "$want") <(printf '%s\n' "$have") | LC_ALL=C sort -k2)
   [ -n "$(newline_names)" ] && out=$(printf '%s\nextra %s' "$out" "$AGENTS_REL")
   out=$(printf '%s\n' "$out" | grep -v '^$')

@@ -13,7 +13,7 @@ Where `mcp__marvin__questions_open`, `_get`, `_list` and `_resolve` exist (the m
 ## When to open one
 
 - **Anything that would have gone in the old *Open questions* list** (`user-updates.md`).
-- **One mirror per consent question** asked with the host's question tool (the max gate, cost blowout, descope, the Codex `ask` and user gate, a destructive-operation guard, a fleet child's consent questions), opened with `gate: true`. The mirror is read-only: the sidebar refuses an answer to a gate ("answer in the question prompt"). Only the question tool's own answer (or a verified fleet relay) is consent.
+- **One mirror per consent question** asked with the host's question tool (the max gate, cost blowout, descope, the Codex `ask` and user gate, a destructive-operation guard, the kit-integrity ask (`CLAUDE.marvin.md` *Kit integrity*), a fleet child's consent questions), opened with `gate: true`. The mirror is read-only: the sidebar refuses an answer to a gate ("answer in the question prompt"). Only the question tool's own answer (or a verified fleet relay) is consent.
 - **Only the orchestrator** opens or resolves a question; the tools refuse a sub-agent, which reports its question in its FINAL MESSAGE. Opening or resolving any question re-titles the session (`session-names.md`).
 
 ## How to write it
