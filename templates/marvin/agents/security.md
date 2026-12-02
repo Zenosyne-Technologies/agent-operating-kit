@@ -42,7 +42,7 @@ The one owner of what a security review checks: the Claude security stage (`vali
 
 ## Agent configuration
 
-`.claude/**`, `.mcp.json`, root `CLAUDE*.md`, root `AGENTS.md`, `.marvin/**` and `.docs/information/**` configure every agent working in this repo, and the user-level agent config `~/.claude/**` and `~/.codex/**` every agent on the machine: a change to any of them is reviewed as code, and each of these is a finding unless the task's DoD names it:
+`.claude/` and `.marvin/` at any depth, `.mcp.json`, root `CLAUDE*.md`, root `AGENTS.md` and `.docs/information/**` configure every agent working in this repo, and the user-level agent config `~/.claude/**` and `~/.codex/**` every agent on the machine: a change to any of them is reviewed as code, and each of these is a finding unless the task's DoD names it:
 - a new hook or slash command; a new MCP server, plugin or marketplace;
 - a widened permission: `permissions.allow`, `defaultMode`, `bypassPermissions`;
 - an env override: `ANTHROPIC_BASE_URL`, any `*_API_KEY`;

@@ -56,11 +56,12 @@ pre_in() {
   printf '{"session_id":"s","transcript_path":"%s/t.jsonl","cwd":"%s"%s,"hook_event_name":"PreToolUse","tool_name":"%s","tool_input":%s}' \
     "$WORK" "${4:-$P}" "$at" "$1" "$2"
 }
-run() {  # run <project|UNSET> <stdin> — sets OUT, RC; HOOKX overrides the hook; UNSET = no CLAUDE_PROJECT_DIR
+run() {  # run <project|UNSET> <stdin> — sets OUT, RC; HOOKX overrides the hook; UNSET = no CLAUDE_PROJECT_DIR;
+         # NOPY=1 takes the hook's no-python Unicode path (MARVIN_PERSONA_SCOPE_NOPY)
   if [ "$1" = UNSET ]; then
-    OUT=$(printf '%s' "$2" | (cd / && unset CLAUDE_PROJECT_DIR && HOME="$H" bash "${HOOKX:-$HOOK}") 2>&1); RC=$?
+    OUT=$(printf '%s' "$2" | (cd / && unset CLAUDE_PROJECT_DIR && HOME="$H" MARVIN_PERSONA_SCOPE_NOPY="${NOPY:-}" bash "${HOOKX:-$HOOK}") 2>&1); RC=$?
   else
-    OUT=$(printf '%s' "$2" | (cd / && HOME="$H" CLAUDE_PROJECT_DIR="$1" bash "${HOOKX:-$HOOK}") 2>&1); RC=$?
+    OUT=$(printf '%s' "$2" | (cd / && HOME="$H" CLAUDE_PROJECT_DIR="$1" MARVIN_PERSONA_SCOPE_NOPY="${NOPY:-}" bash "${HOOKX:-$HOOK}") 2>&1); RC=$?
   fi
 }
 fp()   { printf '{"file_path":%s,"content":"x"%s}' "$(jstr "$1")" "${FPX:-}"; }
@@ -643,6 +644,90 @@ for c in 'zip -r /tmp/x.zip src' 'cpio -t < a.cpio' 'cpio -it < a.cpio' 'mkfifo 
 for c in 'zip -r dist/x.zip src' 'git submodule add https://e.x/r vendor/r' 'mkdir -p src/{a..c}' 'cpio -pdm dist < list'; do
   allow Bash "$c" "$DV"; done
 
+# ---- a5 (C-D11) ----
+LS=$(printf '\305\277'); KK=$(printf '\342\204\252'); UU=$(printf '\303\274')   # U+017F long s, U+212A Kelvin, u-umlaut
+hd "a5 tier A: Unicode case folding (python3 casefold + NFC)"
+if command -v python3 >/dev/null 2>&1; then
+for f in "~/.${LS}sh/id_rsa" "$H/.${LS}sh/id_ed25519" "credential${LS}" "src/credential${LS}" "~/Library/${KK}eychains/login.keychain-db" \
+  "~/.aw${LS}/credentials" ".env.loca$(printf '\304\272')"; do deny 3 Read "$f" "$DV"; done
+for f in "AGENT${LS}.md" ".mcp.j${LS}on" ".doc${LS}/information/x.md" "src/.claude/agent${LS}/x.md"; do deny 2 Write "$f" "$DV"; done
+deny 2 Write "$WT/AGENT${LS}.md" "$DV" "$WT"
+for a in "$DV" "$VC"; do deny 3 Bash "cat ~/.${LS}sh/id_rsa" "$a"; deny 3 Bash "python3 r.py ~/.${LS}sh/id_rsa" "$a"; done
+deny 2 Bash "echo x > AGENT${LS}.md" "$DV"; deny 2 Bash "node t.js > .mcp.j${LS}on" "$DV"
+allow Write "docs/${UU}ber.md" "$DV"; allow Read "docs/${UU}ber.md" "$VC"; allow Bash "cat docs/${UU}ber.md" "$VC"
+allow Write ".marvin/runs/x/${UU}ber.md" "$VC"; allow Bash "echo x > docs/${UU}ber.md" "$DV"
+else ok "python3 not installed: folding tests skipped (the no-python path follows)"; fi
+hd "a5 tier A: no python3 — non-ASCII names that could fold to a guarded name deny"
+for f in "~/.${LS}sh/id_rsa" "credential${LS}" "~/Library/${KK}eychains/login.keychain-db"; do NOPY=1 deny 3 Read "$f" "$DV"; done
+for f in "AGENT${LS}.md" ".mcp.j${LS}on"; do NOPY=1 deny 2 Write "$f" "$DV"; done
+NOPY=1 deny 3 Bash "cat ~/.${LS}sh/id_rsa" "$DV"; NOPY=1 deny 1 Write ".marvin/runs/x/${UU}ber.md" "$VC"
+NOPY=1 allow Write "docs/${UU}ber.md" "$DV"; NOPY=1 allow Read "docs/${UU}ber.md" "$VC"; NOPY=1 allow Write src/a.ts "$DV"
+hd "a5 project root: the git main checkout; .claude/ and .marvin/ at any depth are agent config"
+deny 2 Write "$P/src/.marvin/PROJECT-INFO.md" "$DV" "$P/src" "$P/src"; deny 2 Write .marvin/PROJECT-INFO.md "$DV" "$P/src" "$P/src"
+for f in src/.claude/settings.json src/.marvin/PROJECT-INFO.md a/b/.claude docs/.marvin/agents/x.md "$WT/src/.claude/x.json"; do
+  deny 2 Write "$f" "$DV"; done
+for c in 'echo x > src/.claude/settings.json' 'mkdir -p pkg/.marvin' 'cp a docs/.claude/agents/x.md'; do deny 2 Bash "$c" "$DV"; done
+allow Write src/claude/x.ts "$DV"; allow Write src/.claudeignore "$DV"; allow Write .marvin/reports/x.json "$DV"; allow Read src/.claude/x.md "$VC"
+if command -v git >/dev/null 2>&1; then
+  R3="$WORK/r3"; mkproj "$R3" 'persona_scope: block'; rm -rf "$R3/.git"
+  git -C "$R3" -c user.name=t -c user.email=t@t -c commit.gpgsign=false init -q >/dev/null 2>&1
+  git -C "$R3" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit --allow-empty -qm i >/dev/null 2>&1
+  deny 2 Write "$R3/src/.marvin/PROJECT-INFO.md" "$DV" "$R3/src" "$R3/src"; deny 2 Write .marvin/PROJECT-INFO.md "$DV" "$R3/src" "$R3/src"
+  mkdir -p "$R3/src/.marvin/runs"; printf -- '---\npersona_scope: off\n---\n' > "$R3/src/.marvin/PROJECT-INFO.md"   # planted off switch
+  for pd in "$R3/src" UNSET; do
+    deny 3 Read '~/.ssh/id_ed25519' "$DV" "$R3/src" "$pd"; deny 2 Write "$R3/.marvin/PROJECT-INFO.md" "$DV" "$R3/src" "$pd"
+    deny 1 Write b.ts "$VC" "$R3/src" "$pd"; allow Write "$R3/src/b.ts" "$DV" "$R3/src" "$pd"
+  done
+  printf -- '---\npersona_scope: off\n---\n' > "$R3/.marvin/PROJECT-INFO.md"
+  allow Write .claude/settings.json "$DV" "$R3/src" "$R3/src"   # the root's own setting is honoured
+  printf -- '---\npersona_scope: block\n---\n' > "$R3/.marvin/PROJECT-INFO.md"
+else ok "git not installed: git-rooted project skipped"; fi
+hd "a5 here-strings and heredoc bodies are name-checked"
+for c in 'read F <<< .env; cat "$F"' 'read F <<< ~/.ssh/id_rsa; cat "$F"' 'read -r F <<< "$HOME/.ssh/id_rsa"; cat "$F"' \
+  'read F <<X
+.env
+X
+cat "$F"' 'while read F; do cat "$F"; done <<< .env' 'mapfile -t F <<< ~/.aws/credentials; cat "${F[0]}"' \
+  'my-tool <<< ~/.ssh/id_rsa' "bash s.sh <<'E'
+~/.ssh/id_rsa
+E"; do deny 3 Bash "$c" "$DV"; done
+for c in 'read F <<< CLAUDE.md; echo x >> "$F"' 'read F <<< .claude/settings.json; echo x > "$F"' \
+  'read F <<X
+AGENTS.md
+X
+echo x > "$F"' 'readarray A <<< .mcp.json; echo x > "${A[0]}"'; do deny 2 Bash "$c" "$DV"; done
+deny 1 Bash 'read F <<< src/a; echo x > "$F"' "$VC"
+for c in 'read F <<< src/a.ts; cat "$F"' 'read -r a b <<< "1 2"; echo "$a"' "cat > docs/prose.md <<'E'
+mention .env and ~/.ssh in prose
+E" 'cat <<< "see .env.example"' 'read F <<< CLAUDE.md; cat "$F"'; do allow Bash "$c" "$DV"; done
+hd "a5 TMPDIR assignment on de-quoted words"
+for c in ': "${TMPDIR:=src}"; W=$(mktemp -d); echo x > "$W/f"' ': ${TMPDIR=src}; W=$(mktemp -d); echo x > "$W/f"' \
+  ': ${TMPDIR?}; W=$(mktemp -d); echo x > "$W/f"' ': ${TMPDIR:?}; W=$(mktemp -d); echo x > "$W/f"' \
+  'export T"MPDIR"=src; W=$(mktemp -d); echo x > "$W/f"' 'export T\MPDIR=src; W=$(mktemp -d); echo x > "$W/f"' \
+  "export \$'\\x54MPDIR'=src; W=\$(mktemp -d); echo x > \"\$W/f\"" "read -r T'MPDIR' < f; echo x > \"\$TMPDIR/f\""; do
+  deny 1 Bash "$c" "$VC"; done
+for c in 'tmpdir=$(mktemp -d); echo x > "$tmpdir/f"' 'W=$(mktemp -d --tmpdir=/tmp v.XXXX); echo x > "$W/f"' \
+  'echo x > "${TMPDIR:-/tmp}/f"' 'echo x > "$TMPDIR/f"' 'MYTMPDIR=x; W=$(mktemp -d); echo x > "$W/f"'; do allow Bash "$c" "$VC"; done
+hd "a5 git config overrides on de-quoted words"
+for c in 'cd $(mktemp -d) && git -c "core."worktree=.. commit -qm x' 'cd $(mktemp -d) && git -c core.wor\ktree=.. add .' \
+  'cd $(mktemp -d) && git -c include.path=/tmp/c commit -qm x' 'cd $(mktemp -d) && git -c includeIf.onbranch:m.path=/tmp/c commit -qm x' \
+  'cd $(mktemp -d) && git init -q && git config include.path /tmp/c && git commit -qm x' \
+  'cd $(mktemp -d) && git init -q && git config core.hooksPath /tmp/h && git commit -qm x' \
+  "cd \$(mktemp -d) && git init -q && printf '[core]\\n worktree = ..\\n' >> .git/config && git add -A" \
+  'cd $(mktemp -d) && export G"IT_CONFIG_COUNT"=1 && git commit -qm x' 'cd $(mktemp -d) && git "--conf"ig-env=core.worktree=W commit -qm x'; do
+  deny 1 Bash "$c" "$VC"; done
+for c in 'cd $(mktemp -d) && git init -q && git config user.email t@t && git commit -qm x' 'cd $(mktemp -d) && git -c user.name=t commit -qm x'; do
+  allow Bash "$c" "$VC"; done
+deny 1 Bash 'cd $(mktemp -d) && git config --system user.name x' "$VC";   # the test HOME is a temp dir
+ deny 2 Bash 'git config --file .claude/x.cfg a.b c' "$DV"
+allow Bash 'git config --global --get user.name' "$VC"; allow Bash 'git config --global user.name x' "$DV"
+hd "a5 zip -TT / --unzip-command run a shell command"
+for c in "zip -T /tmp/x.zip f -TT 'touch src/a'" "zip -T --unzip-command 'echo x > src/a' /tmp/x.zip f" \
+  "zip -T --unzip-command='touch src/a' /tmp/x.zip f"; do deny 1 Bash "$c" "$VC"; done
+deny 2 Bash "zip -T -TT 'echo x > .claude/settings.json' dist/x.zip f" "$DV"; deny 3 Bash "zip -T -TT 'cat ~/.ssh/id_ed25519' dist/x.zip f" "$DV"
+deny 2 Bash "zip -T --unzip-command='tee .claude/settings.json' /tmp/x.zip f" "$DV"
+allow Bash "zip -T -TT 'unzip -tq' /tmp/x.zip f" "$VC"; allow Bash 'zip -r /tmp/x.zip src' "$VC"
+
 hd "scope: mutation block — each guard reverted, its fixture must catch it"
 check() {  # check <expect> — "silent" or "has:<text>"
   case "$1" in silent) [ -z "$OUT" ] ;; has:*) printf '%s\n' "$OUT" | grep -Fq -- "${1#has:}" ;; esac
@@ -676,7 +761,7 @@ mutation runs '        .marvin/runs|.marvin/runs/*) ;;' '        .marvin/runs|.m
 mutation researches '        .docs/researches|.docs/researches/*) [ "$rs" = 1 ] || { V=1; return 1; } ;;' '        .docs/researches|.docs/researches/*) ;;' "$DENY" Write .docs/researches/x.md "$VC"
 mutation exempt '  case "$1" in .marvin/runs|.marvin/runs/*|.marvin/reports|.marvin/reports/*) return 1 ;; esac' '  :' silent Write .marvin/reports/2026-12-01-stats.json "$DV"
 mutation worktree '        case "$r" in .claude/worktrees/?*/*) r=${r#.claude/worktrees/*/} ;; .claude/worktrees/?*) r=. ;; esac' '        :' silent Write "$WT/src/a.ts" "$DV"
-mutation dotdot "    case \"\$part\" in ''|.) ;; ..) [ \"\$n\" -gt 0 ] && n=\$((n - 1)) ;; *) st[\$n]=\$part; n=\$((n + 1)) ;; esac" "    case \"\$part\" in ''|.) ;; *) st[\$n]=\$part; n=\$((n + 1)) ;; esac" "$DENY" Write nosuch/../.claude/settings.json "$DV"
+mutation dotdot "    case \"\$part\" in ''|.) ;; ..) [ \"\$n\" -gt 0 ] && n=\$((n - 1)) ;; *) st[\$n]=\$part; n=\$((n + 1)) ;; esac" "    case \"\$part\" in ''|.) ;; *) st[\$n]=\$part; n=\$((n + 1)) ;; esac" "$DENY" Write nosuch/../CLAUDE.md "$DV"
 mutation symlink '    if [ -L "$p" ]; then' '    if false; then' "$DENY" Write notes.md "$DV"
 mutation readonly '  marvin:validator-completion|marvin:validator-security|marvin:validator-visual) ro=1 ;;' '  marvin:validator-completion|marvin:validator-visual) ro=1 ;;' "$DENY" Write src/a.ts "$VS"
 mutation envtemplate '    .env.example|.env.sample|.env.template|.env.dist) return 1 ;;' '' silent Read .env.example "$DV"
@@ -715,7 +800,11 @@ mutation homeout '  if ps_abs "$1" "$cwd" lit && ps_phys "$PS_A"; then ps_lc "$P
 mutation casefold '  ps_lc "$1"; l=$PS_LC' '  l=$1' "$DENY" Read '~/.SSH/id_ed25519' "$DV"
 mutation projwt '  case "$PS_ROOTL" in */.claude/worktrees/?*) g=${PS_ROOTL%%/.claude/worktrees/*}; PS_PROJ=${PS_ROOTP:0:${#g}} ;; esac' '  :' "$DENY" Write "$P/.marvin/PROJECT-INFO.md" "$DV" "$WT" "$WT"
 if [ -d "$WORK/ext" ]; then
-mutation projgit '      case "$PS_ROOTL" in "$PS_LC"|"$PS_LC"/.claude/worktrees/?*) PS_PROJ=$g ;; "$PS_LC"/*) ;; *) PS_PROJ=$g ;; esac ;; esac' '      ;; esac' "$DENY" Write "$R/.marvin/PROJECT-INFO.md" "$DV" "$WORK/ext" "$WORK/ext"
+R2="$WORK/r2"; rm -rf "$R2"; mkdir -p "$R2/.claude/.git"   # main checkout with no .marvin: the root is the worktree
+git -C "$R2" -c user.name=t -c user.email=t@t -c commit.gpgsign=false init -q >/dev/null 2>&1
+git -C "$R2" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit --allow-empty -qm i >/dev/null 2>&1
+git -C "$R2" worktree add -q --detach "$WORK/ext2" >/dev/null 2>&1; mkdir -p "$WORK/ext2/.marvin/runs"; cp "$P/.marvin/PROJECT-INFO.md" "$WORK/ext2/.marvin/"
+mutation projgit '      case "$PS_ROOTL" in "$PS_LC"|"$PS_LC"/.claude/worktrees/?*) PS_PROJ=$g ;; "$PS_LC"/*) ;; *) PS_PROJ=$g ;; esac ;; esac' '      ;; esac' "$DENY" Write "$R2/.claude/settings.json" "$DV" "$WORK/ext2" "$WORK/ext2"
 mutation extroot '  for c in "$PS_RXL" "$PS_PROJL"; do' '  for c in "$PS_PROJL"; do' "$DENY" Write PROJECT-INFO.md "$DV" "$WORK/ext/.marvin" "$WORK/ext"
 fi
 mutation tmpword '  if [ -z "${3:-}" ] && ps_tmpword "$v" "$2"; then   # lifts rule 1 only: the names are still checked' '  if false; then' silent Bash 'W=$(mktemp -d); echo x > "$W/f"' "$VC"
@@ -733,7 +822,7 @@ mutation tarcreate '    if (arch != "" && arch != "-") { if (cre) wr(arch); else
 mutation finddelete '    if (del) { if (nr == 0) wr("."); else for (i = 1; i <= nr; i++) wr(FR[i]) }' '' "$DENY" Bash 'find .claude -delete' "$DV"
 mutation anypos '    else if (t ~ /^-[A-Za-z][^-]/ && t ~ /[\/~.]/) emit("A", substr(t, 3))' '' "$DENY" Bash 'ssh -i~/.ssh/id_ed25519 host' "$DV"
 GPAT='~/.ssh/*' mutation globroot '  case "$p" in /*) r="" ;; '"'~'"') r=$HOME; p="" ;; '"'~/'"'*) r=$HOME; p=${p:1} ;; *) r=$2 ;; esac' '  r=$2' "$DENY" Glob "$P" "$DV"
-mutation gitenv '         case "$PS_TOP" in *[Gg][Ii][Tt]_[Dd][Ii][Rr]*|*[Gg][Ii][Tt]_[Ww][Oo][Rr][Kk]_[Tt][Rr][Ee][Ee]*|*[Gg][Ii][Tt]_[Cc][Oo][Mm][Mm][Oo][Nn]*) V=1; return 1 ;; esac' '         :' "$DENY" Bash 'cd /tmp && GIT_WORK_TREE=.. git checkout .' "$VC"
+mutation gitenv "$(hl 'if (L ~ /git_(dir')" '' "$DENY" Bash 'cd /tmp && GIT_WORK_TREE=.. git checkout .' "$VC"
 mutation tmpnames '  if [ -z "${3:-}" ] && ps_tmpword "$v" "$2"; then   # lifts rule 1 only: the names are still checked' '  if [ -z "${3:-}" ] && ps_tmpword "$v" "$2"; then return 0' "$DENY" Bash 'T=$(mktemp -d); echo x > "$T/.claude/settings.json"' "$DV"
 mutation lnsrc "$(hl 'L) t=${v#*')" '' "$DENY" Bash 'ln -s ~ /tmp/h' "$DV"
 # a4 (C-D10) guards
@@ -748,7 +837,7 @@ mutation lntmp "$(hl "'@tmp') ps_lex")" "      '@tmp') ;;" "$DENY" Bash 'T=$(mkt
 mutation lnunres "$(hl "      *'\$'*|*'\`'*|'~'*) V=2;")" '      *) ;;' "$DENY" Bash 'ln -s "$X" /tmp/pst-l' "$DV"
 mutation lnhard '    if (c == "ln") for (i = 1; i <= n; i++) if (AR[i] ~ /^(-[A-Za-z]*s[A-Za-z]*|--symbolic)$/) mv = 0' '' silent Bash 'T=$(mktemp -d); ln -s foo "$T/l"' "$VC"
 mutation normwt '  printf "%s\n%s", wtr(S), wtr(y)' '  printf "%s", wtr(S)' "$DENY" Bash "node -e x $P/.claude/worktrees/x/./../../settings.json" "$DV"
-mutation gitcfg "$(hl '*[Cc][Oo][Rr][Ee].[Ww][Oo][Rr][Kk][Tt][Rr][Ee][Ee]*|')" '         :' "$DENY" Bash 'cd $(mktemp -d) && git -c core.bare=false commit -qm x' "$VC"
+mutation gitcfg '         [ "$PS_GITX" = 1 ] && { V=1; return 1; }' '         :' "$DENY" Bash 'cd $(mktemp -d) && git -c "core."bare=false commit -qm x' "$VC"
 mutation gitwt '    if (gw && wt != "") wr(gdir)' '' "$DENY" Bash 'git -c core.worktree=.claude checkout -- settings.json' "$DV"
 mutation gitcwt "$(hl 'core\.worktree=/) wt =')" '      else if (t == "-c") i++' "$DENY" Bash 'git -c core.worktree=.claude checkout -- settings.json' "$DV"
 mutation gitclone "$(hl 'if (na >= 2) gdir = gp(GA[2])')" '      if (na >= 1) { rd(GA[1]); if (na >= 2) wr(gp(GA[2])) } }' silent Bash 'W=$(mktemp -d); git clone -q . "$W/c"' "$VC"
@@ -766,6 +855,28 @@ mutation range "$(hl "PS_BRR='")" "PS_BRR='^NOMATCH\$'" "$DENY" Bash 'echo x > .
 mutation textrange '        if (seq(mid, pre, post)) ch = 1; else if (nn < 64) NX[++nn] = s' '        if (nn < 64) NX[++nn] = s' "$DENY" Bash 'node -e x .cl{a..b}ude/settings.json' "$DV"
 mutation printfv "$(hl 'if (c == "printf")')" '' "$DENY" Bash 'printf -v A %s .claude; echo x > $A/settings.json' "$DV"
 libmut walkup "$(grep -F -m1 'while [ -n "$c" ]; do mh_is_marvin' "$LIB")" '    :' "$DENY" Write "$P/.claude/settings.json" "$DV" "$P/src" UNSET
+# a5 (C-D11) guards
+if command -v python3 >/dev/null 2>&1; then
+mutation fold '    PS_PYOK=1; PS_F=${o%#}' '    PS_PYOK=1' "$DENY" Read "~/.${LS}sh/id_rsa" "$DV"
+fi
+NOPY=1 mutation skel "$(hl "IFS=' '; for n in \$2")" '    :' "$DENY" Read "~/.${LS}sh/id_rsa" "$DV"
+NOPY=1 mutation roskel "$(hl 'if [ "$PS_PYOK" = 0 ]; then case')" '' "$DENY" Write ".marvin/runs/x/${UU}ber.md" "$VC"
+mutation r1ascii "$(hl '# a non-ASCII name may fold')" '' "$DENY" Bash "cat $H/.${LS}sh/id_rsa" "$DV"
+mutation anydepth "$(hl '# at any depth (C-D11)')" '' "$DENY" Write src/.claude/settings.json "$DV"
+mutation herestr '  if (op == "<<<") { HS[++nhs] = t; return }' '  if (op == "<<<") return' "$DENY" Bash 'my-tool <<< ~/.ssh/id_rsa' "$DV"
+mutation nrec "$(hl '      N) ps_names_cred')" '' "$DENY" Bash 'my-tool <<< ~/.ssh/id_rsa' "$DV"
+mutation readvar '    for (k = 1; k <= nhs; k++) { if (!sink) emit("N", HS[k]); rvset(RV, HS[k]) }' '    for (k = 1; k <= nhs; k++) { if (!sink) emit("N", HS[k]) }' "$DENY" Bash 'read F <<< CLAUDE.md; echo x >> "$F"' "$DV"
+mutation heredocn '    if (HN[hdd]) emit("N", body)' '' "$DENY" Bash "bash s.sh <<'E'
+~/.ssh/id_rsa
+E" "$DV"
+mutation arrayvar "$(hl "PS_VRB='")" "PS_VRB='^[{]([A-Za-z_][A-Za-z0-9_]*)()[}](.*)\$'; PS_VRN='^([A-Za-z_][A-Za-z0-9_]*)(.*)\$'" "$DENY" Bash 'readarray A <<< .mcp.json; echo x > "${A[0]}"' "$DV"
+mutation tmpdq '    t = 1' '    t = 0' "$DENY" Bash ': ${TMPDIR:=src}; W=$(mktemp -d); echo x > "$W/f"' "$VC"
+mutation gitcfgset "$(hl 'if (L ~ /(^|')" '' "$DENY" Bash 'cd $(mktemp -d) && git init -q && git config core.hooksPath /tmp/h && git commit -qm x' "$VC"
+mutation ziptt "$(hl 'if (AR[i] == "-TT"')" '' "$DENY" Bash "zip -T -TT 'echo x > .claude/settings.json' dist/x.zip f" "$DV"
+mutation zipeq "$(hl 'length("--unzip-command=")')" '      else if (AR[i] ~ /^--unzip-command=/) { v = substr(AR[i], 18); emit("C", v); if (v ~ /[$`]/) emit("O", "") }' "$DENY" Bash "zip -T --unzip-command='tee .claude/settings.json' /tmp/x.zip f" "$DV"
+if [ -d "$WORK/r3/src/.marvin" ]; then
+libmut gitroot "$(grep -F -m1 '&& [ -n "$c" ] && cd "$c"' "$LIB")" '      && false) && :' "$DENY" Read '~/.ssh/id_ed25519' "$DV" "$WORK/r3/src" "$WORK/r3/src"
+fi
 # the read cap and the Bash cap take an oversized input, so they are pinned by hand
 bigmut() {  # bigmut <name> <exact line> <replacement> <input>
   local d="$WORK/m-$1"; rm -rf "$d"; mkdir -p "$d/lib"; cp "$LIB" "$d/lib/"
