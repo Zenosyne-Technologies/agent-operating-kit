@@ -51,7 +51,7 @@ claude plugin update marvin@emprove</code></pre>
 <tbody>
 <tr><td>From v0.21.0</td><td>Upgrade promptly. Until you do, personas fall back to the old guides.</td></tr>
 <tr><td>From v0.33.0</td><td>Kit rules live in <code>.marvin/CLAUDE.marvin.md</code>. <code>CLAUDE.md</code> is yours, with one <code>@.marvin/CLAUDE.marvin.md</code> line.</td></tr>
-<tr><td>The plan</td><td>Before it writes anything, the upgrade lists every change, migration script included, and asks once. A no writes nothing. The plan is saved in the upgrade report.</td></tr>
+<tr><td>The plan</td><td>Before it writes anything, the upgrade lists every change, command and commit, and asks once. A no writes nothing, and so does declining the one-time split. A run with nothing to do prints no plan and touches only ignored run state in <code>.marvin/runs/</code>. The plan is saved in the upgrade report.</td></tr>
 <tr><td>The one-time split</td><td>The first upgrade to v0.33.0 splits <code>CLAUDE.md</code> after one question, with a backup in <code>.marvin/backups/</code>.</td></tr>
 <tr><td><code>AGENTS.md</code></td><td>Supported only through an <code>@AGENTS.md</code> line in <code>CLAUDE.md</code>.</td></tr>
 <tr><td>Symlinks</td><td>A symlink on a path the upgrade touches refuses that step. Replace it with a real file first.</td></tr>
