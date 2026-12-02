@@ -131,6 +131,26 @@ mh_root() {
   printf '%s' "$r"
 }
 mh_is_marvin() { [ ! -L "$1/.marvin" ] && [ -d "$1/.marvin" ]; }
+# mh_proot — the Marvin project root for a hook that must not fail open when CLAUDE_PROJECT_DIR is unusable
+# (unset, relative, missing, or a directory that is not a Marvin root, e.g. a subdirectory). CLAUDE_PROJECT_DIR
+# when it is an absolute Marvin root; else, from the input's cwd, then $PWD, then CLAUDE_PROJECT_DIR when it is
+# an existing absolute directory: the checkout's top level, the main checkout (the parent of the git common
+# dir), or the nearest ancestor holding .marvin — the first one that is a Marvin root. Prints mh_root's answer
+# when none is (the caller's mh_is_marvin then stays silent). Used by the persona scope only; mh_root is unchanged.
+mh_proot() {
+  local r="${CLAUDE_PROJECT_DIR:-}" b c g
+  case "$r" in /*) mh_is_marvin "$r" && { printf '%s' "$r"; return 0; } ;; esac
+  for b in "$(printf '%s' "${MH_IN:-}" | mh_get cwd 2>/dev/null)" "$PWD" "$r"; do
+    case "$b" in /*) [ -d "$b" ] || continue ;; *) continue ;; esac
+    g=$(cd "$b" 2>/dev/null && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR && git rev-parse --show-toplevel 2>/dev/null) \
+      && [ -n "$g" ] && mh_is_marvin "$g" && { printf '%s' "$g"; return 0; }
+    g=$(cd "$b" 2>/dev/null && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR && c=$(git rev-parse --git-common-dir 2>/dev/null) \
+      && [ -n "$c" ] && cd "$c" 2>/dev/null && pwd -P) && case "$g" in */.git) g=${g%/.git}; mh_is_marvin "$g" && { printf '%s' "$g"; return 0; } ;; esac
+    c=$b
+    while [ -n "$c" ]; do mh_is_marvin "$c" && { printf '%s' "$c"; return 0; }; c=${c%/*}; done
+  done
+  mh_root
+}
 
 mh_frontmatter() {
   local pi="$1/.marvin/PROJECT-INFO.md"
