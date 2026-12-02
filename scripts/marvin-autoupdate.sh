@@ -9,14 +9,16 @@
 #   off                 declared with autoUpdate false — the project's own choice, never changed
 #   declared            declared without autoUpdate
 #   absent              no settings file, or no emprove entry in it
-#   error <reason>      the file is not well-formed JSON (comments and trailing commas count), autoUpdate is not a
-#                       boolean, or the CLI failed
+#   error <reason>      the file is not well-formed JSON (comments and trailing commas count), it or .claude is a
+#                       symlink (never followed), autoUpdate is not a boolean or is given twice, or the CLI failed
 # Exit: check 0 (2 on a usage error or a lib-load failure). enable 0 when the status afterwards is on; 1 on error,
 # the file left byte-identical; 3 on off, untouched; 2 on a usage error.
 # enable: absent -> run "$MARVIN_CLAUDE" plugin marketplace add … --scope project --json in the root (its output goes
 # to stderr prefixed "cli: ", as data, never parsed); declared -> insert "autoUpdate": true right after the emprove
 # object's opening brace, in the file's own indentation; then re-run check, and on anything but on restore the
-# pre-run backup byte for byte. Only the project file is read or written: user and local settings never count.
+# pre-run backup byte for byte (also on INT/TERM; a failed restore keeps the backup and names it). Only the project
+# file is read or written: user and local settings never count. What the CLI itself writes outside the project (its
+# user-level marketplace state) is the CLI's, and no restore here undoes it.
 # Seams: MARVIN_CLAUDE (default claude), CLAUDE_PROJECT_DIR.
 set -u
 export LC_ALL=C
@@ -30,43 +32,60 @@ REPO=Zenosyne-Technologies/emprove-marketplace
 KEY=extraKnownMarketplaces.emprove
 
 status() {
-  local doc au
+  local doc pr emp n last
+  # a symlinked file or .claude dir could point outside the project (even at user settings): refuse, never follow
+  if [ -L "$root/.claude" ] || [ -L "$file" ]; then echo "error settings.json is a symlink"; return; fi
   [ -f "$file" ] || { echo absent; return; }
   doc=$(head -c "$MH_MAX_IN" -- "$file" 2>/dev/null) || { echo "error unreadable settings.json"; return; }
-  # members at the root walks the whole object: a comment, a trailing comma or a truncation fails it
+  # members at the root walks the whole object: a comment, a trailing comma or a truncation fails it; walk then
+  # refuses any text after the root object
   printf '%s\n' "$doc" | mh_json members "" >/dev/null 2>&1 || { echo "error unreadable settings.json"; return; }
-  printf '%s\n' "$doc" | mh_json members "$KEY" >/dev/null 2>&1 || { echo absent; return; }
-  if ! au=$(printf '%s\n' "$doc" | mh_json get "$KEY.autoUpdate" 2>/dev/null); then
-    # absent, or an object: an object is not "absent", and inserting a second autoUpdate would hide it
-    printf '%s\n' "$doc" | mh_json members "$KEY.autoUpdate" >/dev/null 2>&1 && { echo "error autoUpdate is not a boolean"; return; }
-    echo declared; return
-  fi
-  case "$au" in true) echo on ;; false) echo off ;; *) echo "error autoUpdate is not a boolean" ;; esac
+  pr=$(printf '%s\n' "$doc" | walk probe) || { echo "error unreadable settings.json"; return; }
+  read -r emp n last <<EOF
+$pr
+EOF
+  [ "$emp" = 1 ] || { echo absent; return; }
+  [ "$n" = 0 ] && { echo declared; return; }
+  [ "$n" = 1 ] || { echo "error duplicate autoUpdate keys"; return; }
+  case "$last" in true) echo on ;; false) echo off ;; *) echo "error autoUpdate is not a boolean" ;; esac
 }
 
-# insert_autoupdate — stdin: the settings file followed by one \001 sentinel byte (so a missing or present final
-# newline survives the record split). Prints it with "autoUpdate": true added as the first member of
-# extraKnownMarketplaces.emprove (depth-tracked, string-aware, so an "emprove" key anywhere else is never the target).
-insert_autoupdate() {
-  awk '
+# walk probe|insert — one string-aware, depth-tracked pass over the settings JSON, so an "emprove" or "autoUpdate"
+# key anywhere but extraKnownMarketplaces.emprove is never the target. The last emprove object wins, as it does for
+# Claude Code's own parser. probe (stdin: the file) prints `<emprove found 0|1> <autoUpdate count> <raw value>`, the
+# raw value being the literal (true, false, null, 1), or string / container — so a quoted "true" is not a boolean.
+# insert (stdin: the file then one \001 sentinel byte, so a missing or present final newline survives the record
+# split) prints the file with "autoUpdate": true added as that object's first member, in the file's own indentation.
+walk() {
+  awk -v mode="$1" '
   { s = s $0 "\n" }
   END {
-    n = length(s); depth = 0; key = ""; at = 0
+    n = length(s); depth = 0; key = ""; at = 0; emp = 0; cnt = 0; last = ""
     for (i = 1; i <= n; i++) {
       c = substr(s, i, 1)
+      if (closed && !index(" \t\r\n\001", c)) { trail = 1; break }   # text after the root object
       if (c == "\"") {
         v = ""; i++
         while (i <= n) { c = substr(s, i, 1); if (c == "\\") { v = v substr(s, i, 2); i += 2; continue } if (c == "\"") break; v = v c; i++ }
         j = i + 1; while (j <= n && index(" \t\r\n", substr(s, j, 1))) j++
         key = (substr(s, j, 1) == ":") ? v : ""
+        if (key == "autoUpdate" && depth == 3 && path[2] == "extraKnownMarketplaces" && path[3] == "emprove") {
+          j++; while (j <= n && index(" \t\r\n", substr(s, j, 1))) j++
+          c = substr(s, j, 1)
+          if (c == "\"") raw = "string"; else if (c == "{" || c == "[") raw = "container"
+          else { raw = ""; while (j <= n && !index(",}] \t\r\n", substr(s, j, 1))) { raw = raw substr(s, j, 1); j++ } }
+          cnt++; last = raw
+        }
         continue
       }
       if (c == "{" || c == "[") { depth++; path[depth] = key; key = ""
-        if (c == "{" && depth == 3 && path[2] == "extraKnownMarketplaces" && path[3] == "emprove") { at = i; break }
+        if (c == "{" && depth == 3 && path[2] == "extraKnownMarketplaces" && path[3] == "emprove") { at = i; emp = 1; cnt = 0; last = "" }
         continue }
-      if (c == "}" || c == "]") { depth--; key = ""; continue }
+      if (c == "}" || c == "]") { depth--; key = ""; if (depth == 0) closed = 1; continue }
       if (!index(" \t\r\n:", c)) key = ""
     }
+    if (trail) exit 2
+    if (mode == "probe") { printf "%d %d %s\n", emp, cnt, (last == "" ? "-" : last); exit 0 }
     if (!at) exit 1
     j = at + 1; while (j <= n && index(" \t\r", substr(s, j, 1))) j++
     empty = (substr(s, j, 1) == "}")
@@ -76,7 +95,7 @@ insert_autoupdate() {
       # multi-line: one new line, indented like the member after it (or one step past the brace line when empty)
       k = j + 1; ind = ""
       while (k <= n && index(" \t", substr(s, k, 1))) { ind = ind substr(s, k, 1); k++ }
-      if (empty || substr(s, k, 1) == "}") {
+      if (substr(s, k, 1) == "}") {
         b = at; while (b > 1 && substr(s, b - 1, 1) != "\n") b--
         ind = ""; while (index(" \t", substr(s, b, 1))) { ind = ind substr(s, b, 1); b++ }
         ins = eol ind "  \"autoUpdate\": true"
@@ -102,19 +121,21 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/marvin-autoupdate.XXXXXX") || { echo "error no 
 trap 'rm -rf "$tmp"' EXIT
 had=0; [ -f "$file" ] && { cp -p "$file" "$tmp/backup" || { echo "error cannot back up settings.json"; exit 1; }; had=1; }
 restore() { if [ "$had" = 1 ]; then cp -p "$tmp/backup" "$file"; else rm -f "$file"; fi; }
-fail() { restore; echo "error $1"; exit 1; }
+# a failed restore keeps the backup (the EXIT trap would delete it) and says where it is
+fail() { restore || { trap - EXIT; echo "error $1 (restore failed; backup kept at $tmp/backup)"; exit 1; }; echo "error $1"; exit 1; }
+trap 'fail interrupted' INT TERM
 
 if [ "$st" = absent ]; then
   ( cd "$root" && "${MARVIN_CLAUDE:-claude}" plugin marketplace add "$REPO" --scope project --json ) > "$tmp/cli" 2>&1
   crc=$?
-  sed 's/^/cli: /' "$tmp/cli" >&2
+  tr -d '\000-\010\013-\037\177' < "$tmp/cli" | sed 's/^/cli: /' >&2   # data: control bytes (terminal escapes) dropped
   [ "$crc" = 0 ] || fail "cli exit $crc"
   st=$(status)
   case "$st" in on|declared) ;; off) fail "cli declared autoUpdate false" ;; *) fail "not declared after cli" ;; esac
 fi
 
 if [ "$st" = declared ]; then
-  { head -c "$MH_MAX_IN" -- "$file"; printf '\001'; } | insert_autoupdate > "$tmp/new" || fail "emprove entry not found for the insert"
+  { head -c "$MH_MAX_IN" -- "$file"; printf '\001'; } | walk insert > "$tmp/new" || fail "emprove entry not found for the insert"
   cat "$tmp/new" > "$file" || fail "cannot write settings.json"
 fi
 

@@ -36,6 +36,7 @@ f=.claude/settings.json
 case "$STUB_MODE" in
   fail) printf '{"half":' > "$f"; echo "network unreachable"; exit 1 ;;
   noop) echo '{"ok":true}'; exit 0 ;;
+  esc) printf '\033[31mred\033[0m\n'; exit 1 ;;
   false) mkdir -p .claude; printf '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"github","repo":"x/y"},"autoUpdate":false}}}\n' > "$f"; exit 0 ;;
 esac
 mkdir -p .claude
@@ -111,10 +112,36 @@ reset; printf '{"extraKnownMarketplaces": {' > "$SET"; runro check; eq "error un
 reset; printf '' > "$SET"; runro check; eq "error unreadable settings.json"; rc 0
 
 hd "check: autoUpdate not a boolean → error, enable leaves it"
-for v in null 1 '"yes"' '{}'; do
+for v in null 1 '"yes"' '{}' '"true"' '[true]'; do
   reset; EMP ",
       \"autoUpdate\": $v" > "$SET"; cp "$SET" "$WORK/before"; runro check; eq "error autoUpdate is not a boolean"; rc 0
   run enable; rc 1; same "$WORK/before" "$SET"
+done
+
+hd "check: duplicate autoUpdate keys → error (Claude Code keeps the last)"
+reset; EMP ',
+      "autoUpdate": true,
+      "autoUpdate": false' > "$SET"; cp "$SET" "$WORK/before"; runro check; eq "error duplicate autoUpdate keys"; run enable; rc 1; same "$WORK/before" "$SET"
+
+hd "check: the last emprove object wins"
+reset; printf '{"extraKnownMarketplaces":{"emprove":{"autoUpdate":true},"emprove":{"source":{}}}}\n' > "$SET"; runro check; eq declared
+
+hd "symlinked settings file or .claude dir → error, target untouched"
+reset; mkdir -p "$WORK/elsewhere"; EMP '' > "$WORK/elsewhere/settings.json"; cp "$WORK/elsewhere/settings.json" "$WORK/before"
+ln -s "$WORK/elsewhere/settings.json" "$SET"; runro check; eq "error settings.json is a symlink"
+run enable; rc 1; calls 0; same "$WORK/before" "$WORK/elsewhere/settings.json"
+reset; rm -rf "$P/.claude"; ln -s "$WORK/elsewhere" "$P/.claude"; runro check; eq "error settings.json is a symlink"
+run enable; rc 1; calls 0; same "$WORK/before" "$WORK/elsewhere/settings.json"
+reset; rm -rf "$P/.claude"; ln -s "$WORK/nowhere" "$P/.claude"; runro check; eq "error settings.json is a symlink"
+
+hd "CLI output: control bytes dropped"
+reset; printf '%s\n' "$CG" > "$SET"; STUB_MODE=esc; run enable
+grep -q "$(printf '\033')" "$ERR" && bad "escape byte passed through" || ok "no escape byte on stderr"
+
+hd "check: text after the root object → error, enable leaves it"
+for tail in ' xx' ' // c' ' {}'; do
+  reset; printf '%s%s\n' "$(EMP '')" "$tail" > "$SET"; cp "$SET" "$WORK/before"; runro check; eq "error unreadable settings.json"
+  run enable; rc 1; calls 0; same "$WORK/before" "$SET"
 done
 
 hd "check: user-scope entry does not count"
@@ -209,7 +236,7 @@ so=$(bash "$d/s.sh" check "$P" 2>/dev/null); RC=$?; rc 2; [ -z "$so" ] && ok "st
 
 hd "mutation: backup restore dropped — the cli-failure case must FAIL against it"
 d="$WORK/m1"; mkdir -p "$d/lib"; cp "$SCRIPT_DIR/lib/marvin-hook-lib.sh" "$d/lib/"
-A='restore; ' awk '{ i = index($0, ENVIRON["A"]); if (i) $0 = substr($0, 1, i - 1) substr($0, i + length(ENVIRON["A"])); print }' "$SCRIPT" > "$d/s.sh"
+A='restore || ' awk '{ i = index($0, ENVIRON["A"]); if (i) $0 = substr($0, 1, i - 1) substr($0, i + length(ENVIRON["A"])); print }' "$SCRIPT" > "$d/s.sh"
 if cmp -s "$d/s.sh" "$SCRIPT"; then bad "mutation: target not found — harness is stale"; else
   reset; printf '%s\n' "$CG" > "$SET"; cp "$SET" "$WORK/before"; STUB_MODE=fail
   S="$d/s.sh" run enable
