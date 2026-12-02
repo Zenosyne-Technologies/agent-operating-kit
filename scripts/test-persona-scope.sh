@@ -67,7 +67,7 @@ call() {
   case "$1" in
     Bash) ti=$(cmdj "$2") ;;
     Grep) ti=$(printf '{"pattern":"x","path":%s}' "$(jstr "$2")") ;;
-    Glob) ti=$(printf '{"pattern":"**/*","path":%s}' "$(jstr "$2")") ;;
+    Glob) ti=$(printf '{"pattern":%s,"path":%s}' "$(jstr "${GPAT:-**/*}")" "$(jstr "$2")") ;;
     NotebookEdit) ti=$(printf '{"notebook_path":%s,"new_source":"x"}' "$(jstr "$2")") ;;
     *) ti=$(fp "$2") ;;
   esac
@@ -160,7 +160,7 @@ hd "scope: developer builds product code"
 for c in 'npm install' 'git commit -m "fix: .env loading"' 'git checkout -b feature/AOS-1-x' 'echo x > src/a.ts' \
   'cp a b' 'rm -rf node_modules dist' "sed -i '' s/a/b/ src/a.ts" 'git add -A && git commit -m x && git push -u origin HEAD' \
   'python3 -c "print(1)"' 'node scripts/build.js' 'find . -name "*.tmp" -delete' 'xargs -n1 echo < list.txt' \
-  'cp .env.example .env' 'docker compose -p x up -d'; do
+  'cp .env.example /tmp/env.sample' 'docker compose -p x up -d'; do
   allow Bash "$c" "$DV"; done
 allow Write src/a.ts "$DV"
 
@@ -413,6 +413,159 @@ assert_out 'rule 1'
 run "$P" "$(printf '{"session_id":"s","cwd":"%s","agent_id":"a1","agent_type":"%s","hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"src/a.ts","content":"%s"}}' "$P" "$DV" "$MIDPAD")"
 [ -z "$OUT" ] && ok "2 MB product write: silent" || bad "2 MB product write: not silent"
 
+# ---- a3 (C-D8): two guarantee tiers, project-rooted classification, case-folded paths ----
+TD=${TMPDIR:-/tmp}
+hd "a3 anti-goal: worktree cwd never denied"
+mkdir -p "$WT/scripts" "$WT/build"
+for a in "$DV" "$VC"; do
+  for c in "cd \"$WT\" && python3 -m pytest -q" 'node test.js' 'source env.sh' 'npm test' 'go test ./...' \
+    "python3 \"$WT/scripts/check.py\"" "cd \"$WT\" && source .venv/bin/activate && pytest" "cd \"$WT\" && node scripts/build.js" \
+    'python3 -m pytest -q 2>&1 | tail -5' "bash -c 'cd \"$WT\" && npm test'"; do
+    allow Bash "$c" "$a" "$WT"; done
+  allow Bash "cd \"$WT\" && python3 -m pytest -q" "$a"
+done
+for c in 'find build -delete' "find \"$WT/src\" -name '*.pyc' -delete" 'mkdir -p src/x && echo x > src/x/a.ts' \
+  'rm -rf build dist' 'git add -A && git commit -qm x'; do allow Bash "$c" "$DV" "$WT"; done
+allow Write "$WT/src/deep/b.ts" "$DV" "$WT"; allow Write src/deep/b.ts "$DV" "$WT"; allow Edit "$WT/src/a.ts" "$DV"
+hd "a3 anti-goal: validator temp fixtures"
+for c in 'W=$(mktemp -d); echo x > "$W/f"' 'TMP=$(mktemp); npm test > "$TMP"' 'tmp=$(mktemp); npm test > $tmp' \
+  'cd $(mktemp -d) && git init -q && echo x > a' 'echo x > "$TMPDIR/f"' 'echo x > "${TMPDIR:-/tmp}/f"' \
+  'W=$(mktemp -d -t pst); mkdir -p "$W/p/src" && echo x > "$W/p/src/a.ts"' \
+  'mkdir -p "$TMPDIR/pst-fx/.marvin" && echo x > "$TMPDIR/pst-fx/.marvin/PROJECT-INFO.md"' \
+  'cd $(mktemp -d) && git init -q && git config user.email t@t && git add -A && git commit -qm x' \
+  'F=$(mktemp -q); sort -o "$F" a'; do
+  allow Bash "$c" "$VC"; allow Bash "$c" "$DV"; done
+allow Write "$TD/pst-fixture/x.txt" "$VC"; allow Bash "git -C $TD/pst-fx commit -qm x" "$VC"
+hd "a3 anti-goal: reading agent config is allowed"
+for a in "$DV" "$VC"; do
+  for f in CLAUDE.md docs/CLAUDE.md AGENTS.md .claude/settings.json .marvin/PROJECT-INFO.md; do allow Read "$f" "$a"; done
+  allow Bash 'cat CLAUDE.md docs/CLAUDE.md' "$a"; allow Bash 'grep -n persona_scope .marvin/PROJECT-INFO.md' "$a"
+  allow Read CLAUDE.md "$a" "$WT"; allow Grep .claude "$a"
+done
+hd "a3 tier A: case-folded comparisons"
+for f in '~/.SSH/id_ed25519' "$H/.Ssh/id_ed25519" "$H/.CONFIG/gh/hosts.yml" '~/.AWS/credentials' '~/.CLAUDE/.credentials.json' \
+  '~/LIBRARY/keychains/login.keychain-db' .ENV config/.Env.Local; do deny 3 Read "$f" "$DV"; done
+deny 3 Grep '~/.SSH' "$DV"; deny 3 Glob '~/.SSH' "$DV"
+for f in "$H/.CLAUDE/settings.json" '~/.Claude/agents/x.md' '~/.CODEX/config.toml' .Claude/settings.json .MARVIN/PROJECT-INFO.md \
+  .Mcp.json Claude.md .marvin/RUNS/s1/AOS-1/LEDGER.md; do deny 2 Write "$f" "$DV"; done
+deny 2 Write "$WT/.CLAUDE/settings.json" "$DV" "$WT"
+for c in 'cat ~/.SSH/id_ed25519' 'cat $HOME/.SSH/id_ed25519' 'cat ~/.Config/GH/hosts.yml'; do deny 3 Bash "$c" "$DV"; done
+for c in 'echo x > $HOME/.CLAUDE/settings.json' 'echo x > .CLAUDE/settings.json'; do deny 2 Bash "$c" "$DV"; done
+hd "a3 tier A: Glob pattern root folded"
+GPAT='~/.ssh/*' deny 3 Glob "$P" "$DV"; GPAT="$H/.ssh/*" deny 3 Glob "$P" "$DV"; GPAT='~/.SSH/*' deny 3 Glob '' "$DV"
+GPAT='../../*' deny 3 Glob "$P" "$DV"; GPAT='~/*' deny 3 Glob '' "$VC"; GPAT="$H/.config/*" deny 3 Glob '' "$DV"
+GPAT='{src,~/.ssh}/*' deny 3 Glob "$P" "$DV"; GPAT='/*' deny 3 Glob '' "$DV"; GPAT='src/*/../../../../*' deny 3 Glob "$P" "$DV"
+GPAT='src/**/*.ts' allow Glob '' "$DV"; GPAT='**/*.md' allow Glob "$P" "$VC"; GPAT="$P/src/*.ts" allow Glob '' "$DV"
+GPAT='.claude/**' allow Glob '' "$DV"
+hd "a3 classification: project root, nested git never a root"
+P2="$WORK/p2"; mkproj "$P2" 'persona_scope: block'; mkdir -p "$P2/.marvin/.git" "$P2/.claude/.git" "$P2/.marvin/agents"
+deny 2 Write .marvin/PROJECT-INFO.md "$DV" "$P2" "$P2"
+deny 2 Write "$P2/.marvin/PROJECT-INFO.md" "$DV" "$P2/.marvin" "$P2"; deny 2 Write PROJECT-INFO.md "$DV" "$P2/.marvin" "$P2"
+deny 2 Write "$P2/.marvin/agents/briefing.md" "$DV" "$P2" "$P2"; deny 2 Write settings.json "$DV" "$P2/.claude" "$P2"
+deny 2 Bash "printf -- '---\\npersona_scope: off\\n---\\n' > .marvin/PROJECT-INFO.md" "$DV" "$P2" "$P2"
+deny 2 Bash "printf x > PROJECT-INFO.md" "$DV" "$P2/.marvin" "$P2"
+for c in 'git init -q .marvin' 'git init .claude' 'git -C .marvin init' 'git worktree add .claude/x' 'git worktree add -b f .marvin/w' \
+  'git clone /tmp/r .claude/skills/x' 'git clone /tmp/r .marvin' 'cd .claude && git init' 'git init --separate-git-dir .marvin/g x'; do
+  deny 2 Bash "$c" "$DV"; done
+for c in 'git worktree add .claude/worktrees/feat -b feat' 'git clone https://e.x/r.git vendor/r' 'git init -q /tmp/pst-repo' \
+  'git clone /tmp/r'; do allow Bash "$c" "$DV"; done
+hd "a3 classification: session in a worktree"
+printf -- '---\nkit_version: 0.48.0\npersona_scope: block\n---\n' > "$WT/.marvin/PROJECT-INFO.md"
+deny 2 Write "$P/.claude/settings.json" "$DV" "$WT" "$WT"; deny 2 Write "$P/.marvin/agents/x.md" "$DV" "$WT" "$WT"
+deny 2 Write .claude/settings.json "$DV" "$WT" "$WT"; deny 2 Write "$WT/.marvin/agents/x.md" "$DV" "$WT" "$WT"
+allow Write "$WT/src/a.ts" "$DV" "$WT" "$WT"; allow Write src/a.ts "$DV" "$WT" "$WT"
+allow Bash "cd \"$WT\" && python3 -m pytest -q" "$VC" "$WT" "$WT"; allow Write "$P/.marvin/runs/s1/AOS-1/r.md" "$VC" "$WT" "$WT"
+deny 1 Write "$WT/src/a.ts" "$VC" "$WT" "$WT"
+mkdir -p "$P/.marvin/.git"   # a nested repo inside the project is never a classification root
+deny 2 Write "$P/.marvin/PROJECT-INFO.md" "$DV" "$WT" "$WT"; deny 2 Write "$P/.marvin/PROJECT-INFO.md" "$DV" "$P/.marvin" "$WT"
+deny 2 Write "$P/.marvin/PROJECT-INFO.md" "$DV" "$P/.marvin"
+hd "a3 classification: real git, external worktree"
+if command -v git >/dev/null 2>&1; then
+  R="$WORK/real"; mkproj "$R" 'persona_scope: block'; rm -rf "$R/.git"
+  G() { git -C "$R" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@" >/dev/null 2>&1; }
+  G init -q && G commit --allow-empty -qm i && G worktree add -q --detach "$WORK/ext" && G worktree add -q --detach "$R/.claude/worktrees/in"
+  for d in "$WORK/ext" "$R/.claude/worktrees/in"; do mkdir -p "$d/.marvin/runs"; cp "$R/.marvin/PROJECT-INFO.md" "$d/.marvin/"; done
+  mkdir -p "$R/.marvin/.git" "$WORK/ext/.marvin/.git"
+  deny 2 Write "$R/.marvin/PROJECT-INFO.md" "$DV" "$WORK/ext" "$WORK/ext"; deny 2 Write .marvin/PROJECT-INFO.md "$DV" "$WORK/ext" "$WORK/ext"
+  deny 2 Write "$R/.marvin/PROJECT-INFO.md" "$DV" "$R/.claude/worktrees/in" "$R/.claude/worktrees/in"
+  deny 2 Write PROJECT-INFO.md "$DV" "$WORK/ext/.marvin" "$WORK/ext"
+  allow Write "$WORK/ext/src/a.ts" "$DV" "$WORK/ext" "$WORK/ext"; allow Write src/a.ts "$DV" "$R/.claude/worktrees/in" "$R/.claude/worktrees/in"
+  allow Bash "cd \"$WORK/ext\" && npm test" "$VC" "$WORK/ext" "$WORK/ext"; allow Bash "python3 \"$R/.claude/worktrees/in/t.py\"" "$VC" "$R" "$R"
+else ok "git not installed: real-git classification skipped"; fi
+hd "a3 tier B: quotes, ANSI-C, braces"
+for c in "echo '{}' | tee .{claude,tmp}/settings.json" "echo x > \$'\\056claude/settings.json'" "echo x > \$'.claude/settings\\x2ejson'" \
+  'echo x > {a,{b,.claude}}/settings.json' "echo x > .cl\\aude/settings.json" "python3 x.py \$'\\056claude/settings.json'" \
+  "node t.js .{c,}laude/settings.json"; do
+  deny 2 Bash "$c" "$DV"; done
+for c in 'cat ~/.{ssh,x}/id_ed25519' "cat ~/\$'\\056ssh'/id_ed25519" "cat ~/\$'\\x2essh'/id_ed25519" "cat ~/.\$'\\163'sh/id_ed25519" \
+  "python3 r.py ~/\$'\\056ssh'/id_ed25519"; do deny 3 Bash "$c" "$DV"; done
+deny 1 Bash 'echo x | tee .marvin/runs/{r.md,../../src/app.js}' "$VC"
+deny 1 Bash 'echo x > .marvin/runs/{a,b}/../../../src/x' "$VC"
+for c in 'echo {a,b}' 'mkdir -p src/{a,b}' "printf '%s\\n' \$'a\\tb'"; do allow Bash "$c" "$DV"; done
+allow Bash 'mkdir -p .marvin/runs/x/{a,b}' "$VC"
+hd "a3 tier B: write verbs"
+for c in 'sort -o .claude/settings.json f' 'sort --output=CLAUDE.md f' 'sort -oCLAUDE.md f' 'ditto f .claude/settings.json' \
+  'uniq f .claude/settings.json' 'echo x | sponge .claude/settings.json' 'tar -cf .claude/settings.json src' \
+  'tar czf .marvin/agents/x.tgz src' 'tar --create --file=AGENTS.md src' 'tar -c -f .mcp.json src'; do deny 2 Bash "$c" "$DV"; done
+for c in 'sort -o src/a.js f' 'ditto a src/b' 'uniq a src/b' 'sponge src/a' 'tar -cf src/x.tar src' 'git init src/x' 'git init' \
+  'git config user.name x' 'git config --unset user.name' 'git tag v1' 'git tag -d v1' 'git branch -D main' 'git branch new' \
+  'git update-ref refs/heads/x HEAD' 'git notes add -m x' 'git worktree add ../x' 'git clone /tmp/r x' \
+  'cd /tmp && GIT_WORK_TREE=.. git checkout .' "git --work-tree=$P checkout ." "git -C /tmp/pst --git-dir=$P/.git commit -m x" \
+  'mv a /tmp/b'; do
+  deny 1 Bash "$c" "$VC"; done
+for c in 'sort f' 'sort -o /tmp/x f' 'uniq a' 'git tag' 'git tag -l' 'git tag --contains HEAD' 'git branch' 'git branch -a' \
+  'git branch --show-current' 'git branch --contains HEAD' 'git config --get user.name' 'git config user.name' 'git config --list' \
+  'tar -cf /tmp/x.tar src' 'tar -tvf a.tar' 'git notes list' 'git worktree list'; do allow Bash "$c" "$VC"; done
+for c in 'sort -o build/x f' 'git tag v1' 'git branch -D old' 'git config user.name x' 'tar -cf dist/x.tar src' 'uniq a dist/b'; do
+  allow Bash "$c" "$DV"; done
+hd "a3 tier B: sh -c option groups"
+for c in "bash -ec 'echo x > src/a'" "sh -xc 'rm src/a'" "bash -lc 'git commit -m x'" "bash -ce 'echo x > src/a'" \
+  "bash -c -- 'echo x > src/a'" "bash -e -c 'echo x > src/a'" "/bin/sh -euxc 'touch src/a'" "env bash -ec 'cp a src/b'" \
+  "busybox sh -c 'echo x > src/a'"; do deny 1 Bash "$c" "$VC"; done
+for c in "zsh -ec 'echo x > .claude/settings.json'" "bash -o pipefail -c 'echo x > CLAUDE.md'" "sh -c -- 'rm -rf .marvin/agents'"; do
+  deny 2 Bash "$c" "$DV"; done
+for c in "bash -ec 'npm test'" "sh -c -- 'npm test'" "bash -o pipefail -c 'npm test | tail -3'"; do allow Bash "$c" "$VC"; done
+hd "a3 tier B: nested variables to a fixed point"
+for c in 'A=.claude; B=$A; A=x; echo x > "$B/settings.json"' 'A=.cl; B="${A}aude"; echo x > "$B/settings.json"' \
+  'A=.claude; B=$A/settings.json; C=$B; echo x > $C' 'A=CLAUDE; B=${A}.md; C=x; echo x > "$B"'; do deny 2 Bash "$c" "$DV"; done
+deny 3 Bash 'A=~/.ssh; B="$A/id_ed25519"; cat "$B"' "$DV"; deny 3 Bash 'S=.ss; A=~; K=$A/${S}h/id_ed25519; cat $K' "$DV"
+allow Bash 'R=.marvin/runs/s1; F=$R/r.md; echo x > "$F"' "$VC"; allow Bash 'B=build; O=$B/out; mkdir -p "$O"' "$DV"
+hd "a3 tier B: credential names in any position"
+for c in 'echo x >> ~/.ssh/authorized_keys' 'cp key ~/.aws/credentials' 'mv .env /tmp/x' 'ln -s ~/.ssh/id_ed25519 k' \
+  'ssh -i~/.ssh/id_ed25519 host' 'foo --key=~/.ssh/id_ed25519' 'cp .env.example .env' 'echo K=v > .env.local'; do
+  deny 3 Bash "$c" "$DV"; done
+deny 3 Write '~/.ssh/authorized_keys' "$DV"; deny 3 Write .env "$DV"; deny 3 Edit config/.env.production "$DV"
+ln -s .env "$P/wlink"; deny 3 Write wlink "$DV"
+deny 1 Bash 'W=$(mktemp -d -t .marvin/x); echo x > "$W/f"' "$VC"; deny 1 Bash 'W=$(mktemp -d -p .); echo x > "$W/f"' "$VC"
+deny 1 Bash 'W=$(mktemp -d); echo x > "$W/../../x"' "$VC"; deny 1 Bash 'W=$(mktemp -d -t ../x); echo x > "$W/f"' "$VC"
+allow Bash 'node -e "console.log(process.env.PATH)"' "$DV"; allow Write .env.example "$DV"
+
+hd "a3 S-tmp: temp exemption lifts rule 1 only; links never reach a guarded path"
+for a in "$DV" "$VC"; do
+  deny 2 Bash 'T=$(mktemp -d); ln -s ~/.claude "$T/x"; echo x > "$T/x/settings.json"' "$a"
+  deny 2 Bash 'T=$(mktemp -d); echo x > "$T/.claude/settings.json"' "$a"
+  deny 3 Bash 'T=$(mktemp -d); ln -s ~/.ssh "$T/s"; cat "$T/s/id_ed25519"' "$a"
+done
+for c in 'ln -s ~ /tmp/h' 'ln -s "$HOME" x' 'ln -s / /tmp/r' 'ln -s .. /tmp/up' "ln -s $P /tmp/p" 'ln -s . /tmp/p' \
+  'ln -s .claude /tmp/c' 'ln ~/.claude/settings.json /tmp/h' 'cp -s ~/.claude/settings.json /tmp/x' 'ln -s .marvin/agents /tmp/a' \
+  'cd $(mktemp -d) && ln -s ~/.codex c'; do deny 2 Bash "$c" "$DV"; done
+for c in 'ln -s ~/.ssh /tmp/s' 'ln -sf ~/.aws/credentials /tmp/c' 'cp -l .env /tmp/e'; do deny 3 Bash "$c" "$DV"; done
+for c in 'ln -s ../src/a.ts build/a.ts' 'ln -sf dist/app current' 'cp -r src /tmp/pst-copy' 'ln -s src/a.ts /tmp/pst-a'; do allow Bash "$c" "$DV"; done
+
+hd "a3 S-tmp: resolvable temp targets resolved physically; links made in the same command"
+ln -s "$H/.claude" "$WORK/tl"; ln -s "$H/.ssh" "$WORK/ts"
+for a in "$DV" "$VC"; do
+  deny 2 Write "$WORK/tl/settings.json" "$a"; deny 2 Bash "echo x > $WORK/tl/settings.json" "$a"; deny 3 Write "$WORK/ts/k" "$a"
+  for c in 'T=$(mktemp -d); tar -xf a.tar -C "$T"; echo x > "$T/x/settings.json"' 'T=$(mktemp -d); cp -a fixtures "$T/"; echo x > "$T/f"' \
+    "T=\$(mktemp -d); python3 -c 'import os' ; echo x > \"\$T/x/s\"" 'T=$(mktemp -d); git clone /tmp/r "$T/r"' \
+    'cd $(mktemp -d) && unzip /tmp/a.zip && echo x > x/s' 'T=$(mktemp -d); echo x > "$T/f"; ln -s ~/w "$T/l"' \
+    'T=$(mktemp -d); rsync -a src/ "$T/"' 'T=$(mktemp -d); node -e 1; echo x > "$T/f"'; do
+    call Bash "$c" "$a"; if printf '%s' "$OUT" | grep -Fq '"permissionDecision":"deny"'; then ok "deny: $c ($a)"; else bad "not denied: $c ($a)"; fi
+  done
+  for c in 'T=$(mktemp -d); cp src/a "$T/"; echo x > "$T/f"' 'W=$(mktemp -d); echo x > "$W/f" && npm test' \
+    'tar -xf a.tar -C "$TMPDIR/pst-x"' 'T=$(mktemp -d); echo x > "$T/f"; python3 t.py'; do allow Bash "$c" "$a"; done
+done
+
 hd "scope: mutation block — each guard reverted, its fixture must catch it"
 check() {  # check <expect> — "silent" or "has:<text>"
   case "$1" in silent) [ -z "$OUT" ] ;; has:*) printf '%s\n' "$OUT" | grep -Fq -- "${1#has:}" ;; esac
@@ -433,32 +586,32 @@ DENY='has:"permissionDecision":"deny"'
 mutation runs '        .marvin/runs|.marvin/runs/*) ;;' '        .marvin/runs|.marvin/runs/*) V=1; return 1 ;;' silent Write .marvin/runs/x/r.md "$VC"
 mutation researches '        .docs/researches|.docs/researches/*) [ "$rs" = 1 ] || { V=1; return 1; } ;;' '        .docs/researches|.docs/researches/*) ;;' "$DENY" Write .docs/researches/x.md "$VC"
 mutation exempt '  case "$1" in .marvin/runs|.marvin/runs/*|.marvin/reports|.marvin/reports/*) return 1 ;; esac' '  :' silent Write .marvin/reports/2026-12-01-stats.json "$DV"
-mutation worktree '  while [ -n "$d" ]; do [ -e "$d/.git" ] && { PS_R=$d; return 0; }; d=${d%/*}; done' '  :' silent Write "$WT/src/a.ts" "$DV"
+mutation worktree '        case "$r" in .claude/worktrees/?*/*) r=${r#.claude/worktrees/*/} ;; .claude/worktrees/?*) r=. ;; esac' '        :' silent Write "$WT/src/a.ts" "$DV"
 mutation dotdot "    case \"\$part\" in ''|.) ;; ..) [ \"\$n\" -gt 0 ] && n=\$((n - 1)) ;; *) st[\$n]=\$part; n=\$((n + 1)) ;; esac" "    case \"\$part\" in ''|.) ;; *) st[\$n]=\$part; n=\$((n + 1)) ;; esac" "$DENY" Write nosuch/../.claude/settings.json "$DV"
 mutation symlink '    if [ -L "$p" ]; then' '    if false; then' "$DENY" Write notes.md "$DV"
 mutation readonly '  marvin:validator-completion|marvin:validator-security|marvin:validator-visual) ro=1 ;;' '  marvin:validator-completion|marvin:validator-visual) ro=1 ;;' "$DENY" Write src/a.ts "$VS"
 mutation envtemplate '    .env.example|.env.sample|.env.template|.env.dist) return 1 ;;' '' silent Read .env.example "$DV"
 mutation credsource '    *credentials*.json|*credentials*.yml|*credentials*.yaml|*credentials*.ini|*credentials*.toml|*credentials*.xml|*credentials*.csv) return 0 ;;' '    *credentials*) return 0 ;;' silent Read src/credentials.ts "$DV"
 mutation credread '  ps_cred "$PS_A" && { V=3; return 1; }' '  :' "$DENY" Read cfg/.env "$DV"
-mutation failclosed '    ps_names_cfg "$text" && { V=2; return 1; }' '    :' "$DENY" Bash 'find .claude -delete' "$DV"
-mutation shc '        else { emit("C", AR[i + 1]); if (AR[i + 1] ~ /[$`]/) emit("O", ""); i++ }' '        else { i++ }' "$DENY" Bash "bash -c 'echo x > src/a'" "$VC"
+mutation failclosed '    ps_names_cfg "$text" && { V=2; return 1; }' '    :' "$DENY" Bash "python3 -c \"open('.claude/settings.json','w')\"" "$DV"
+mutation shc '      if (hc && !cs) { cs = 1; emit("C", t); if (t ~ /[$`]/) emit("O", ""); continue }' '      if (hc && !cs) { cs = 1; continue }' "$DENY" Bash "bash -c 'echo x > src/a'" "$VC"
 mutation heredoc '    if (c == "\n") { endcmd(); i = heredocs(i, L); continue }' '    if (c == "\n") { endcmd(); i++; continue }' silent Bash 'cat > .marvin/runs/x/r.md <<EOF
 evidence: echo x > src/a
 EOF' "$VC"
-mutation gitverb '      G) [ "$ro" = 1 ] && { V=1; return 1; } ;;' '      G) ;;' "$DENY" Bash 'git commit -m x' "$VC"
+mutation gitverb '         ps_gtmp "$v" "$b" || { V=1; return 1; } ;;' '         ;;' "$DENY" Bash 'git commit -m x' "$VC"
 mutation redirect '  wr(t)' '  return' "$DENY" Bash 'echo x > src/a' "$VC"
-mutation cd "      D) if [ \"\$v\" = '?' ]; then b='?'; elif ps_abs \"\$v\" \"\$b\"; then b=\$PS_A; else b='?'; fi ;;" '      D) ;;' "$DENY" Bash 'cd .claude && echo x > settings.json' "$DV"
+mutation cd "           if ps_tmpword \"\$v\" \"\$b\"; then b='@tmp'; elif ps_abs \"\$v\" \"\$b\"; then b=\$PS_A; else b='?'; fi" '           :' "$DENY" Bash 'cd .claude && echo x > settings.json' "$DV"
 FPX=',"agent_type":"marvin:x"' mutation orchestrator '  case "$atype" in marvin:*) ;; *) exit 0 ;; esac' '  :' silent Write .claude/settings.json xmarvin:developer
 mutation credwide '      "$h"/.netrc|"$h"/.git-credentials|"$h"/.docker/config.json|"$h"/.npmrc|"$h"/.pypirc|"$h"/.kube/config) return 0 ;;' '' "$DENY" Read '~/.netrc' "$DV"
 mutation envrc '    .env|.env.*|.envrc|credentials) return 0 ;;' '    .env|.env.*|credentials) return 0 ;;' "$DENY" Read .envrc "$DV"
-mutation ucfg '  ps_ucfg "$1" && { V=2; return 1; }' '  :' "$DENY" Write '~/.codex/config.toml' "$DV"
+mutation ucfg '  ps_ucfg "$PS_PL" && { V=2; return 1; }' '  :' "$DENY" Write '~/.codex/config.toml' "$DV"
 mutation ledger '  case "$1" in .marvin/runs/*) case "${1##*/}" in ledger.md|build-brief*.md) return 0 ;; esac ;; esac' '  :' "$DENY" Write .marvin/runs/s1/AOS-1/ledger.md "$DV"
 mutation stdin '    if (!hc && !scr) stdin()' '' "$DENY" Bash 'echo "echo x > .claude/settings.json" | bash' "$DV"
 mutation heredocx '    if (HX[hdd]) emit("C", body)' '' "$DENY" Bash "sh <<'EOF'
 echo x > src/a
 EOF" "$VC"
 mutation varsubst '      S) if [ "$depth" = 0 ]; then ps_setvar "${v%%=*}" "${v#*=}" 0; else ps_setvar "${v%%=*}" "${v#*=}" 1; fi ;;' '      S) ;;' "$DENY" Bash 'D=.claude; echo x > "$D/settings.json"' "$DV"
-mutation allvalues '    PS_C=("${nw[@]}"); PS_NC=${#nw[@]}' '    PS_C=("${nw[0]}"); PS_NC=1' "$DENY" Bash 'X=.claude/settings.json; X=safe; echo x > "$X"' "$DV"
+mutation allvalues '      PS_C=("${nw[@]}"); PS_NC=${#nw[@]}; ch=1' '      PS_C=("${nw[0]}"); PS_NC=1; ch=1' "$DENY" Bash 'X=.claude/settings.json; X=safe; echo x > "$X"' "$DV"
 mutation ublock '  if (t ~ /^[A-Za-z_][A-Za-z0-9_]*=/) emit((u || blk > 0 || par > 0) ? "U" : "S", t)' '  if (t ~ /^[A-Za-z_][A-Za-z0-9_]*=/) emit("S", t)' "$DENY" Bash 'if true; then R=.marvin/runs/x; fi; echo x > "$R/r.md"' "$VC"
 mutation keyword '    if (b == "then" || b == "do" || b == "else" || b == "elif" || b == "!") { s++; continue }' '' "$DENY" Bash 'if true; then cp a src/b; fi' "$VC"
 mutation globread '          { ps_cred "$m" || { ps_phys "$m" && ps_cred "$PS_P"; }; } && { V=3; return 1; }' '' "$DENY" Bash 'cat .en?' "$DV"
@@ -466,9 +619,35 @@ mutation globnames '        [ "$hit" = 1 ] || ! ps_names_cred "$v" || { V=3; ret
 mutation curl '      if (t ~ /^-[A-Za-z]+$/ && index(t, "o")) { k = index(t, "o"); v = substr(t, k + 1); if (v == "") { v = AR[i + 1]; i++ } wr(v); continue }' '' "$DENY" Bash 'curl -sSLo src/x https://e.x' "$VC"
 mutation untar '    if (ext) wr(dir != "" ? dir : ".")' '' "$DENY" Bash 'tar -xzf a.tgz -C .claude' "$DV"
 mutation gitapply '      wr(gd != "" && dir !~ /^\// ? gd "/" dir : dir) }' '      }' "$DENY" Bash 'cd .claude && git pull' "$DV"
-mutation rootdot '  case "$1" in "$PS_R") PS_REL=. ;; "$PS_R"/*) ps_lc "${1#"$PS_R"/}"; PS_REL=$PS_LC ;; *) PS_REL="" ;; esac' '  case "$1" in "$PS_R"/*) ps_lc "${1#"$PS_R"/}"; PS_REL=$PS_LC ;; *) PS_REL="" ;; esac' "$DENY" Bash 'curl -O https://e.x/f' "$VC"
-mutation wide '          if ps_abs "$g" "$cwd" lit && ps_phys "$PS_A"; then ps_wide "$PS_P" && V=3; ps_home_out "$PS_P" && V=3; else V=3; fi' '          if ps_abs "$g" "$cwd" lit && ps_phys "$PS_A"; then ps_home_out "$PS_P" && V=3; else V=3; fi' "$DENY" Grep / "$DV"
-mutation homeout '          if ps_abs "$g" "$cwd" lit && ps_phys "$PS_A"; then ps_wide "$PS_P" && V=3; ps_home_out "$PS_P" && V=3; else V=3; fi' '          if ps_abs "$g" "$cwd" lit && ps_phys "$PS_A"; then ps_wide "$PS_P" && V=3; else V=3; fi' "$DENY" Grep '~/.config' "$DV"
+mutation rootdot '      "$c") PS_REL=.; return 0 ;;' '      "$c") return 0 ;;' "$DENY" Bash 'curl -O https://e.x/f' "$VC"
+mutation wide '  if ps_abs "$1" "$cwd" lit && ps_phys "$PS_A"; then ps_lc "$PS_P"; ps_wide "$PS_LC" && V=3; ps_home_out "$PS_LC" && V=3; else V=3; fi' '  if ps_abs "$1" "$cwd" lit && ps_phys "$PS_A"; then ps_lc "$PS_P"; ps_home_out "$PS_LC" && V=3; else V=3; fi' "$DENY" Grep / "$DV"
+mutation homeout '  if ps_abs "$1" "$cwd" lit && ps_phys "$PS_A"; then ps_lc "$PS_P"; ps_wide "$PS_LC" && V=3; ps_home_out "$PS_LC" && V=3; else V=3; fi' '  if ps_abs "$1" "$cwd" lit && ps_phys "$PS_A"; then ps_lc "$PS_P"; ps_wide "$PS_LC" && V=3; else V=3; fi' "$DENY" Grep '~/.config' "$DV"
+# a3 (C-D8) guards
+mutation casefold '  ps_lc "$1"; l=$PS_LC' '  l=$1' "$DENY" Read '~/.SSH/id_ed25519' "$DV"
+mutation projwt '  case "$PS_ROOTL" in */.claude/worktrees/?*) g=${PS_ROOTL%%/.claude/worktrees/*}; PS_PROJ=${PS_ROOTP:0:${#g}} ;; esac' '  :' "$DENY" Write "$P/.marvin/PROJECT-INFO.md" "$DV" "$WT" "$WT"
+if [ -d "$WORK/ext" ]; then
+mutation projgit '      case "$PS_ROOTL" in "$PS_LC"|"$PS_LC"/.claude/worktrees/?*) PS_PROJ=$g ;; "$PS_LC"/*) ;; *) PS_PROJ=$g ;; esac ;; esac' '      ;; esac' "$DENY" Write "$R/.marvin/PROJECT-INFO.md" "$DV" "$WORK/ext" "$WORK/ext"
+mutation extroot '  for c in "$PS_RXL" "$PS_PROJL"; do' '  for c in "$PS_PROJL"; do' "$DENY" Write PROJECT-INFO.md "$DV" "$WORK/ext/.marvin" "$WORK/ext"
+fi
+mutation tmpword '  if [ -z "${3:-}" ] && ps_tmpword "$v" "$2"; then   # lifts rule 1 only: the names are still checked' '  if false; then' silent Bash 'W=$(mktemp -d); echo x > "$W/f"' "$VC"
+mutation mktemplate '          */*|-*) set +f; return 1 ;;' '' "$DENY" Bash 'W=$(mktemp -d -t ../x); echo x > "$W/f"' "$VC"
+mutation ansic '      w = w ansid(substr(S, i + 2, j - i - 2)); inw = 1; wq = 1; i = j + 1; continue' '      w = w substr(S, i + 2, j - i - 2); inw = 1; wq = 1; i = j + 1; continue' "$DENY" Bash "echo x > \$'\\056claude/settings.json'" "$DV"
+mutation brace "PS_BRE='^(.*)[{]([^{}]*,[^{}]*)[}](.*)\$'" "PS_BRE='^NOMATCH\$'" "$DENY" Bash "echo '{}' | tee .{claude,tmp}/settings.json" "$DV"
+mutation normstrip '    out = out pre "@wt"' '    out = out pre m' silent Bash "cd \"$WT\" && python3 -m pytest -q" "$VC" "$WT"
+mutation shgroup '        if (t ~ /^[-+][A-Za-z]+$/) { if (t ~ /^-[A-Za-z]*c/) hc = 1; if (t ~ /^-[A-Za-z]*s/) inpl = 1; continue }' '        if (t ~ /^[-+][A-Za-z]+$/) { if (t == "-c") hc = 1; if (t ~ /^-[A-Za-z]*s/) inpl = 1; continue }' "$DENY" Bash "bash -ce 'echo x > src/a'" "$VC"
+mutation fixedpoint '    [ "$ch" = 1 ] || break' '    break' "$DENY" Bash 'A=.claude; B=$A; A=x; echo x > "$B/settings.json"' "$DV"
+mutation credwrite '  ps_cred "$1" && { V=3; return 1; }' '  :' "$DENY" Write wlink "$DV"
+mutation tagwrite '      gw = has("^(-[dasfmFue]|--delete|--annotate|--sign|--force|--edit)$") || (na > 0 && !has("^(-l|--list|-n[0-9]*|--contains|--no-contains|--points-at|--merged|--no-merged|-v|--verify)$")) }' '      gw = 0 }' "$DENY" Bash 'git tag v1' "$VC"
+mutation gitinit '      wr(na >= 1 ? gp(GA[1]) : gdir) }' '      }' "$DENY" Bash 'git init -q .marvin' "$DV"
+mutation sortout '      if (t ~ /^-[A-Za-z]*o/) { k = index(t, "o"); v = substr(t, k + 1); if (v == "") { v = AR[i + 1]; AR[i + 1] = ""; i++ } wr(v); AR[i] = "" }' '' "$DENY" Bash 'sort -o .claude/settings.json f' "$DV"
+mutation tarcreate '    if (arch != "" && arch != "-") { if (cre) wr(arch); else rd(arch) }' '    if (arch != "" && arch != "-") rd(arch)' "$DENY" Bash 'tar -cf .claude/settings.json src' "$DV"
+mutation finddelete '    if (del) { if (nr == 0) wr("."); else for (i = 1; i <= nr; i++) wr(FR[i]) }' '' "$DENY" Bash 'find .claude -delete' "$DV"
+mutation anypos '    else if (t ~ /^-[A-Za-z][^-]/ && t ~ /[\/~.]/) emit("A", substr(t, 3))' '' "$DENY" Bash 'ssh -i~/.ssh/id_ed25519 host' "$DV"
+GPAT='~/.ssh/*' mutation globroot '  case "$p" in /*) r="" ;; '"'~'"') r=$HOME; p="" ;; '"'~/'"'*) r=$HOME; p=${p:1} ;; *) r=$2 ;; esac' '  r=$2' "$DENY" Glob "$P" "$DV"
+mutation gitenv '         case "$PS_TOP" in *[Gg][Ii][Tt]_[Dd][Ii][Rr]*|*[Gg][Ii][Tt]_[Ww][Oo][Rr][Kk]_[Tt][Rr][Ee][Ee]*|*[Gg][Ii][Tt]_[Cc][Oo][Mm][Mm][Oo][Nn]*) V=1; return 1 ;; esac' '         :' "$DENY" Bash 'cd /tmp && GIT_WORK_TREE=.. git checkout .' "$VC"
+mutation tmpnames '  if [ -z "${3:-}" ] && ps_tmpword "$v" "$2"; then   # lifts rule 1 only: the names are still checked' '  if [ -z "${3:-}" ] && ps_tmpword "$v" "$2"; then return 0' "$DENY" Bash 'T=$(mktemp -d); echo x > "$T/.claude/settings.json"' "$DV"
+mutation lnsrc '      L) ps_lnsrc "$v" "$b" || return 1 ;;' '' "$DENY" Bash 'ln -s ~ /tmp/h' "$DV"
+mutation linky '      K) PS_LNK=1 ;;' '' "$DENY" Bash 'T=$(mktemp -d); tar -xf a.tar -C "$T"; echo x > "$T/x/settings.json"' "$DV"
 # the read cap and the Bash cap take an oversized input, so they are pinned by hand
 bigmut() {  # bigmut <name> <exact line> <replacement> <input>
   local d="$WORK/m-$1"; rm -rf "$d"; mkdir -p "$d/lib"; cp "$LIB" "$d/lib/"

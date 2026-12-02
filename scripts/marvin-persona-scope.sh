@@ -1,30 +1,35 @@
 #!/usr/bin/env bash
 # marvin-persona-scope.sh — PreToolUse hook for the marvin plugin (v0.48.0, AOS-351; OWASP AST03/AST06).
-# Matcher: Write|Edit|MultiEdit|NotebookEdit|Bash|Read|Grep (Glob handled when registered). Acts ONLY on a marvin:* sub-agent's call (the
+# Matcher: Write|Edit|MultiEdit|NotebookEdit|Bash|Read|Grep|Glob. Acts ONLY on a marvin:* sub-agent's call (the
 # input's agent_type; absent = the orchestrator, which is never scoped). Reads only agent_type, tool_name,
 # tool_input and cwd — fields every supported CLI (2.1.318+) sends. Three rules, owned elsewhere and enforced
 # here (decision D9: no brief reservation — the orchestrator makes these edits itself):
 #   rule 1 — a read-only persona (validator-completion|security|visual, researcher) writes only under
-#            .marvin/runs/ (the researcher also .docs/researches/, its memo home — planning-research.md),
-#            or outside every checkout in a temp dir or /dev; owner: guardrails.md per-persona rows.
-#            Bash counts explicit write syntax only (spec C2): redirects, tee, cp/mv/install/rsync/ln,
-#            rm/rmdir/unlink/shred/truncate/touch/mkdir, chmod/chown/chgrp, dd of=, sed -i, perl -i and
-#            the git write verbs; test runners and builds pass.
+#            .marvin/runs/ (the researcher also .docs/researches/, its memo home — planning-research.md), or
+#            outside the project in a temp dir (a $(mktemp) dir too) or /dev; owner: guardrails.md per-persona
+#            rows. Bash counts explicit write syntax only (spec C2, C-D8): redirects, tee, cp/mv/install/rsync/
+#            ln/ditto, rm/rmdir/unlink/shred/truncate/touch/mkdir, chmod/chown/chgrp, dd of=, sed -i, perl -i,
+#            sort -o, sponge, uniq OUT, tar -c/-x, find -delete, downloads and unpackers, and the git write
+#            verbs (tag/branch/config/update-ref/notes/init/clone/worktree too); test runners and builds pass.
 #   rule 2 — no marvin:* persona writes an agent-config path (security.md *Agent configuration*, the
 #            user-level ~/.claude/ and ~/.codex/ too) outside the sub-agent write areas .marvin/runs/ and
 #            .marvin/reports/ — a ledger.md or build-brief*.md under .marvin/runs/ is the orchestrator's
 #            (briefing.md item 11) — guardrails.md agent-config-edit.
-#   rule 3 — no marvin:* persona reads a credential path (security.md *Credential hygiene*; guardrails.md
-#            credential-read) through Read, Grep or any Bash word (read globs expanded), and no Grep or Glob
-#            searches from $HOME, / or an ancestor of $HOME.
-# A path is normalised (~ and $HOME expanded, ./ and .. collapsed, symlinked ancestors and a final symlink
-# resolved) and classified relative to the checkout that holds it (nearest ancestor with a .git entry), so a
-# worktree under .claude/worktrees/<n>/ is product code and its own .claude/ is agent config. Bash is split
-# into words and simple commands (quotes, escapes, comments, heredocs, $( ) and backticks recursed, cd
-# followed, VAR=value assignments substituted, a shell reading stdin recursed into its heredoc; curl/wget
-# outputs, tar -x/unzip/patch targets and git apply|am|merge|pull count as writes). Fail closed: an interpreter or opaque command (sh -c "$x", eval, xargs, source, find -exec or
-# -delete, python/node/ruby/perl/…), a parse failure, or a write target it cannot resolve denies when the
-# command names a guarded path — for a read-only persona any unresolvable write target denies.
+#   rule 3 — no marvin:* persona reads or overwrites a credential path (security.md *Credential hygiene*;
+#            guardrails.md credential-read), and no Grep or Glob searches from $HOME, / or an ancestor of $HOME.
+# Two guarantee tiers (C-D8). Tier A (Write/Edit/MultiEdit/NotebookEdit/Read/Grep/Glob) is complete: a path is
+# normalised (~ expanded, ./ and .. collapsed, every symlink resolved; a Glob pattern's /, ~ or .. prefix folded
+# into its root), case-folded, and classified relative to the PROJECT root — the main checkout (git common dir
+# of CLAUDE_PROJECT_DIR, else the part before /.claude/worktrees/); a path under .claude/worktrees/<name>/
+# re-roots at that worktree; a nested .git inside the project is never a root. Tier B (Bash) is best-effort:
+# words are split (quotes and escapes removed, $'..' decoded, {a,b} expanded, heredocs, $( ) and backticks
+# recursed, cd followed, VAR=value substituted to a fixed point, sh -c text and a shell reading stdin recursed)
+# and every write and read position checked as in tier A; a credential name in any position denies. An
+# interpreter or opaque command (eval, xargs, source, find -exec, python/node/…), a parse failure or a target it
+# cannot resolve falls back to a text check: the command, case-folded with quotes removed, $'..' decoded,
+# braces expanded and the project and worktree prefixes stripped, must name no guarded path; for a read-only
+# persona an unresolvable write target denies. Residual: names built at run time inside an interpreter or a
+# decoder (python -c, node -e, base64 -d, printf '\x..'), env-only targets naming nothing guarded.
 # Mode = persona_scope in .marvin/PROJECT-INFO.md frontmatter: block → permissionDecision deny · advise
 # (absent or empty too) → additionalContext · off → silent; any other value → block.
 # Input past the 16 MiB read cap, or a Bash command past 4 MiB (the splitter's time budget), cannot be
@@ -38,7 +43,7 @@ RAW=$(head -c $((PS_CAP + 1)) 2>/dev/null) || exit 0
 printf '%s' "$RAW" | grep -q '"agent_type"[[:space:]]*:[[:space:]]*"marvin:' || exit 0
 BIG=0; [ "$(printf '%s' "$RAW" | wc -c)" -gt "$PS_CAP" ] && BIG=1
 . "$(dirname "$0")/lib/marvin-hook-lib.sh" 2>/dev/null || exit 0
-atype=""; tool=""; val=""
+atype=""; tool=""; val=""; pat=""
 if [ "$BIG" = 1 ]; then
   MH_IN=""
 else
@@ -57,7 +62,7 @@ else
     NotebookEdit) val=$(printf '%s' "$MH_IN" | mh_get tool_input.notebook_path) || exit 0 ;;
     Bash) val=$(printf '%s' "$MH_IN" | mh_get tool_input.command) || exit 0
           [ "$(printf '%s' "$val" | wc -c)" -gt 4194304 ] && { BIG=1; tool=""; val=""; MH_IN=""; } ;;
-    Grep|Glob) printf '%s' "$MH_IN" | mh_get tool_input.pattern >/dev/null || exit 0
+    Grep|Glob) pat=$(printf '%s' "$MH_IN" | mh_get tool_input.pattern) || exit 0
           val=$(printf '%s' "$MH_IN" | mh_get tool_input.path) || val="" ;;
     *) exit 0 ;;
   esac
@@ -78,6 +83,7 @@ cwd=""; [ "$BIG" = 1 ] || cwd=$(ps_get cwd) || cwd=""
 case "$cwd" in /*) ;; *) cwd=$root ;; esac
 V=""   # the rule a call breaks: 1 | 2 | 3
 
+# ps_lc <text> → PS_LC, case-folded (every path comparison here is case-insensitive: APFS/NTFS default)
 ps_lc() { PS_LC=$(printf '%s' "$1" | tr 'A-Z' 'a-z'); }
 
 # ps_lex <absolute path> → PS_L, with . and .. collapsed and empty segments dropped
@@ -92,9 +98,9 @@ ps_lex() {
   PS_L=${out:-/}
 }
 
-# ps_abs <path> <base dir|?> [lit] → PS_A absolute, lexical. rc 1 when it cannot be resolved: a shell word
-# with an expansion other than ~, $HOME, $TMPDIR, or a relative path against an unknown base. lit = a tool's
-# literal path (only a leading ~ is expanded).
+# ps_abs <path> <base dir|?|@tmp> [lit] → PS_A absolute, lexical. rc 1 when it cannot be resolved: a shell
+# word with an expansion other than ~, $HOME, $TMPDIR, or a relative path against an unknown base. lit = a
+# tool's literal path (only a leading ~ is expanded).
 ps_abs() {
   local p=$1 t=${TMPDIR:-/tmp}
   case "$p" in
@@ -102,12 +108,13 @@ ps_abs() {
   esac
   if [ -z "${3:-}" ]; then
     case "$p" in
-      '$HOME'|'${HOME}') p=$HOME ;; '$HOME/'*) p="$HOME/${p#\$HOME/}" ;; '${HOME}/'*) p="$HOME/${p#\$\{HOME\}/}" ;;
-      '$TMPDIR'|'${TMPDIR}') p=$t ;; '$TMPDIR/'*) p="$t/${p#\$TMPDIR/}" ;; '${TMPDIR}/'*) p="$t/${p#\$\{TMPDIR\}/}" ;;
+      '$HOME'|'${HOME}') p=$HOME ;; '$HOME/'*) p="$HOME/${p:6}" ;; '${HOME}/'*) p="$HOME/${p:8}" ;;
+      '$TMPDIR'|'${TMPDIR}'|'${TMPDIR:-/tmp}') p=$t ;; '$TMPDIR/'*) p="$t/${p:8}" ;; '${TMPDIR}/'*) p="$t/${p:10}" ;;
+      '${TMPDIR:-/tmp}/'*) p="$t/${p:16}" ;;
     esac
     case "$p" in *'$'*|*'`'*|'~'*) return 1 ;; esac
   fi
-  case "$p" in /*) ;; *) [ "$2" = '?' ] && return 1; p="$2/$p" ;; esac
+  case "$p" in /*) ;; *) case "$2" in '?'|'@tmp') return 1 ;; esac; p="$2/$p" ;; esac
   ps_lex "$p"; PS_A=$PS_L
 }
 
@@ -130,25 +137,72 @@ ps_phys() {
   PS_P="${p%/}$rest"; [ -n "$PS_P" ] || PS_P=/
 }
 
-# ps_root <physical path> → PS_R the checkout that holds it: the nearest ancestor (the path itself excluded)
-# with a .git entry, else the checkout of cwd / the project root
+# ps_root <physical path> → PS_R, the nearest ancestor (the path itself excluded) with a .git entry, else empty.
+# Used only outside the project (another repo, an external worktree) and for the cwd's checkout.
 ps_root() {
   local d=${1%/*}
   while [ -n "$d" ]; do [ -e "$d/.git" ] && { PS_R=$d; return 0; }; d=${d%/*}; done
-  PS_R=$PS_FALLBACK
+  PS_R=""
 }
-ps_phys "$cwd" && PS_FALLBACK=$PS_P || PS_FALLBACK=$cwd
-ps_root "$PS_FALLBACK/x"   # the checkout of cwd; without one, the project root
-if [ -e "$PS_R/.git" ]; then PS_FALLBACK=$PS_R; elif ps_phys "$root"; then PS_FALLBACK=$PS_P; fi
-PS_ROOTP=""; ps_phys "$root" && PS_ROOTP=$PS_P
+ps_phys "$cwd" && PS_CWDP=$PS_P || PS_CWDP=$cwd
+ps_root "$PS_CWDP/x"; ps_lc "$PS_R"; PS_CWDRL=$PS_LC
+PS_ROOTP=$root; ps_phys "$root" && PS_ROOTP=$PS_P
+ps_lc "$PS_ROOTP"; PS_ROOTL=$PS_LC
+# The classification roots, never derived from a written path or from the cwd (so a nested `git init .marvin`
+# cannot move them): the project root PS_PROJ — the main checkout of CLAUDE_PROJECT_DIR, the parent of its git
+# common dir unless that is an ancestor of the root other than through .claude/worktrees/ (a rewritten .git
+# file cannot widen it), else the part of the root before /.claude/worktrees/, else the root — and the root
+# itself (PS_RXL) when it lies outside the project (an external worktree).
+PS_PROJ=$PS_ROOTP
+if g=$(cd "$PS_ROOTP" 2>/dev/null && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR && git rev-parse --git-common-dir 2>/dev/null) && [ -n "$g" ]; then
+  case "$g" in /*) ;; *) g="$PS_ROOTP/$g" ;; esac
+  ps_lex "$g"
+  if ps_phys "$PS_L"; then
+    case "$PS_P" in */.git) g=${PS_P%/.git}; ps_lc "$g"
+      case "$PS_ROOTL" in "$PS_LC"|"$PS_LC"/.claude/worktrees/?*) PS_PROJ=$g ;; "$PS_LC"/*) ;; *) PS_PROJ=$g ;; esac ;; esac
+  fi
+fi
+if [ "$PS_PROJ" = "$PS_ROOTP" ]; then
+  case "$PS_ROOTL" in */.claude/worktrees/?*) g=${PS_ROOTL%%/.claude/worktrees/*}; PS_PROJ=${PS_ROOTP:0:${#g}} ;; esac
+fi
+ps_lc "$PS_PROJ"; PS_PROJL=$PS_LC
+PS_RXL=""; case "$PS_ROOTL" in "$PS_PROJL"|"$PS_PROJL"/*) ;; *) PS_RXL=$PS_ROOTL ;; esac
+PS_HOMEL=""; PS_HOMEPL=""
+if [ -n "${HOME:-}" ]; then
+  ps_lex "$HOME"; ps_lc "$PS_L"; PS_HOMEL=$PS_LC
+  g=$(cd -P "$HOME" 2>/dev/null && pwd -P) && { ps_lc "$g"; PS_HOMEPL=$PS_LC; }
+fi
+PS_TMPL=""; [ -n "${TMPDIR:-}" ] && g=$(cd -P "$TMPDIR" 2>/dev/null && pwd -P) && { ps_lc "${g%/}"; PS_TMPL=$PS_LC; }
 
-# ps_rel <physical path> → PS_REL, lower-cased and relative to its checkout (. for its root); empty outside
+# ps_istmp <case-folded physical path> — a system temp dir ($TMPDIR, /tmp, /var/folders)
+ps_istmp() {
+  case "$1" in /tmp|/tmp/*|/private/tmp|/private/tmp/*|/var/folders/*|/private/var/folders/*) return 0 ;; esac
+  if [ -n "$PS_TMPL" ]; then case "$1" in "$PS_TMPL"|"$PS_TMPL"/*) return 0 ;; esac; fi
+  return 1
+}
+
+# ps_rel <physical path> → PS_PL case-folded, PS_REL case-folded and relative to its classification root (.
+# for the root itself; empty outside every root): an external CLAUDE_PROJECT_DIR, the project root, a worktree
+# under their .claude/worktrees/ (re-rooted there), else — outside them and outside temp dirs — the nearest
+# checkout holding it.
 ps_rel() {
-  ps_root "$1"
-  case "$1" in "$PS_R") PS_REL=. ;; "$PS_R"/*) ps_lc "${1#"$PS_R"/}"; PS_REL=$PS_LC ;; *) PS_REL="" ;; esac
+  local r c
+  ps_lc "$1"; PS_PL=$PS_LC; PS_REL=""
+  for c in "$PS_RXL" "$PS_PROJL"; do
+    [ -n "$c" ] || continue
+    case "$PS_PL" in
+      "$c") PS_REL=.; return 0 ;;
+      "$c"/*) r=${PS_PL#"$c"/}
+        case "$r" in .claude/worktrees/?*/*) r=${r#.claude/worktrees/*/} ;; .claude/worktrees/?*) r=. ;; esac
+        PS_REL=$r; return 0 ;;
+    esac
+  done
+  ps_istmp "$PS_PL" && return 0
+  ps_root "$1"; [ -n "$PS_R" ] || return 0
+  case "$1" in "$PS_R") PS_REL=. ;; "$PS_R"/*) PS_REL=${PS_PL:$((${#PS_R} + 1))} ;; esac
 }
 
-# ps_cfg <lower-cased checkout-relative path> — an agent-config path (security.md *Agent configuration*)
+# ps_cfg <case-folded root-relative path> — an agent-config path (security.md *Agent configuration*)
 ps_cfg() {
   case "$1" in .marvin/runs/*) case "${1##*/}" in ledger.md|build-brief*.md) return 0 ;; esac ;; esac
   case "$1" in .marvin/runs|.marvin/runs/*|.marvin/reports|.marvin/reports/*) return 1 ;; esac
@@ -160,19 +214,20 @@ ps_cfg() {
   return 1
 }
 
-# ps_cred <absolute path> — a credential path (security.md *Credential hygiene*)
+# ps_cred <absolute path, any case> — a credential path (security.md *Credential hygiene*)
 ps_cred() {
-  local h b
-  for h in "$HOME" "$PS_HOMEP"; do
+  local h l b
+  ps_lc "$1"; l=$PS_LC
+  for h in "$PS_HOMEL" "$PS_HOMEPL"; do
     [ -n "$h" ] || continue
-    case "$1" in
-      "$h"/.ssh|"$h"/.ssh/*|"$h"/.aws|"$h"/.aws/*|"$h"/.config/gh|"$h"/.config/gh/*|"$h"/Library/Keychains|"$h"/Library/Keychains/*) return 0 ;;
+    case "$l" in
+      "$h"/.ssh|"$h"/.ssh/*|"$h"/.aws|"$h"/.aws/*|"$h"/.config/gh|"$h"/.config/gh/*|"$h"/library/keychains|"$h"/library/keychains/*) return 0 ;;
       "$h"/.netrc|"$h"/.git-credentials|"$h"/.docker/config.json|"$h"/.npmrc|"$h"/.pypirc|"$h"/.kube/config) return 0 ;;
       "$h"/.gnupg|"$h"/.gnupg/*|"$h"/.config/gcloud|"$h"/.config/gcloud/*|"$h"/.azure|"$h"/.azure/*) return 0 ;;
       "$h"/.codex/auth.json|"$h"/.claude/.credentials.json) return 0 ;;
     esac
   done
-  ps_lc "${1##*/}"; b=$PS_LC
+  b=${l##*/}
   case "$b" in
     .env.example|.env.sample|.env.template|.env.dist) return 1 ;;
     .env|.env.*|.envrc|credentials) return 0 ;;
@@ -180,51 +235,151 @@ ps_cred() {
   esac
   return 1
 }
-PS_HOMEP=""; [ -n "${HOME:-}" ] && PS_HOMEP=$(cd -P "$HOME" 2>/dev/null && pwd -P)
 
-# ps_ucfg <physical path> — user-level agent config: ~/.claude/**, ~/.codex/** (security.md *Agent configuration*)
+# ps_ucfg <case-folded physical path> — user-level agent config: ~/.claude/**, ~/.codex/** (security.md)
 ps_ucfg() {
   local h
-  for h in "${HOME:-}" "$PS_HOMEP"; do
+  for h in "$PS_HOMEL" "$PS_HOMEPL"; do
     [ -n "$h" ] || continue
     case "$1" in "$h"/.claude|"$h"/.claude/*|"$h"/.codex|"$h"/.codex/*) return 0 ;; esac
   done
   return 1
 }
-# ps_home_out <physical path> — under $HOME but outside both the checkout of cwd and the project root
+# ps_home_out <case-folded physical path> — under $HOME but outside the cwd's checkout, the project root and
+# CLAUDE_PROJECT_DIR
 ps_home_out() {
   local h c
-  for c in "$PS_FALLBACK" "$PS_ROOTP"; do
+  for c in "$PS_CWDRL" "$PS_PROJL" "$PS_ROOTL"; do
     [ -n "$c" ] || continue
     case "$1" in "$c"|"$c"/*) return 1 ;; esac
   done
-  for h in "${HOME:-}" "$PS_HOMEP"; do
+  for h in "$PS_HOMEL" "$PS_HOMEPL"; do
     [ -n "$h" ] || continue
     case "$1" in "$h"/*) return 0 ;; esac
   done
   return 1
 }
-# ps_wide <physical path> — $HOME, / or an ancestor of $HOME: too wide a search root (rule 3)
+# ps_wide <case-folded physical path> — $HOME, / or an ancestor of $HOME: too wide a search root (rule 3)
 ps_wide() {
   local h p=${1%/}
   [ -n "$p" ] || return 0
-  for h in "${HOME:-}" "$PS_HOMEP"; do
+  for h in "$PS_HOMEL" "$PS_HOMEPL"; do
     [ -n "$h" ] || continue
     case "$h/" in "$p"/*) return 0 ;; esac
   done
   return 1
 }
+# ps_sroot <path> — a Grep/Glob search root: rule 3 when too wide or under $HOME outside every checkout
+ps_sroot() {
+  if ps_abs "$1" "$cwd" lit && ps_phys "$PS_A"; then ps_lc "$PS_P"; ps_wide "$PS_LC" && V=3; ps_home_out "$PS_LC" && V=3; else V=3; fi
+}
+# ps_globroot <Glob pattern> <path> → PS_GR: the pattern's literal leading segments (a leading / or ~ replaces
+# the path) joined to the path, one level up for each .. after the first wildcard segment
+ps_globroot() {
+  local p=$1 r seg up=0 lit=1 IFS=/
+  case "$p" in /*) r="" ;; '~') r=$HOME; p="" ;; '~/'*) r=$HOME; p=${p:1} ;; *) r=$2 ;; esac
+  set -f
+  for seg in $p; do
+    case "$seg" in ''|.) continue ;; esac
+    if [ "$lit" = 1 ]; then case "$seg" in *'*'*|*'?'*|*'['*|*'{'*) lit=0 ;; *) r="$r/$seg"; continue ;; esac; fi
+    [ "$seg" = .. ] && up=$((up + 1))
+  done
+  set +f
+  while [ "$up" -gt 0 ]; do r="$r/.."; up=$((up - 1)); done
+  PS_GR=${r:-/}
+}
+
+# The shared awk library: ansid <body of $'..'> → its bash ANSI-C decoding
+IFS= read -r -d '' PS_ALIB <<'AWK' || true
+function chr(v) { return (v > 0 && v < 256) ? sprintf("%c", v) : "" }
+function ansid(b,   o, i, n, c, v, k, d, H) {
+  H = "0123456789abcdef"; o = ""; n = length(b)
+  for (i = 1; i <= n; i++) {
+    c = substr(b, i, 1)
+    if (c != "\\" || i == n) { o = o c; continue }
+    c = substr(b, ++i, 1)
+    if (c == "n") o = o "\n"
+    else if (c == "t") o = o "\t"
+    else if (index("abeEfrv", c)) o = o " "
+    else if (c ~ /[0-7]/) { v = 0; for (k = 0; k < 3 && i <= n && (d = substr(b, i, 1)) ~ /[0-7]/; k++) { v = v * 8 + d; i++ } i--; o = o chr(v) }
+    else if (c == "x" || c == "u" || c == "U") {
+      v = 0; for (k = 0; k < (c == "x" ? 2 : c == "u" ? 4 : 8) && i < n && index(H, d = tolower(substr(b, i + 1, 1))) > 0; k++) { v = v * 16 + index(H, d) - 1; i++ }
+      o = o (v < 256 ? chr(v) : "?")
+    }
+    else if (c == "c") { i++; o = o "?" }
+    else o = o c
+  }
+  return o
+}
+AWK
+
+# The text normaliser for the fallback name checks: $'..' decoded, quotes and backslashes removed, case-folded,
+# {a,b} words expanded (appended), an external CLAUDE_PROJECT_DIR replaced by @wt, the project's worktree paths (<project>/.claude/worktrees/<name>, also
+# relative, not followed by /..) replaced by @wt and the project prefix by nothing — so a worktree path never
+# reads as .claude/…
+IFS= read -r -d '' PS_NAWK <<'AWK' || true
+function bexp(t,   CU, NX, nc, nn, k, j, ni, IT, pre, mid, post, pass, ch, s, out) {
+  nc = 1; CU[1] = t
+  for (pass = 0; pass < 8; pass++) {
+    ch = 0; nn = 0
+    for (k = 1; k <= nc; k++) {
+      s = CU[k]
+      if (match(s, /[{][^{}]*,[^{}]*[}]/)) {
+        pre = substr(s, 1, RSTART - 1); mid = substr(s, RSTART + 1, RLENGTH - 2); post = substr(s, RSTART + RLENGTH)
+        ni = split(mid, IT, ","); ch = 1
+        for (j = 1; j <= ni; j++) if (nn < 64) NX[++nn] = pre IT[j] post
+      } else if (nn < 64) NX[++nn] = s
+    }
+    nc = nn; for (k = 1; k <= nc; k++) CU[k] = NX[k]
+    if (!ch) break
+  }
+  out = ""; for (k = 1; k <= nc; k++) out = out " " CU[k]
+  return out
+}
+{ S = (NR > 1) ? S "\n" $0 : $0 }
+END {
+  out = ""; n = 0
+  while ((k = index(S, "$'")) > 0 && n++ < 64) {
+    out = out substr(S, 1, k - 1); S = substr(S, k + 2); L = length(S)
+    for (j = 1; j <= L && substr(S, j, 1) != "'"; j++) if (substr(S, j, 1) == "\\") j++
+    out = out ansid(substr(S, 1, j - 1)); S = substr(S, j + 1)
+  }
+  S = out S
+  gsub(/['"\\]/, "", S); S = tolower(S)
+  nt = split(S, T, /[ \t\n;|&()<>]+/); x = ""
+  for (k = 1; k <= nt; k++) if (T[k] ~ /[{][^{}]*,[^{}]*[}]/) x = x bexp(T[k])
+  S = S x
+  X = ENVIRON["PSN_R"]; if (X != "") { out = ""; while ((k = index(S, X)) > 0) { out = out substr(S, 1, k - 1) "@wt"; S = substr(S, k + length(X)) } S = out S }
+  P = ENVIRON["PSN_P"]; out = ""; lp = length(P) + 1
+  while (match(S, /\.claude\/worktrees\/[^\/ \t\n;|&()<>]+/)) {
+    pre = substr(S, 1, RSTART - 1); m = substr(S, RSTART, RLENGTH); S = substr(S, RSTART + RLENGTH)
+    if (substr(S, 1, 3) == "/..") { out = out pre m; continue }
+    if (P != "" && length(pre) >= lp && substr(pre, length(pre) - lp + 1) == P "/") pre = substr(pre, 1, length(pre) - lp)
+    out = out pre "@wt"
+  }
+  S = out S
+  if (P != "" && P != "/") { out = ""; while ((k = index(S, P "/")) > 0) { out = out substr(S, 1, k - 1); S = substr(S, k + length(P)) } S = out S }
+  printf "%s", S
+}
+AWK
+PS_NIN=""; PS_N=""
+# ps_norm <text> → PS_N, the normalised text (cached for a repeated text)
+ps_norm() {
+  [ -n "$PS_NIN" ] && [ "$1" = "$PS_NIN" ] && return 0
+  PS_NIN=$1
+  PS_N=$(printf '%s' "$1" | PSN_P="$PS_PROJL" PSN_R="$PS_RXL" LC_ALL=C awk "$PS_ALIB$PS_NAWK" 2>/dev/null) || { ps_lc "$1"; PS_N=$PS_LC; }
+}
 
 # Text checks for what cannot be resolved: does it NAME a credential (3) or agent-config (2) path?
 ps_names_cred() {
-  ps_lc "$1"; local t=$PS_LC
-  t=${t//.env.example/}; t=${t//.env.sample/}; t=${t//.env.template/}; t=${t//.env.dist/}
-  case "$t" in *.ssh*|*.aws*|*.config/gh*|*keychains*|*.env*|*credentials*) return 0 ;; esac
+  ps_norm "$1"; local t=$PS_N
+  t=${t//.env.example/}; t=${t//.env.sample/}; t=${t//.env.template/}; t=${t//.env.dist/}; t=${t//process.env/}
+  case "$t" in *.ssh*|*.aws*|*.config/gh*|*keychains*|*.env|*.env[!a-z0-9_]*|*.envrc*|*credentials*) return 0 ;; esac
   case "$t" in *.netrc*|*.docker/config.json*|*.npmrc*|*.pypirc*|*.kube/config*|*.gnupg*|*.config/gcloud*|*.azure*|*.codex/auth.json*) return 0 ;; esac
   return 1
 }
 ps_names_cfg() {
-  ps_lc "$1"; local t=$PS_LC
+  ps_norm "$1"; local t=$PS_N
   case "$t" in *.marvin/runs/*ledger.md*|*.marvin/runs/*build-brief*) return 0 ;; esac
   t=${t//.marvin\/runs/}; t=${t//.marvin\/reports/}
   case "$t" in
@@ -234,7 +389,8 @@ ps_names_cfg() {
   return 1
 }
 
-# ps_ok_write <physical path> — rule 1 then rule 2 for one resolved write target; sets V on a breach
+# ps_ok_write <physical path> — rule 1, rule 3 (a credential overwritten) then rule 2 for one resolved write
+# target; sets V on a breach
 ps_ok_write() {
   ps_rel "$1"
   if [ "$ro" = 1 ]; then
@@ -245,18 +401,42 @@ ps_ok_write() {
         *) V=1; return 1 ;;
       esac
     else
-      case "$1" in
-        /dev/*|/tmp/*|/private/tmp/*|/var/folders/*|/private/var/folders/*) ;;
-        *) [ -n "$PS_TMPP" ] || { V=1; return 1; }
-           case "$1" in "$PS_TMPP"/*) ;; *) V=1; return 1 ;; esac ;;
-      esac
+      case "$PS_PL" in /dev/*) ;; *) ps_istmp "$PS_PL" || { V=1; return 1; } ;; esac
     fi
   fi
-  ps_ucfg "$1" && { V=2; return 1; }
+  ps_cred "$1" && { V=3; return 1; }
+  ps_ucfg "$PS_PL" && { V=2; return 1; }
   [ -n "$PS_REL" ] && ps_cfg "$PS_REL" && { V=2; return 1; }
   return 0
 }
-PS_TMPP=""; [ "$ro" = 1 ] && [ -n "${TMPDIR:-}" ] && PS_TMPP=$(cd -P "$TMPDIR" 2>/dev/null && pwd -P)
+
+# ps_tmpword <word> <base> — a write into a temp dir the command itself made: $(mktemp …) with no template
+# path outside the temp dir and no -p, plus a tail without .., or a relative path without .. after a cd
+# into one (base @tmp)
+ps_tmpword() {
+  local v=$1 r a w t=0
+  case "$v" in
+    '$(mktemp'*')'*)
+      r=${v#*)}; a=${v%%)*}; a=${a:8}
+      set -f
+      for w in $a; do
+        case "$w" in
+          --directory|--quiet|--dry-run|-[dqu]|-[dqu][dqu]|-[dqu][dqu][dqu]) ;;
+          -t|--tmpdir|-[dqu]t|-t[dqu]|-[dqu][dqu]t) t=1 ;;
+          '$TMPDIR/'*|'${TMPDIR}/'*|'${TMPDIR:-/tmp}/'*|/tmp/*) case "$w/" in */../*) set +f; return 1 ;; esac ;;
+          */*|-*) set +f; return 1 ;;
+          *) [ "$t" = 1 ] || { set +f; return 1; } ;;
+        esac
+      done
+      set +f ;;
+    *) [ "$2" = '@tmp' ] || return 1
+       case "$v" in /*|'~'*|*'$'*|*'`'*) return 1 ;; esac
+       r="/$v" ;;
+  esac
+  case "$r" in ''|/*) ;; *) return 1 ;; esac
+  case "$r/" in */../*) return 1 ;; esac
+  return 0
+}
 
 # VAR=value assignments seen earlier in the command line: name PS_VN, value PS_VV, PS_VU=1 when the
 # assignment is not a plain top-level one (in a function, subshell, if/case/loop body, local, +=, for)
@@ -276,60 +456,116 @@ ps_rep() {
   done
 }
 # ps_cands <word> → PS_C[0..PS_NC-1]: the word with every recorded value of each variable it names
-# substituted, one candidate per combination (at most 16); PS_U=1 when it names a variable that is not
-# plainly resolvable (or the combinations overflow), PS_UV then holds those variables' recorded values
+# substituted, one candidate per combination (at most 16), repeated until no candidate names a recorded
+# variable (a value that names another variable is expanded in turn; at most 4 passes); PS_U=1 when it
+# names a variable that is not plainly resolvable (or the combinations overflow), PS_UV then holds every
+# recorded value of those variables
 ps_cands() {
-  local w=$1 i=$PS_NV j n c k seen=" " u
+  local i j n c k u hit pass=0 ch seen
   local -a nw
-  PS_C=("$w"); PS_NC=1; PS_U=0; PS_UV=""
-  case "$w" in *'$'*) ;; *) return 0 ;; esac
-  while [ "$i" -gt 0 ]; do
-    i=$((i - 1)); n=${PS_VN[$i]}
-    case "$seen" in *" $n "*) continue ;; esac
-    seen="$seen$n "
-    ps_rep "$w" "\${$n}" ""; ps_rep "$PS_RP" "\$$n" ""; [ "$PS_RP" = "$w" ] && continue
-    u=0; j=0
-    while [ "$j" -lt "$PS_NV" ]; do
-      [ "${PS_VN[$j]}" = "$n" ] && { [ "${PS_VU[$j]}" = 1 ] && u=1; PS_UV="$PS_UV ${PS_VV[$j]}"; }
-      j=$((j + 1))
-    done
-    [ "$u" = 1 ] && { PS_U=1; continue; }
-    nw=(); k=0
-    while [ "$k" -lt "$PS_NC" ]; do
-      c=${PS_C[$k]}; j=$PS_NV
-      while [ "$j" -gt 0 ]; do
-        j=$((j - 1)); [ "${PS_VN[$j]}" = "$n" ] || continue
-        ps_rep "$c" "\${$n}" "${PS_VV[$j]}"; ps_rep "$PS_RP" "\$$n" "${PS_VV[$j]}"; nw[${#nw[@]}]=$PS_RP
+  PS_C=("$1"); PS_NC=1; PS_U=0; PS_UV=""
+  case "$1" in *'$'*) ;; *) return 0 ;; esac
+  while [ "$pass" -lt 4 ]; do
+    pass=$((pass + 1)); ch=0; i=$PS_NV; seen=" "
+    while [ "$i" -gt 0 ]; do
+      i=$((i - 1)); n=${PS_VN[$i]}
+      case "$seen" in *" $n "*) continue ;; esac
+      seen="$seen$n "
+      hit=0; k=0
+      while [ "$k" -lt "$PS_NC" ]; do
+        c=${PS_C[$k]}; ps_rep "$c" "\${$n}" ""; ps_rep "$PS_RP" "\$$n" ""
+        [ "$PS_RP" = "$c" ] || { hit=1; break; }
+        k=$((k + 1))
       done
-      k=$((k + 1))
+      [ "$hit" = 1 ] || continue
+      u=0; j=0
+      while [ "$j" -lt "$PS_NV" ]; do
+        [ "${PS_VN[$j]}" = "$n" ] && { [ "${PS_VU[$j]}" = 1 ] && u=1; PS_UV="$PS_UV ${PS_VV[$j]}"; }
+        j=$((j + 1))
+      done
+      [ "$u" = 1 ] && { PS_U=1; continue; }
+      nw=(); k=0
+      while [ "$k" -lt "$PS_NC" ]; do
+        c=${PS_C[$k]}; j=$PS_NV
+        while [ "$j" -gt 0 ]; do
+          j=$((j - 1)); [ "${PS_VN[$j]}" = "$n" ] || continue
+          ps_rep "$c" "\${$n}" "${PS_VV[$j]}"; ps_rep "$PS_RP" "\$$n" "${PS_VV[$j]}"; nw[${#nw[@]}]=$PS_RP
+        done
+        k=$((k + 1))
+      done
+      [ "${#nw[@]}" -gt 16 ] && { PS_U=1; return 0; }
+      PS_C=("${nw[@]}"); PS_NC=${#nw[@]}; ch=1
     done
-    [ "${#nw[@]}" -gt 16 ] && { PS_U=1; return 0; }
-    PS_C=("${nw[@]}"); PS_NC=${#nw[@]}
+    [ "$ch" = 1 ] || break
   done
 }
 
-# ps_w <path or word> <base> [lit] — a write target: every candidate of the word (ps_cands) is checked
+# ps_brace <word> → PS_B[@]: the word with every simple {a,b} list expanded (innermost first; at most 64
+# words, 8 passes — past that PS_BU=1 and the word counts as unresolvable)
+PS_BRE='^(.*)[{]([^{}]*,[^{}]*)[}](.*)$'
+ps_brace() {
+  local w pre post mid it n=0 ch=1
+  local -a cur nxt its
+  PS_BU=0; PS_B=("$1")
+  case "$1" in *'{'*','*'}'*) ;; *) return 0 ;; esac
+  cur=("$1")
+  while [ "$ch" = 1 ]; do
+    ch=0; nxt=()
+    for w in "${cur[@]}"; do
+      if [[ $w =~ $PS_BRE ]]; then
+        pre=${BASH_REMATCH[1]}; mid=${BASH_REMATCH[2]}; post=${BASH_REMATCH[3]}; ch=1
+        IFS=, read -r -a its <<< "$mid,"
+        for it in ${its[@]+"${its[@]}"}; do nxt[${#nxt[@]}]="$pre$it$post"; done
+      else
+        nxt[${#nxt[@]}]=$w
+      fi
+    done
+    cur=("${nxt[@]}"); n=$((n + 1))
+    if [ "${#cur[@]}" -gt 64 ] || [ "$n" -gt 8 ]; then PS_BU=1; break; fi
+  done
+  PS_B=("${cur[@]}")
+}
+
+# ps_w <path or word> <base> [lit] — a write target: every candidate (ps_cands, ps_brace) is checked
 ps_w() {
-  local k=0
+  local k=0 c
   [ -n "$1" ] || return 0
   if [ -n "${3:-}" ]; then ps_w1 "$1" "$2" "$3"; return; fi
   ps_cands "$1"
   if [ "$PS_U" = 1 ]; then
     [ "$ro" = 1 ] && { V=1; return 1; }
-    ps_names_cfg "$1 $PS_UV" && { V=2; return 1; }
+    ps_names_cred "$1 ${PS_C[*]} $PS_UV" && { V=3; return 1; }
+    ps_names_cfg "$1 ${PS_C[*]} $PS_UV" && { V=2; return 1; }
   fi
-  while [ "$k" -lt "$PS_NC" ]; do ps_w1 "${PS_C[$k]}" "$2" || return 1; k=$((k + 1)); done
+  while [ "$k" -lt "$PS_NC" ]; do
+    ps_brace "${PS_C[$k]}"
+    if [ "$PS_BU" = 1 ]; then
+      [ "$ro" = 1 ] && { V=1; return 1; }
+      ps_names_cred "${PS_C[$k]}" && { V=3; return 1; }
+      ps_names_cfg "${PS_C[$k]}" && { V=2; return 1; }
+    fi
+    for c in "${PS_B[@]}"; do ps_w1 "$c" "$2" || return 1; done
+    k=$((k + 1))
+  done
   return 0
 }
 ps_w1() {
   local v=$1 m IFS
   [ -n "$v" ] || return 0
   case "$v" in /dev/*) return 0 ;; esac
-  if ! ps_abs "$v" "$2" "${3:-}"; then
-    [ "$ro" = 1 ] && { V=1; return 1; }
+  if [ -z "${3:-}" ] && ps_tmpword "$v" "$2"; then   # lifts rule 1 only: the names are still checked
+    PS_TMPW=1
+    ps_names_cred "$v" && { V=3; return 1; }
     ps_names_cfg "$v" && { V=2; return 1; }
     return 0
   fi
+  if ! ps_abs "$v" "$2" "${3:-}"; then
+    [ "$ro" = 1 ] && { V=1; return 1; }
+    ps_names_cred "$v" && { V=3; return 1; }
+    ps_names_cfg "$v" && { V=2; return 1; }
+    return 0
+  fi
+  ps_cred "$PS_A" && { V=3; return 1; }
   ps_phys "$PS_A" || { V=2; [ "$ro" = 1 ] && V=1; return 1; }
   ps_ok_write "$PS_P" || return 1
   if [ -z "${3:-}" ]; then
@@ -348,12 +584,17 @@ ps_w1() {
 
 # ps_r <path or word> <base> [lit] — a read candidate (rule 3), every candidate of the word checked
 ps_r() {
-  local k=0
+  local k=0 c
   [ -n "$1" ] || return 0
   if [ -n "${3:-}" ]; then ps_r1 "$1" "$2" "$3"; return; fi
   ps_cands "$1"
-  [ "$PS_U" = 1 ] && ps_names_cred "$1 $PS_UV" && { V=3; return 1; }
-  while [ "$k" -lt "$PS_NC" ]; do ps_r1 "${PS_C[$k]}" "$2" || return 1; k=$((k + 1)); done
+  [ "$PS_U" = 1 ] && ps_names_cred "$1 ${PS_C[*]} $PS_UV" && { V=3; return 1; }
+  while [ "$k" -lt "$PS_NC" ]; do
+    ps_brace "${PS_C[$k]}"
+    [ "$PS_BU" = 1 ] && ps_names_cred "${PS_C[$k]}" && { V=3; return 1; }
+    for c in "${PS_B[@]}"; do ps_r1 "$c" "$2" || return 1; done
+    k=$((k + 1))
+  done
   return 0
 }
 ps_r1() {
@@ -386,17 +627,50 @@ ps_r1() {
   return 0
 }
 
+# ps_lnsrc <word> <base> — the source of a link (ln, cp -s/-l): it must not name or resolve to a credential
+# or agent-config path, $HOME or an ancestor of it, or the project root or CLAUDE_PROJECT_DIR or an
+# ancestor of them — a link planted in a temp dir would otherwise reach a guarded path (rule 3, else rule 2)
+ps_lnsrc() {
+  local k=0 c r
+  ps_names_cred "$1" && { V=3; return 1; }
+  ps_names_cfg "$1" && { V=2; return 1; }
+  ps_cands "$1"
+  while [ "$k" -lt "$PS_NC" ]; do
+    c=${PS_C[$k]}; k=$((k + 1))
+    ps_abs "$c" "$2" && ps_phys "$PS_A" || continue
+    ps_cred "$PS_P" && { V=3; return 1; }
+    ps_rel "$PS_P"
+    ps_ucfg "$PS_PL" && { V=2; return 1; }
+    [ -n "$PS_REL" ] && ps_cfg "$PS_REL" && { V=2; return 1; }
+    ps_wide "$PS_PL" && { V=2; return 1; }
+    for r in "$PS_PROJL" "$PS_ROOTL"; do case "$r/" in "${PS_PL%/}"/*) V=2; return 1 ;; esac; done
+  done
+  return 0
+}
+
+# ps_gtmp <git dir word> <base> — the repo a git write verb acts on is a temp fixture outside the project
+ps_gtmp() {
+  ps_cands "$1"; [ "$PS_U" = 0 ] && [ "$PS_NC" = 1 ] || return 1
+  ps_tmpword "${PS_C[0]}" "$2" && return 0
+  ps_abs "${PS_C[0]}" "$2" && ps_phys "$PS_A" || return 1
+  ps_rel "$PS_P"; [ -z "$PS_REL" ] && ps_istmp "$PS_PL"
+}
+
 # The Bash splitter: prints one record per line — D<TAB>cd target (? = unknown), W<TAB>write target,
-# A<TAB>read candidate, C<TAB>substituted, sh -c or stdin-shell heredoc text (newlines as \036), G<TAB>git
-# write verb, S<TAB>NAME=value assignment (U<TAB> one in a block, subshell, local, += or for list),
-# O<TAB> an opaque command, E<TAB> a parse failure.
+# A<TAB>read candidate, L<TAB>link source, K<TAB>a command that can create links, C<TAB>substituted, sh -c or stdin-shell heredoc text (newlines as \036), G<TAB>the
+# repo dir of a git write verb, S<TAB>NAME=value assignment (U<TAB> one in a block, subshell, local, += or
+# for list), O<TAB> an opaque command, E<TAB> a parse failure.
 IFS= read -r -d '' PS_AWK <<'AWK' || true
 function emit(t, v) { gsub(/\t/, " ", v); gsub(/\n/, "\036", v); print t "\t" v }
 function base(t,   i) { while ((i = index(t, "/")) > 0) t = substr(t, i + 1); return t }
 function wr(t) { if (t != "") emit("W", t) }
 function rd(t,   k, v) {
   if (t == "") return
-  if (t ~ /^-/) { if ((k = index(t, "=")) > 0) { v = substr(t, k + 1); if (v != "") emit("A", v) } return }
+  if (t ~ /^-/) {
+    if ((k = index(t, "=")) > 0) { v = substr(t, k + 1); if (v != "") emit("A", v) }
+    else if (t ~ /^-[A-Za-z][^-]/ && t ~ /[\/~.]/) emit("A", substr(t, 3))
+    return
+  }
   emit("A", t)
 }
 function collect(n, vo,   i, t, ended) {
@@ -409,6 +683,18 @@ function collect(n, vo,   i, t, ended) {
     PS[++np] = t
   }
 }
+# gcol <first index> <n> <value options> — git: non-option args into GA[1..na], options seen into GO
+function gcol(st, n, vo,   j, t) {
+  na = 0; GO = " "; split("", GA)
+  for (j = st; j <= n; j++) {
+    t = AR[j]
+    if (t == "--" || t == "") continue
+    if (t ~ /^-/) { GO = GO t " "; if (index(" " vo " ", " " t " ")) j++; continue }
+    GA[++na] = t
+  }
+}
+function has(re,   k, m, OP) { m = split(GO, OP, " "); for (k = 1; k <= m; k++) if (OP[k] ~ re) return 1; return 0 }
+function gp(t) { return (gd != "" && t !~ /^[\/~]/) ? gd "/" t : t }
 function redir(op, t) {
   if (op == ">&" || op == "<&") { if (t ~ /^[0-9]+-?$/ || t == "-" || op == "<&") return; wr(t); return }
   if (op == "<") { rd(t); return }
@@ -435,7 +721,7 @@ function asg(t, u) {
   if (t ~ /^[A-Za-z_][A-Za-z0-9_]*\+=/) { sub(/\+=/, "=", t); emit("U", t); return }
   if (t ~ /^[A-Za-z_][A-Za-z0-9_]*=/) emit((u || blk > 0 || par > 0) ? "U" : "S", t)
 }
-function sem(   s, b, c, n, i, j, k, t, v, tgt, inpl, scr, gd, sb, mv, hc, ext, dir, out, seen, nf, F) {
+function sem(   lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, hc, cs, op, ext, cre, arch, dir, out, seen, nf, F, gw, wt, gdir, del, nr, FR) {
   s = 1
   while (s <= nw) {
     t = CW[s]
@@ -445,7 +731,7 @@ function sem(   s, b, c, n, i, j, k, t, v, tgt, inpl, scr, gd, sb, mv, hc, ext, 
     if (b == "fi" || b == "done" || b == "esac" || b == "}") { if (blk > 0) blk--; s++; continue }
     if (b == "then" || b == "do" || b == "else" || b == "elif" || b == "!") { s++; continue }
     b = base(t)
-    if (b == "sudo" || b == "doas" || b == "command" || b == "env" || b == "nohup" || b == "time" || b == "exec" || b == "builtin" || b == "nice" || b == "stdbuf" || b == "timeout") {
+    if (b == "sudo" || b == "doas" || b == "command" || b == "env" || b == "nohup" || b == "time" || b == "exec" || b == "builtin" || b == "nice" || b == "stdbuf" || b == "timeout" || b == "busybox") {
       s++
       while (s <= nw && CW[s] ~ /^-/) {
         if ((b == "sudo" && CW[s] ~ /^-[ughpCDrtUT]$/) || (b == "env" && CW[s] ~ /^-[uCSP]$/) || (b == "nice" && CW[s] == "-n") || (b == "timeout" && CW[s] ~ /^-[sk]$/)) s++
@@ -467,16 +753,21 @@ function sem(   s, b, c, n, i, j, k, t, v, tgt, inpl, scr, gd, sb, mv, hc, ext, 
     return
   }
   if (c == "cd" || c == "pushd") { collect(n, ""); if (np == 0 || PS[1] == "-") emit("D", "?"); else emit("D", PS[1]); return }
-  if (c == "tee") { collect(n, ""); for (i = 1; i <= np; i++) wr(PS[i]); return }
-  if (c == "cp" || c == "mv" || c == "install" || c == "rsync" || c == "ln") {
+  if (c == "tee" || c == "sponge") { collect(n, ""); for (i = 1; i <= np; i++) wr(PS[i]); return }
+  if (c == "cp" || c == "mv" || c == "install" || c == "rsync" || c == "ln" || c == "ditto") {
     tgt = ""; mv = (c == "mv" || c == "ln")
     for (i = 1; i <= n; i++) {
       if (AR[i] == "-t" || AR[i] == "--target-directory") tgt = AR[i + 1]
       else if (AR[i] ~ /^--target-directory=/) tgt = substr(AR[i], 20)
     }
-    collect(n, "-t --target-directory -S -m -o -g")
-    if (tgt != "") { wr(tgt); for (i = 1; i <= np; i++) if (PS[i] != tgt) { if (mv) wr(PS[i]); else rd(PS[i]) } }
-    else { for (i = 1; i < np; i++) { if (mv) wr(PS[i]); else rd(PS[i]) } if (np) wr(PS[np]) }
+    collect(n, "-t --target-directory -S -m -o -g --arch --bom")
+    if (c == "ln") emit("K", "")
+    if (c == "cp") for (i = 1; i <= n; i++) if (AR[i] ~ /^(-[A-Za-z]*[aPdRrsl][A-Za-z]*|--archive|--recursive|--no-dereference|--link|--symbolic-link)$/) { emit("K", ""); break }
+    if (c == "rsync") for (i = 1; i <= n; i++) if (AR[i] ~ /^(-[A-Za-z]*[al][A-Za-z]*|--archive|--links)$/) { emit("K", ""); break }
+    lk = (c == "ln"); if (c == "cp") for (i = 1; i <= n; i++) if (AR[i] ~ /^(--link|--symbolic-link|-[A-Za-z]*[sl][A-Za-z]*)$/) lk = 1
+    if (lk) { if (tgt != "" || np == 1) { for (i = 1; i <= np; i++) if (PS[i] != tgt) emit("L", PS[i]) } else for (i = 1; i < np; i++) emit("L", PS[i]) }
+    if (tgt != "") { wr(tgt); for (i = 1; i <= np; i++) if (PS[i] != tgt) { if (mv) wr(PS[i]); rd(PS[i]) } }
+    else { for (i = 1; i < np; i++) { if (mv) wr(PS[i]); rd(PS[i]) } if (np) wr(PS[np]) }
     return
   }
   if (c == "rm" || c == "rmdir" || c == "unlink" || c == "shred" || c == "truncate" || c == "touch" || c == "mkdir") {
@@ -488,6 +779,14 @@ function sem(   s, b, c, n, i, j, k, t, v, tgt, inpl, scr, gd, sb, mv, hc, ext, 
     for (i = j; i <= np; i++) wr(PS[i]); return
   }
   if (c == "dd") { for (i = 1; i <= n; i++) { if (AR[i] ~ /^of=/) wr(substr(AR[i], 4)); else if (AR[i] ~ /^if=/) rd(substr(AR[i], 4)) } return }
+  if (c == "sort") {
+    for (i = 1; i <= n; i++) {
+      t = AR[i]; if (t ~ /^--/) { if (t == "--output") { wr(AR[i + 1]); AR[i + 1] = ""; i++ } else if (t ~ /^--output=/) wr(substr(t, 10)); continue }
+      if (t ~ /^-[A-Za-z]*o/) { k = index(t, "o"); v = substr(t, k + 1); if (v == "") { v = AR[i + 1]; AR[i + 1] = ""; i++ } wr(v); AR[i] = "" }
+    }
+    collect(n, "-k -t -S -T --key --field-separator --buffer-size --temporary-directory"); for (i = 1; i <= np; i++) rd(PS[i]); return
+  }
+  if (c == "uniq") { collect(n, "-f -s -w --skip-fields --skip-chars --check-chars"); if (np >= 1) rd(PS[1]); if (np >= 2) wr(PS[2]); return }
   if (c == "sed") {
     inpl = 0; scr = 0
     for (i = 1; i <= n; i++) {
@@ -500,7 +799,7 @@ function sem(   s, b, c, n, i, j, k, t, v, tgt, inpl, scr, gd, sb, mv, hc, ext, 
   }
   if (c == "perl") {
     emit("O", ""); inpl = 0; scr = 0
-    for (i = 1; i <= n; i++) { if (AR[i] ~ /^-[A-Za-z0-9]*i/) inpl = 1; if (AR[i] ~ /^-[A-Za-z0-9]*[eE]$/) scr = 1 }
+    for (i = 1; i <= n; i++) { if (AR[i] ~ /^-[A-Za-z0-9]*i/) inpl = 1; if (AR[i] ~ /^-[A-Za-z0-9]*[eE]$/) { scr = 1; emit("K", "") } }
     for (i = 1; i <= n; i++) if (AR[i] ~ /^-[A-Za-z0-9]*[eE]$/) AR[i + 1] = ""
     collect(n, "-I -M -m")
     for (i = scr ? 1 : 2; i <= np; i++) { if (inpl) wr(PS[i]); else rd(PS[i]) }
@@ -511,20 +810,42 @@ function sem(   s, b, c, n, i, j, k, t, v, tgt, inpl, scr, gd, sb, mv, hc, ext, 
     collect(n, "-f -v -F -i"); for (i = 2; i <= np; i++) rd(PS[i]); return
   }
   if (c == "git") {
-    gd = ""
+    gd = ""; wt = ""
     for (i = 1; i <= n && AR[i] ~ /^-/; i++) {
       t = AR[i]
-      if (t == "-C") { gd = AR[i + 1]; i++ }
-      else if (t == "-c" || t == "--git-dir" || t == "--work-tree" || t == "--namespace") i++
+      if (t == "-C") { gd = (gd != "" && AR[i + 1] !~ /^\//) ? gd "/" AR[i + 1] : AR[i + 1]; i++ }
+      else if (t == "--git-dir" || t == "--work-tree") { if (t == "--work-tree" || wt == "") wt = AR[i + 1]; i++ }
+      else if (t ~ /^--(git-dir|work-tree)=/) { if (t ~ /^--work-tree/ || wt == "") wt = substr(t, index(t, "=") + 1) }
+      else if (t == "-c" || t == "--namespace" || t == "--config-env") i++
     }
-    sb = (i <= n) ? AR[i] : ""
+    gdir = (wt != "") ? gp(wt) : (gd != "" ? gd : ".")
+    sb = (i <= n) ? AR[i] : ""; gw = 0
     if (sb ~ /^(apply|am|merge|pull)$/) { dir = "."; for (j = i + 1; j <= n; j++) if (AR[j] ~ /^--directory=/) dir = substr(AR[j], 13)
       wr(gd != "" && dir !~ /^\// ? gd "/" dir : dir) }
-    if (sb ~ /^(commit|checkout|reset|push|stash|apply|merge|rebase|clean|switch|restore|rm|mv|pull|cherry-pick|revert|am|add)$/ \
-        && !(sb == "stash" && (AR[i + 1] == "list" || AR[i + 1] == "show"))) emit("G", sb)
+    if (sb ~ /^(commit|checkout|reset|push|stash|apply|merge|rebase|clean|switch|restore|rm|mv|pull|cherry-pick|revert|am|add|update-ref|init|clone)$/ \
+        && !(sb == "stash" && (AR[i + 1] == "list" || AR[i + 1] == "show"))) gw = 1
+    if (sb == "tag") { gcol(i + 1, n, "-m -F -u --cleanup --sort --format --color --column --points-at --contains --no-contains --merged --no-merged")
+      gw = has("^(-[dasfmFue]|--delete|--annotate|--sign|--force|--edit)$") || (na > 0 && !has("^(-l|--list|-n[0-9]*|--contains|--no-contains|--points-at|--merged|--no-merged|-v|--verify)$")) }
+    if (sb == "branch") { gcol(i + 1, n, "--contains --no-contains --merged --no-merged --points-at --sort --format --color --column -u --set-upstream-to")
+      gw = has("^(-[dDmMcCfut]|--delete|--move|--copy|--force|--set-upstream-to.*|--unset-upstream|--edit-description|--track.*)$") \
+        || (na > 0 && !has("^(-l|--list|-a|--all|-r|--remotes|--show-current|-vv?|--contains|--no-contains|--merged|--no-merged|--points-at)$")) }
+    if (sb == "config") { gcol(i + 1, n, "-f --file --blob --type --default --comment")
+      gw = has("^(--unset|--unset-all|--add|--replace-all|--rename-section|--remove-section|-e|--edit)$") || GA[1] ~ /^(set|unset|rename-section|remove-section|edit)$/ \
+        || (na >= 2 && GA[1] !~ /^(get|list)$/ && !has("^(--get.*|-l|--list)$")) }
+    if (sb == "notes") { gcol(i + 1, n, "-m -F -C -c --ref"); gw = (na > 0 && GA[1] !~ /^(list|show|get-ref)$/) }
+    if (sb == "worktree") { gcol(i + 1, n, "-b -B --reason --orphan"); gw = (na > 0 && GA[1] !~ /^list$/)
+      if (GA[1] == "add" && na >= 2) wr(gp(GA[2])); if ((GA[1] == "remove" || GA[1] == "move") && na >= 2) wr(gp(GA[2])); if (GA[1] == "move" && na >= 3) wr(gp(GA[3])) }
+    if (sb == "init") { gcol(i + 1, n, "--template -b --initial-branch --object-format --ref-format --separate-git-dir")
+      for (j = i + 1; j <= n; j++) if (AR[j] == "--separate-git-dir") wr(gp(AR[j + 1])); else if (AR[j] ~ /^--separate-git-dir=/) wr(gp(substr(AR[j], 20)))
+      wr(na >= 1 ? gp(GA[1]) : gdir) }
+    if (sb == "clone") { gcol(i + 1, n, "-b --branch -o --origin -u --upload-pack --reference --reference-if-able --separate-git-dir -c --config --depth --shallow-since --shallow-exclude -j --jobs --filter --template --server-option --bundle-uri")
+      if (na >= 1) { rd(GA[1]); if (na >= 2) wr(gp(GA[2])); else { t = GA[1]; sub(/\/+$/, "", t); t = base(t); sub(/\.git$/, "", t); wr(gp(t)) } } }
+    if (gw) emit("G", gdir)
+    if (sb ~ /^(clone|checkout|switch|restore|worktree|pull|merge|reset|am|apply|stash|cherry-pick|rebase|revert)$/) emit("K", "")
+    if (sb ~ /^(init|clone|worktree)$/) return
     for (j = i + 1; j <= n; j++) {
       t = AR[j]; if (t ~ /^-/ || t == "") continue
-      if (gd != "" && t !~ /^\//) t = gd "/" t
+      t = gp(t)
       if (sb ~ /^(checkout|restore|rm|mv|clean)$/) wr(t); else rd(t)
     }
     return
@@ -567,16 +888,22 @@ function sem(   s, b, c, n, i, j, k, t, v, tgt, inpl, scr, gd, sb, mv, hc, ext, 
     return
   }
   if (c == "tar" || c == "gtar" || c == "bsdtar") {
-    ext = 0; dir = ""; nf = 0
+    ext = 0; cre = 0; arch = ""; dir = ""; nf = 0
     for (i = 1; i <= n; i++) {
       t = AR[i]
-      if (i == 1 && t ~ /^[A-Za-z]+$/) { if (t ~ /x/) ext = 1; continue }
+      if (i == 1 && t ~ /^[A-Za-z]+$/) { if (t ~ /x/) ext = 1; if (t ~ /[cruA]/) cre = 1; if (index(t, "f")) { arch = AR[i + 1]; i++ } continue }
       if (t == "--extract" || t == "--get" || (t ~ /^-[A-Za-z]+$/ && t ~ /x/)) ext = 1
+      if (t == "--create" || t == "--append" || t == "--update" || t == "--catenate" || (t ~ /^-[A-Za-z]+$/ && t ~ /[cruA]/)) cre = 1
       if (t == "-C" || t == "--directory") { dir = AR[i + 1]; i++; continue }
       if (t ~ /^--directory=/) { dir = substr(t, 13); continue }
+      if (t == "--file") { arch = AR[i + 1]; i++; continue }
+      if (t ~ /^--file=/) { arch = substr(t, 8); continue }
+      if (t ~ /^-[A-Za-z]+$/ && (k = index(t, "f")) > 0) { v = substr(t, k + 1); if (v == "") { v = AR[i + 1]; i++ } arch = v; continue }
       if (t ~ /^-/) continue
       F[++nf] = t
     }
+    if (arch != "" && arch != "-") { if (cre) wr(arch); else rd(arch) }
+    if (ext) emit("K", "")
     for (i = 1; i <= nf; i++) { rd(F[i]); if (dir != "" && F[i] !~ /^\//) rd(dir "/" F[i]) }
     if (ext) wr(dir != "" ? dir : ".")
     return
@@ -590,7 +917,7 @@ function sem(   s, b, c, n, i, j, k, t, v, tgt, inpl, scr, gd, sb, mv, hc, ext, 
       if (t ~ /^-[A-Za-z0-9]*[lptvZz]/) seen = 0
       rd(t)
     }
-    if (seen) wr(dir != "" ? dir : ".")
+    if (seen) { wr(dir != "" ? dir : "."); emit("K", "") }
     return
   }
   if (c == "patch") {
@@ -613,30 +940,41 @@ function sem(   s, b, c, n, i, j, k, t, v, tgt, inpl, scr, gd, sb, mv, hc, ext, 
     return
   }
   if (c == "find") {
-    for (i = 1; i <= n; i++) if (AR[i] ~ /^-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)$/) emit("O", "")
-    for (i = 1; i <= n; i++) if (AR[i] !~ /^-/) rd(AR[i]); return
-  }
-  if (c == "xargs" || c == "eval" || c == "source" || c == "." || c ~ /^python[0-9.]*$/ || c == "node" || c == "nodejs" || c == "ruby" || c == "php" || c == "deno" || c == "bun" || c == "lua" || c == "osascript" || c == "pwsh" || c == "powershell") {
-    emit("O", ""); for (i = 1; i <= n; i++) rd(AR[i]); return
-  }
-  if (c == "bash" || c == "sh" || c == "zsh" || c == "dash" || c == "ksh") {
-    hc = 0; scr = 0; inpl = 0
+    del = 0; nr = 0
     for (i = 1; i <= n; i++) {
       t = AR[i]
-      if (t ~ /^-[A-Za-z]*c$/) {
-        hc = 1
-        if (i == n) emit("O", "")
-        else { emit("C", AR[i + 1]); if (AR[i + 1] ~ /[$`]/) emit("O", ""); i++ }
-        continue
-      }
-      if (!scr && !inpl) {
+      if (t ~ /^-(exec|execdir|ok|okdir)$/) { emit("O", ""); emit("K", "") }
+      if (t == "-delete") del = 1
+      if (t ~ /^-(fprint|fprint0|fprintf|fls)$/) wr(AR[i + 1])
+    }
+    for (i = 1; i <= n && AR[i] !~ /^[-(!]/; i++) FR[++nr] = AR[i]
+    for (i = 1; i <= n; i++) if (AR[i] !~ /^-/) rd(AR[i])
+    if (del) { if (nr == 0) wr("."); else for (i = 1; i <= nr; i++) wr(FR[i]) }
+    return
+  }
+  if (c == "xargs" || c == "eval" || c == "source" || c == "." || c ~ /^python[0-9.]*$/ || c == "node" || c == "nodejs" || c == "ruby" || c == "php" || c == "deno" || c == "bun" || c == "lua" || c == "osascript" || c == "pwsh" || c == "powershell") {
+    emit("O", ""); if (c == "xargs" || c == "eval") emit("K", "")
+    for (i = 1; i <= n; i++) { if (AR[i] ~ /^-[A-Za-z]*[ce]$/ || AR[i] == "--eval") emit("K", ""); rd(AR[i]) }
+    return
+  }
+  if (c == "bash" || c == "sh" || c == "zsh" || c == "dash" || c == "ksh") {
+    # options first (an option group holding c — -c, -ec, -xc, -lc — takes the first non-option word as
+    # its command text, after an optional --); then a script path, or nothing (stdin)
+    hc = 0; cs = 0; scr = 0; inpl = 0; op = 1
+    for (i = 1; i <= n; i++) {
+      t = AR[i]
+      if (op) {
+        if (t == "--" || t == "-") { op = 0; if (t == "-") inpl = 1; continue }
         if (t == "-o" || t == "+o" || t == "-O" || t == "+O" || t == "--rcfile" || t == "--init-file") { i++; continue }
-        if (t == "-") { inpl = 1; continue }
-        if (t ~ /^[-+]/) { if (t ~ /^-[A-Za-z]*s/) inpl = 1; continue }
-        scr = 1
+        if (t ~ /^--/) continue
+        if (t ~ /^[-+][A-Za-z]+$/) { if (t ~ /^-[A-Za-z]*c/) hc = 1; if (t ~ /^-[A-Za-z]*s/) inpl = 1; continue }
+        op = 0
       }
+      if (hc && !cs) { cs = 1; emit("C", t); if (t ~ /[$`]/) emit("O", ""); continue }
+      if (!hc && !inpl) scr = 1
       rd(t)
     }
+    if (hc && !cs) emit("O", "")
     if (!hc && !scr) stdin()
     return
   }
@@ -696,6 +1034,12 @@ function parse(L,   i, c, j, op) {
     if (c == "\\") { if (i < L && C[i + 1] != "\n") { w = w C[i + 1]; inw = 1; wq = 1 } i += 2; continue }
     if (c == "'") { q = 1; inw = 1; wq = 1; i++; continue }
     if (c == "\"") { q = 2; inw = 1; wq = 1; i++; continue }
+    if (c == "$" && C[i + 1] == "'") {   # ANSI-C quoting, decoded into the word
+      for (j = i + 2; j <= L && C[j] != "'"; j++) if (C[j] == "\\") j++
+      if (j > L) { err = 1; break }
+      w = w ansid(substr(S, i + 2, j - i - 2)); inw = 1; wq = 1; i = j + 1; continue
+    }
+    if (c == "$" && C[i + 1] == "\"") { i++; continue }
     if ((c == "$" || c == "<" || c == ">") && C[i + 1] == "(") {
       j = subst(i + 2, L); if (!j) { err = 1; break }
       emit("C", SUB); if (c != "$") flushw(); w = w "$(" SUB ")"; inw = 1; i = j + 1; continue
@@ -731,20 +1075,28 @@ function parse(L,   i, c, j, op) {
 END { L = split(S, C, ""); parse(L) }
 AWK
 
-PS_TAB=$(printf '\t'); PS_RS=$(printf '\036')
+PS_TAB=$(printf '\t'); PS_RS=$(printf '\036'); PS_TOP=""; PS_TMPW=0; PS_LNK=0
 # ps_bash <command> <base> <depth> — walks the splitter's records in order; sets V on a breach
 ps_bash() {
   local text=$1 b=$2 depth=$3 recs line t v opq=0 err=0 NL='
 '
-  recs=$(printf '%s' "$text" | LC_ALL=C awk "$PS_AWK" 2>/dev/null) || err=1
+  recs=$(printf '%s' "$text" | LC_ALL=C awk "$PS_ALIB$PS_AWK" 2>/dev/null) || err=1
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     t=${line%%"$PS_TAB"*}; v=${line#*"$PS_TAB"}
     case "$t" in
-      D) if [ "$v" = '?' ]; then b='?'; elif ps_abs "$v" "$b"; then b=$PS_A; else b='?'; fi ;;
+      D) if [ "$v" = '?' ]; then b='?'
+         else
+           ps_cands "$v"; [ "$PS_U" = 0 ] && [ "$PS_NC" = 1 ] && v=${PS_C[0]}
+           if ps_tmpword "$v" "$b"; then b='@tmp'; elif ps_abs "$v" "$b"; then b=$PS_A; else b='?'; fi
+         fi ;;
       W) ps_w "$v" "$b" || return 1 ;;
       A) ps_r "$v" "$b" || return 1 ;;
-      G) [ "$ro" = 1 ] && { V=1; return 1; } ;;
+      L) ps_lnsrc "$v" "$b" || return 1 ;;
+      K) PS_LNK=1 ;;
+      G) [ "$ro" = 1 ] || continue
+         case "$PS_TOP" in *[Gg][Ii][Tt]_[Dd][Ii][Rr]*|*[Gg][Ii][Tt]_[Ww][Oo][Rr][Kk]_[Tt][Rr][Ee][Ee]*|*[Gg][Ii][Tt]_[Cc][Oo][Mm][Mm][Oo][Nn]*) V=1; return 1 ;; esac
+         ps_gtmp "$v" "$b" || { V=1; return 1; } ;;
       S) if [ "$depth" = 0 ]; then ps_setvar "${v%%=*}" "${v#*=}" 0; else ps_setvar "${v%%=*}" "${v#*=}" 1; fi ;;
       U) ps_setvar "${v%%=*}" "${v#*=}" 1 ;;
       C) v=${v//"$PS_RS"/$NL}
@@ -765,14 +1117,20 @@ EOF
 case "$tool" in
   Write|Edit|MultiEdit|NotebookEdit) ps_w "$val" "$cwd" lit ;;
   Read) ps_r "$val" "$cwd" lit ;;
-  Grep|Glob)
-        [ -n "$val" ] && ps_r "$val" "$cwd" lit
-        if [ -z "$V" ]; then
-          g=$val; [ -n "$g" ] || g=$cwd
-          if ps_abs "$g" "$cwd" lit && ps_phys "$PS_A"; then ps_wide "$PS_P" && V=3; ps_home_out "$PS_P" && V=3; else V=3; fi
-        fi
-        if [ -z "$V" ] && [ "$tool" = Grep ]; then g=$(printf '%s' "$MH_IN" | mh_get tool_input.glob) && ps_names_cred "$g" && V=3; fi ;;
-  Bash) ps_bash "$val" "$cwd" 0 ;;
+  Grep) [ -n "$val" ] && ps_r "$val" "$cwd" lit
+        [ -n "$V" ] || ps_sroot "${val:-$cwd}"
+        if [ -z "$V" ]; then g=$(printf '%s' "$MH_IN" | mh_get tool_input.glob) && ps_names_cred "$g" && V=3; fi ;;
+  Glob) ps_brace "$pat"
+        for g in "${PS_B[@]}"; do
+          [ -z "$V" ] || break
+          ps_globroot "$g" "${val:-$cwd}"; ps_r "$PS_GR" "$cwd" lit; [ -n "$V" ] || ps_sroot "$PS_GR"
+        done
+        if [ -z "$V" ] && [ "$PS_BU" = 1 ]; then ps_names_cred "$pat" && V=3; fi ;;
+  Bash) PS_TOP=$val; ps_bash "$val" "$cwd" 0
+        # tier B: a link made in the same command (ln, cp -a/-R, tar -x, unzip, git checkout/clone, an
+        # interpreter's -c/-e, eval, xargs, find -exec) could turn an unresolvable temp target into a guarded
+        # path, so a write the temp exemption let through is refused when such a command is present
+        if [ -z "$V" ] && [ "$PS_TMPW" = 1 ] && [ "$PS_LNK" = 1 ]; then V=2; [ "$ro" = 1 ] && V=1; fi ;;
 esac
 [ "$BIG" = 1 ] && V=0
 [ -n "$V" ] || exit 0
@@ -782,7 +1140,7 @@ case "$V" in
   0) R="Marvin persona scope: this tool call is larger than the hook can check (16 MiB input, 4 MiB Bash command); split it into smaller calls. $SET." ;;
   1) R="Marvin persona scope, rule 1: a read-only persona (validator, researcher) writes only its run folder under .marvin/runs/ (the researcher also its memo under .docs/researches/); report what should change instead (.marvin/agents/guardrails.md per-persona rows). $SET." ;;
   2) R="Marvin persona scope, rule 2: a sub-agent never writes an agent-config path; report the need for the orchestrator (.marvin/agents/guardrails.md agent-config-edit; .marvin/agents/security.md Agent configuration). $SET." ;;
-  *) R="Marvin persona scope, rule 3: a sub-agent never reads a credential path, nor searches from the home folder or above it; report the need for the orchestrator (.marvin/agents/guardrails.md credential-read; .marvin/agents/security.md Credential hygiene). $SET." ;;
+  *) R="Marvin persona scope, rule 3: a sub-agent never reads or overwrites a credential path, nor searches from the home folder or above it; report the need for the orchestrator (.marvin/agents/guardrails.md credential-read; .marvin/agents/security.md Credential hygiene). $SET." ;;
 esac
 if [ "$mode" = block ]; then
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$R"
