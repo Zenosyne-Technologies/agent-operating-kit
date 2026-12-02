@@ -12,12 +12,14 @@
 # checkout reads the same; the manifest is parsed with every CR dropped and blank lines skipped.
 #
 # record: rc 0 written · 2 usage (no .marvin, a version not X.Y.Z, no hash tool) · 3 refused — a symlink
-#   at .marvin, .marvin/agents, the core, the manifest or anywhere under .marvin/agents, or a covered name
-#   holding a newline. Writers: only the install and upgrade skills (the orchestrator; .marvin/** is an
+#   at .marvin, .marvin/agents, the core or the manifest, any non-regular non-directory entry (a symlink,
+#   a FIFO) at the core or under .marvin/agents, or a path there holding a newline. Writers: only the install and upgrade skills (the orchestrator; .marvin/** is an
 #   agent-config path), committing it in the same commit as the files it covers.
-# check: stdout is only `changed|missing|extra <path>` lines (sorted), or `no-manifest`; rc 0 clean,
-#   1 drift, 4 no manifest. A covered path that exists but is not a regular file (a symlink, a FIFO) is
-#   `changed`, never opened. Manifest lines outside the covered scope are ignored, never followed.
+# check: stdout is only `changed|missing|extra <path>` lines, or `no-manifest`; rc 0 clean, 1 drift,
+#   4 no manifest. Every non-directory entry is listed; only a regular file is ever opened, nothing is
+#   followed: a recorded path that is now a symlink or a FIFO is `changed`, an unrecorded one `extra`;
+#   a path holding a newline (the format cannot carry it) is `extra .marvin/agents`. Never fails open.
+#   Manifest lines outside the covered scope are ignored, never followed.
 # Neither mode ever prints file content; paths print with control characters replaced by `?`.
 set -u
 LC_ALL=C; export LC_ALL
@@ -29,6 +31,7 @@ MAX_MANIFEST=1048576
 CR=$(printf '\r')
 NL='
 '
+NONREG=$(printf '%064d' 0 | tr 0 -)  # the hash column of a non-regular entry: never a sha256
 USAGE="usage: marvin-kit-manifest.sh record <root> <kit_version> | check <root>"
 
 usage() { printf '%s\n' "$USAGE" >&2; exit 2; }
@@ -40,12 +43,19 @@ pick_hash() {
   else return 1; fi
 }
 
-# covered_files — the covered regular files' repo-relative paths, one per line, sorted (cwd = root)
+# covered_files — every covered non-directory entry's repo-relative path (regular file, symlink, FIFO, ...),
+# one per line, sorted (cwd = root). Names holding a newline are left out here: newline_names reports them.
 covered_files() {
   {
-    [ -f "$CORE_REL" ] && [ ! -L "$CORE_REL" ] && printf '%s\n' "$CORE_REL"
-    if [ -d "$AGENTS_REL" ] && [ ! -L "$AGENTS_REL" ]; then find "$AGENTS_REL" -type f -print 2>/dev/null; fi
+    if [ -e "$CORE_REL" ] || [ -L "$CORE_REL" ]; then printf '%s\n' "$CORE_REL"; fi
+    if [ -d "$AGENTS_REL" ] && [ ! -L "$AGENTS_REL" ]; then find "$AGENTS_REL" ! -type d ! -path "*$NL*" -print 2>/dev/null; fi
   } | LC_ALL=C sort
+}
+
+# newline_names — prints something when a path under .marvin/agents holds a newline (the manifest format
+# cannot represent it)
+newline_names() {
+  if [ -d "$AGENTS_REL" ] && [ ! -L "$AGENTS_REL" ]; then find "$AGENTS_REL" -path "*$NL*" -print 2>/dev/null | head -c 1; fi
 }
 
 # normalised_hash <path> — the sha256 of the file with every line-ending CR dropped (CRLF → LF)
@@ -55,11 +65,14 @@ normalised_hash() {
   printf '%s' "${norm%% *}"
 }
 
-# hash_files — stdin: paths; stdout: `<sha256>  <path>` per path, same order. Files holding no CR are
-# hashed in one tool call (a SessionStart hook runs this); a file holding a CR is normalised first.
+# hash_files — stdin: paths; stdout: `<sha256>  <path>` per path. Files holding no CR are hashed in one
+# tool call (a SessionStart hook runs this); a file holding a CR is normalised first. An entry that is not
+# a regular file (a symlink, a FIFO) is never opened: its line carries NONREG, so check reads it as drift.
 hash_files() {
   local paths=() plain=() hashes=() p h j=0 crs
-  while IFS= read -r p; do [ -f "$p" ] && [ ! -L "$p" ] && paths[${#paths[@]}]=$p; done
+  while IFS= read -r p; do
+    if [ -f "$p" ] && [ ! -L "$p" ]; then paths[${#paths[@]}]=$p; else printf '%s  %s\n' "$NONREG" "$p"; fi
+  done
   [ "${#paths[@]}" -gt 0 ] || return 0
   crs=$(grep -l "$CR" -- "${paths[@]}" 2>/dev/null)
   for p in "${paths[@]}"; do
@@ -75,12 +88,15 @@ hash_files() {
   done
 }
 
-# refuse_links — rc 1 on any symlink record must not write through or hash (cwd = root)
+# refuse_links — rc 1 on any symlink or other non-regular entry, or a newline name, that record must not
+# write through, hash or represent (cwd = root)
 refuse_links() {
   [ -L .marvin ] || [ -L "$AGENTS_REL" ] || [ -L "$CORE_REL" ] || [ -L "$MANIFEST_REL" ] && return 1
+  [ -e "$CORE_REL" ] && [ ! -f "$CORE_REL" ] && return 1
   if [ -d "$AGENTS_REL" ]; then
     [ -z "$(find "$AGENTS_REL" -type l -print 2>/dev/null | head -n 1)" ] || return 1
-    [ -z "$(find "$AGENTS_REL" -name "*$NL*" -print 2>/dev/null | head -n 1)" ] || return 1
+    [ -z "$(find "$AGENTS_REL" ! -type d ! -type f -print 2>/dev/null | head -n 1)" ] || return 1
+    [ -z "$(newline_names)" ] || return 1
   fi
   return 0
 }
@@ -134,6 +150,8 @@ cmd_check() {
       for (p in w) { if (!(p in h)) print "missing " p; else if (w[p] != h[p]) print "changed " p }
       for (p in h) if (!(p in w)) print "extra " p
     }' <(printf '%s\n' "$want") <(printf '%s\n' "$have") | LC_ALL=C sort -k2)
+  [ -n "$(newline_names)" ] && out=$(printf '%s\nextra %s' "$out" "$AGENTS_REL")
+  out=$(printf '%s\n' "$out" | grep -v '^$')
   [ -n "$out" ] || exit 0
   while IFS= read -r line; do
     kind=${line%% *}; p=${line#* }

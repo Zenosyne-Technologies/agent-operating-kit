@@ -129,7 +129,34 @@ run "$TOOL" check "$WORK/p"; assert_rc 1; assert_no_out "$CANARY"
 mkfifo "$WORK/p/.marvin/agents/fifo.md"
 start=$(date +%s); run "$TOOL" check "$WORK/p"; end=$(date +%s)
 [ $((end - start)) -lt 3 ]; chk $? "a FIFO among the kit files is never opened"
-run "$TOOL" record "$WORK/p" 0.48.0; assert_rc 0 "record skips a FIFO"; assert_no_out "$CANARY"
+run "$TOOL" record "$WORK/p" 0.48.0; assert_rc 3 "record refuses a FIFO (the manifest cannot represent it)"; assert_no_out "$CANARY"
+
+hd "manifest: symlink swapped in is drift"
+mk_repo "$WORK/sw"; printf 'x\n' > "$WORK/sw/outside.md"
+ln -s "$WORK/sw/outside.md" "$WORK/sw/.marvin/agents/linked.md"
+run "$TOOL" check "$WORK/sw"; assert_rc 1 "an uncovered symlink"; assert_out "extra .marvin/agents/linked.md"
+mk_repo "$WORK/sw2"; rm "$WORK/sw2/.marvin/CLAUDE.marvin.md"; ln -s "$WORK/sw2/.marvin/agents/briefing.md" "$WORK/sw2/.marvin/CLAUDE.marvin.md"
+run "$TOOL" check "$WORK/sw2"; assert_rc 1 "the core swapped for a symlink"; assert_out "changed .marvin/CLAUDE.marvin.md"
+mk_repo "$WORK/sw3"; mkdir "$WORK/sw3/elsewhere"; printf 'x\n' > "$WORK/sw3/elsewhere/a.md"; ln -s "$WORK/sw3/elsewhere" "$WORK/sw3/.marvin/agents/linkdir"
+run "$TOOL" check "$WORK/sw3"; assert_rc 1 "a symlinked folder, never followed"; assert_out "extra .marvin/agents/linkdir"; assert_no_out "linkdir/a.md"
+
+hd "manifest: fifo is drift"
+mk_repo "$WORK/ff"; mkfifo "$WORK/ff/.marvin/agents/pipe.md"
+start=$(date +%s); run "$TOOL" check "$WORK/ff"; end=$(date +%s)
+assert_rc 1 "an uncovered FIFO"; assert_out "extra .marvin/agents/pipe.md"; [ $((end - start)) -lt 3 ]; chk $? "never opened"
+mk_repo "$WORK/ff2"; rm "$WORK/ff2/.marvin/agents/briefing.md"; mkfifo "$WORK/ff2/.marvin/agents/briefing.md"
+run "$TOOL" check "$WORK/ff2"; assert_rc 1 "a covered file swapped for a FIFO"; assert_out "changed .marvin/agents/briefing.md"
+
+hd "manifest: newline name is drift"
+mk_repo "$WORK/nl"; printf 'x\n' > "$WORK/nl/.marvin/agents/evil
+name.md"
+run "$TOOL" check "$WORK/nl"; assert_rc 1 "a file name holding a newline"; assert_out "extra .marvin/agents"
+[ "$(printf '%s\n' "$OUT" | grep -cEv '^(changed|missing|extra) \.marvin/')" = 0 ]; chk $? "no split fragment printed"
+mk_repo "$WORK/nl2"; mkdir "$WORK/nl2/.marvin/agents/bad
+dir"; printf 'x\n' > "$WORK/nl2/.marvin/agents/bad
+dir/f.md"
+run "$TOOL" check "$WORK/nl2"; assert_rc 1 "a folder name holding a newline"; assert_out "extra .marvin/agents"
+run "$TOOL" record "$WORK/nl2" 0.48.0; assert_rc 3 "record refuses it"
 
 hd "manifest: pulled upgrade is clean"
 mk_repo "$WORK/A"
@@ -221,9 +248,21 @@ if mutate sort '  } | LC_ALL=C sort' '  } | cat'; then
   [ "$b" != "$want" ]; caught $? MUT5-sort
 fi
 
-hd "MUT6 a non-regular covered path reads as missing, not changed — 'symlink refused' check leg must catch it"
+hd "MUT7 the newline-name test is dropped from check — 'newline name is drift' must catch it"
+if mutate newline '  [ -n "$(newline_names)" ] && out=$(printf '"'"'%s\nextra %s'"'"' "$out" "$AGENTS_REL")' '  :'; then
+  run "$WORK/mut.sh" check "$WORK/nl2"; [ "$RC" != 1 ]; caught $? MUT7-newline
+fi
+
+hd "MUT8 check lists regular files only — 'fifo is drift' must catch it"
+if mutate nondir '    if [ -d "$AGENTS_REL" ] && [ ! -L "$AGENTS_REL" ]; then find "$AGENTS_REL" ! -type d ! -path "*$NL*" -print 2>/dev/null; fi' '    if [ -d "$AGENTS_REL" ] && [ ! -L "$AGENTS_REL" ]; then find "$AGENTS_REL" -type f ! -path "*$NL*" -print 2>/dev/null; fi'; then
+  run "$WORK/mut.sh" check "$WORK/ff"; [ "$RC" != 1 ]; caught $? MUT8-nondir
+fi
+
+hd "MUT6 a path reached only through a symlinked agents folder reads as missing, not changed — the check leg must catch it"
+mk_repo "$WORK/u6"; mv "$WORK/u6/.marvin/agents" "$WORK/u6/real-agents"; ln -s "$WORK/u6/real-agents" "$WORK/u6/.marvin/agents"
+run "$TOOL" check "$WORK/u6"; assert_rc 1 "fixture: a symlinked agents folder is drift"; assert_out "changed .marvin/agents/briefing.md"
 if mutate nonreg '      if [ -e "$p" ] || [ -L "$p" ]; then kind=changed; fi' '      :'; then
-  run "$WORK/mut.sh" check "$WORK/s2"; printf '%s\n' "$OUT" | grep -Fxq "changed .marvin/agents/briefing.md"; [ $? != 0 ]; caught $? MUT6-nonregular
+  run "$WORK/mut.sh" check "$WORK/u6"; printf '%s\n' "$OUT" | grep -Fxq "changed .marvin/agents/briefing.md"; [ $? != 0 ]; caught $? MUT6-nonregular
 fi
 
 printf '\n----\ntest-kit-manifest: %d passed, %d failed\n' "$PASSED" "$FAILED"
