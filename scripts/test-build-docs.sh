@@ -1382,13 +1382,13 @@ grep -Fq 'href="../mods/index.html"' "$MR/docs/index.html" 2>/dev/null; grep -Fq
 # scroll-spy has targets), and every Around-the-loop card cites its guide on the Reference page.
 CONCEPTS="lifecycle sizing escalation around-the-loop fleet codeguard"
 hd "concepts: pages"
-python3 - "$ROOT/site/pages.json" <<'PY' && ok "the six concept pages are registered in order, hand-written" || bad "concept registry entries"
+python3 - "$ROOT/site/pages.json" <<'PY' && ok "the seven concept pages are registered in order, hand-written" || bad "concept registry entries"
 import json, sys
-want = ["concepts/lifecycle.html", "concepts/sizing.html", "concepts/escalation.html", "concepts/around-the-loop.html", "concepts/fleet.html", "concepts/codeguard.html"]
+want = ["concepts/lifecycle.html", "concepts/sizing.html", "concepts/escalation.html", "concepts/around-the-loop.html", "concepts/fleet.html", "concepts/codeguard.html", "concepts/agentic-security.html"]
 e = sorted((p for p in json.load(open(sys.argv[1])) if p["section"] == "concepts"), key=lambda p: p["order"])
 assert [p["path"] for p in e] == want, [p["path"] for p in e]
 assert all(p["source"] == "hand" and "feature" not in p for p in e), e
-assert len({p["order"] for p in e}) == 6, "orders must be distinct"
+assert len({p["order"] for p in e}) == 7, "orders must be distinct"
 PY
 for c in $CONCEPTS; do
   [ -f "$ROOT/site/concepts/$c.html" ] && ok "site/concepts/$c.html exists" || bad "site/concepts/$c.html missing"
