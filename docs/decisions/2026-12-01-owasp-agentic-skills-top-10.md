@@ -60,7 +60,7 @@ Date: 2026-12-01 (baseline, AOS-348) · Refreshed 2026-12-02 with the final v0.4
   - Every persona declares `tools:` or `disallowedTools:`; the `persona-tools` check of `validate-kit.sh` enforces it.
   - `marvin-persona-scope.sh`, a PreToolUse hook for `marvin:*` sub-agents keyed on `agent_type`, mode `persona_scope: block | advise | off`. Read-only personas write only under `.marvin/runs/` (the researcher also `.docs/researches/`); no persona writes an agent-config path or reads a credential path. Decision D9: the hook cannot see a brief, so there is no reservation token; the orchestrator makes those edits itself.
   - Two guarantee tiers. Tier A (Write, Edit, MultiEdit, NotebookEdit, Read, Grep, Glob) is complete: case-folded, symlink-resolved, classified from the project root. Tier B (Bash) is best-effort: literal names after quote removal, `$'..'` decoding and brace expansion, plus the explicit write positions.
-  - Git internals are agent config: no sub-agent writes a `.git` gitfile or anything under `.git/`, and a sub-agent's `git config` write is allowed only for inert keys. `persona_scope` is the stricter of every candidate project root.
+  - Git internals are agent config: no sub-agent writes a `.git` gitfile or anything under `.git/`, and a sub-agent's `git config` write is allowed only for inert keys. User-level git config (`~/.gitconfig`, `~/.config/git/`), `git init` and `clone --template`, and every worktree's gitfile and `.marvin/` count as agent config too. `persona_scope` is the stricter of every candidate project root.
   - A `DATA:` line in every brief, checked by `marvin-brief-lint.sh`; the data clause in Stage 2; `questions_get` returns labelled data; the sub-agent rules carry the credential and agent-config lines; `guardrails.md` carries the new rows.
 - *Residual (accepted).*
   - Names built at run time inside an interpreter or decoder (`python -c`, `node -e`, `base64 -d`, `printf '\x..'`).
@@ -70,7 +70,8 @@ Date: 2026-12-01 (baseline, AOS-348) · Refreshed 2026-12-02 with the final v0.4
   - A repo-root Grep over a gitignored `.env`.
   - A developer persona is denied `cp .env.example .env`: env setup is the orchestrator's.
   - The hook relies on `agent_type` being present in a sub-agent's input (seen on CLI 2.1.330 and 2.1.332; not checked on 2.1.318, which CI pins); absent, it stays silent and never blocks the orchestrator.
-  - A Bash command over 128 KiB, or too complex to check within the time budget, is refused rather than checked in `block` mode, and only advised in `advise` mode.
+  - A Bash command over 128 KiB, a name-checked heredoc body over 16 KiB, an over-long word that holds an expansion, or a command too complex to check within the time budget, is refused rather than checked in `block` mode, and only advised in `advise` mode.
+  - A pulled or applied commit can change agent config; it leaves a commit trace.
   - AOS-362 (write-guard gaps) and AOS-365 (HMAC key location) remain.
 
 ## AST04: insecure metadata
