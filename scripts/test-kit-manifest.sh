@@ -308,6 +308,42 @@ mk_repo "$WORK/x"
 printf '%s  ../../etc/passwd\n%s  .marvin/agents/../../outside.md\n' "$(printf 'a%.0s' $(seq 64))" "$(printf 'b%.0s' $(seq 64))" >> "$WORK/x/.marvin/kit-manifest"
 run "$TOOL" check "$WORK/x"; assert_rc 0 "out-of-scope manifest lines are ignored, never followed"; assert_empty
 
+# AOS-353 a4: names before hashing, and no hashing of an oversized file.
+# hashlog_shim <dir> <log> [sleep] — a shasum stand-in that logs the byte count it was fed, optionally stalls, then hashes
+hashlog_shim() {
+  local real; real=$(command -v shasum || command -v sha256sum)
+  mkdir -p "$1"
+  { printf '#!/bin/sh\ncat > "%s/buf.$$"\nwc -c < "%s/buf.$$" >> "%s"\n' "$1" "$1" "$2"
+    [ -n "${3:-}" ] && printf 'sleep %s\n' "$3"
+    printf '"%s" "$@" < "%s/buf.$$"\nrm -f "%s/buf.$$"\n' "$real" "$1" "$1"; } > "$1/shasum"
+  chmod +x "$1/shasum"; cp "$1/shasum" "$1/sha256sum"
+}
+big_file() { head -c 1100000 /dev/zero | tr '\0' 'a' > "$1"; }   # just over the 1 MiB cap
+
+hd "manifest: oversized file is drift without hashing"
+mk_repo "$WORK/ov"; big_file "$WORK/ov/.marvin/agents/planted-big.md"
+hashlog_shim "$WORK/ovshim" "$WORK/ov.log"; : > "$WORK/ov.log"
+OUT=$(PATH="$WORK/ovshim:$PATH" bash "$TOOL" check "$WORK/ov" 2>&1); RC=$?
+assert_rc 1 "an unrecorded oversized file"; assert_out "extra .marvin/agents/planted-big.md"
+[ "$(grep -c 1100000 "$WORK/ov.log")" = 0 ]; chk $? "the oversized file was never fed to the hash tool"
+[ "$(wc -l < "$WORK/ov.log" | tr -d ' ')" -ge 1 ]; chk $? "the ordinary files were still hashed (the shim is live)"
+mk_repo "$WORK/ov2"; big_file "$WORK/ov2/.marvin/agents/guardrails.md"; : > "$WORK/ov.log"
+OUT=$(PATH="$WORK/ovshim:$PATH" bash "$TOOL" check "$WORK/ov2" 2>&1); RC=$?
+assert_rc 1 "a recorded file grown past the cap"; assert_out "changed .marvin/agents/guardrails.md"
+[ "$(grep -c 1100000 "$WORK/ov.log")" = 0 ]; chk $? "grown file never fed to the hash tool"
+mk_kit "$WORK/ov3"; big_file "$WORK/ov3/.marvin/agents/guardrails.md"
+run "$TOOL" record "$WORK/ov3" 0.48.0; assert_rc 3 "record refuses an oversized covered file"
+[ ! -e "$WORK/ov3/.marvin/kit-manifest" ]; chk $? "nothing written"
+
+hd "manifest: extra reported before hashing"
+mk_repo "$WORK/xb"; printf 'planted\n' > "$WORK/xb/.marvin/agents/planted.md"; rm "$WORK/xb/.marvin/agents/briefing.md"
+hashlog_shim "$WORK/slowshim" "$WORK/slow.log" 5
+start=$(date +%s)
+OUT=$(PATH="$WORK/slowshim:$PATH" timeout 2 bash "$TOOL" check "$WORK/xb" 2>&1); RC=$?
+end=$(date +%s)
+[ "$RC" = 124 ]; chk $? "the slow hash path really timed out (rc $RC)"
+assert_out "extra .marvin/agents/planted.md"; assert_out "missing .marvin/agents/briefing.md"
+
 # ── mutations: each guard reverted alone; its fixture must fail ─────────────────────────────────
 mutate() {  # mutate <name> <exact-line> <replacement> — writes $WORK/mut.sh, rc 1 when the line is absent
   MUT_T="$2" MUT_R="$3" awk '$0 == ENVIRON["MUT_T"] { print ENVIRON["MUT_R"]; n++; next } { print } END { exit(n ? 0 : 1) }' "$TOOL" > "$WORK/mut.sh" \
@@ -346,7 +382,7 @@ if mutate sort '  } | LC_ALL=C sort' '  } | cat'; then
 fi
 
 hd "MUT7 the newline-name test is dropped from check — 'newline name is drift' must catch it"
-if mutate newline '  [ -n "$(newline_names)" ] && out=$(printf '"'"'%s\nextra %s'"'"' "$out" "$AGENTS_REL")' '  :'; then
+if mutate newline '  [ -n "$(newline_names)" ] && pre=$(printf '"'"'%s\nextra %s'"'"' "$pre" "$AGENTS_REL")' '  :'; then
   run "$WORK/mut.sh" check "$WORK/nl2"; [ "$RC" != 1 ]; caught $? MUT7-newline
 fi
 
@@ -401,6 +437,20 @@ if [ "$UNREADABLE_DIR_OK" = 1 ]; then
     chmod 755 "$WORK/u13/.marvin/agents/codex"
   fi
 else ok "skipped on this host"; fi
+
+hd "MUT14 the size cap is dropped — 'oversized file is drift without hashing' must catch it"
+if mutate size-cap '    case "$NL$big$NL" in *"$NL$p$NL"*) printf '"'"'%s  %s\n'"'"' "$NONREG" "$p"; continue ;; esac  # over the cap: never opened' '    :'; then
+  mk_repo "$WORK/u14"; big_file "$WORK/u14/.marvin/agents/guardrails.md"; : > "$WORK/ov.log"
+  OUT=$(PATH="$WORK/ovshim:$PATH" bash "$WORK/mut.sh" check "$WORK/u14" 2>&1); RC=$?
+  [ "$(grep -c 1100000 "$WORK/ov.log")" = 0 ]; caught $([ $? = 0 ] && echo 1 || echo 0) MUT14-size-cap
+fi
+
+hd "MUT15 names are reported only after hashing — 'extra reported before hashing' must catch it"
+if mutate names-first '  if emit_drift "$pre"; then drift=1; fi' '  :'; then
+  mk_repo "$WORK/u15"; printf 'planted\n' > "$WORK/u15/.marvin/agents/planted.md"
+  OUT=$(PATH="$WORK/slowshim:$PATH" timeout 2 bash "$WORK/mut.sh" check "$WORK/u15" 2>&1); RC=$?
+  printf '%s\n' "$OUT" | grep -Fxq "extra .marvin/agents/planted.md"; [ $? != 0 ]; caught $? MUT15-names-first
+fi
 
 printf '\n----\ntest-kit-manifest: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ] || exit 1

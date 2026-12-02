@@ -26,6 +26,9 @@
 #   `changed` (only itself); a symlink, directory or FIFO at the manifest path is `changed .marvin/kit-manifest`.
 #   An unreadable folder under .marvin/agents (or .marvin/agents itself) is `changed <folder>`, its files never
 #   listed as missing: a folder find cannot enter never drops its files silently.
+#   Names first: `missing` and `extra` (and unreadable folders) print before any file is hashed, so a check cut
+#   short by the SessionStart time-out has already named them. Only a regular file of at most 1 MiB is ever hashed;
+#   a larger one is `changed` (recorded) or `extra` without being opened, and record refuses it (rc 3).
 # Neither mode ever prints file content; paths print with control characters replaced by `?`.
 set -u
 LC_ALL=C; export LC_ALL
@@ -34,6 +37,7 @@ MANIFEST_REL=.marvin/kit-manifest
 CORE_REL=.marvin/CLAUDE.marvin.md
 AGENTS_REL=.marvin/agents
 MAX_MANIFEST=1048576
+MAX_FILE=1048576  # a covered file over this is never hashed: `changed` (recorded) or `extra`; record refuses it
 CR=$(printf '\r')
 NL='
 '
@@ -102,15 +106,17 @@ hash_one() {
 # call whose output could shift). One cheap `grep -l` finds the files that hold a CR; only those are
 # normalised (a SessionStart hook runs this under a 2 s timeout). An entry that is not a regular file (a
 # symlink, a FIFO) is never opened: its line carries NONREG, so check reads it as drift; so does a file that
-# cannot be read.
+# cannot be read, and a regular file over MAX_FILE (never opened either: no hostile size can stall the hash).
 hash_files() {
-  local paths=() p crs cr
+  local paths=() p crs cr big
   while IFS= read -r p; do
     if [ -f "$p" ] && [ ! -L "$p" ]; then paths[${#paths[@]}]=$p; else printf '%s  %s\n' "$NONREG" "$p"; fi
   done
   [ "${#paths[@]}" -gt 0 ] || return 0
+  big=$(find "$CORE_REL" "$AGENTS_REL" -type f -size +"${MAX_FILE}c" ! -path "*$NL*" -print 2>/dev/null)
   crs=$(grep -l "$CR" -- "${paths[@]}" 2>/dev/null)
   for p in "${paths[@]}"; do
+    case "$NL$big$NL" in *"$NL$p$NL"*) printf '%s  %s\n' "$NONREG" "$p"; continue ;; esac  # over the cap: never opened
     cr=0
     case "$NL$crs$NL" in *"$NL$p$NL"*) cr=1 ;; esac
     hash_one "$p" "$cr"; printf '%s  %s\n' "$H1" "$p"
@@ -164,40 +170,61 @@ cmd_record() {
 
 cmd_check() {
   [ $# = 1 ] || usage
-  local want have out p kind line unread
+  local want names unread pre common hv post drift=0
   cd -- "$1" 2>/dev/null || { printf 'no-manifest\n'; exit 4; }
   if [ -L .marvin ] || [ ! -d .marvin ]; then printf 'no-manifest\n'; exit 4; fi
   if [ -L "$MANIFEST_REL" ] || { [ -e "$MANIFEST_REL" ] && [ ! -f "$MANIFEST_REL" ]; }; then printf 'changed %s\n' "$MANIFEST_REL"; exit 1; fi
   [ -f "$MANIFEST_REL" ] || { printf 'no-manifest\n'; exit 4; }
   pick_hash || { printf '%s\n' "marvin-kit-manifest: no sha256 tool (shasum or sha256sum)" >&2; exit 2; }
   want=$(head -c "$MAX_MANIFEST" -- "$MANIFEST_REL" 2>/dev/null | tr -d "$CR" | scope_filter)
-  have=$(covered_files | hash_files)
+  names=$(covered_files)
   unread=$(unreadable_dirs)
-  out=$(UNREAD="$unread" awk '
-    FILENAME == ARGV[1] { if (length($0) > 66) w[substr($0, 67)] = substr($0, 1, 64); next }
-    length($0) > 66 { p = substr($0, 67); h[p] = substr($0, 1, 64) }
+  # Phase 1, names only, before any file is hashed: missing / extra / unreadable folders. They print at once,
+  # so a check cut short (the SessionStart time-out) has already said what it found by name.
+  pre=$(UNREAD="$unread" awk '
+    FILENAME == ARGV[1] { if (length($0) > 66) w[substr($0, 67)] = 1; next }
+    $0 != "" { h[$0] = 1 }
     function under(p,   d) { for (d in u) if (p == d || index(p, d "/") == 1) return 1; return 0 }
     END {
       n = split(ENVIRON["UNREAD"], D, "\n")
       for (i = 1; i <= n; i++) if (D[i] != "") u[D[i]] = 1
-      for (p in w) { if (under(p)) continue; if (!(p in h)) print "missing " p; else if (w[p] != h[p]) print "changed " p }
+      for (p in w) { if (under(p)) continue; if (!(p in h)) print "missing " p; else print "both " p }
       for (p in h) if (!(p in w) && !under(p)) print "extra " p
       for (d in u) print "changed " d
-    }' <(printf '%s\n' "$want") <(printf '%s\n' "$have") | LC_ALL=C sort -k2)
-  [ -n "$(newline_names)" ] && out=$(printf '%s\nextra %s' "$out" "$AGENTS_REL")
-  out=$(printf '%s\n' "$out" | grep -v '^$')
-  [ -n "$out" ] || exit 0
+    }' <(printf '%s\n' "$want") <(printf '%s\n' "$names") | LC_ALL=C sort -k2)
+  common=$(printf '%s\n' "$pre" | grep '^both ' | cut -c6-)
+  pre=$(printf '%s\n' "$pre" | grep -v '^both ')
+  [ -n "$(newline_names)" ] && pre=$(printf '%s\nextra %s' "$pre" "$AGENTS_REL")
+  if emit_drift "$pre"; then drift=1; fi
+  # Phase 2: hash only the names both sides carry (a non-regular or oversized one is never opened).
+  if [ -n "$common" ]; then
+    hv=$(printf '%s\n' "$common" | hash_files)
+    post=$(awk '
+      FILENAME == ARGV[1] { if (length($0) > 66) w[substr($0, 67)] = substr($0, 1, 64); next }
+      length($0) > 66 { p = substr($0, 67); if (p in w && w[p] != substr($0, 1, 64)) print "changed " p }' \
+      <(printf '%s\n' "$want") <(printf '%s\n' "$hv") | LC_ALL=C sort -k2)
+    if emit_drift "$post"; then drift=1; fi
+  fi
+  [ "$drift" = 1 ] && exit 1
+  exit 0
+}
+
+# emit_drift <lines> — prints each `kind path` line (a `missing` path that still exists in any form is `changed`;
+# control characters in a path print as `?`); rc 0 when something printed, 1 when there was nothing to print
+emit_drift() {
+  local line kind p n=0
   while IFS= read -r line; do
+    [ -n "$line" ] || continue
     kind=${line%% *}; p=${line#* }
     if [ "$kind" = missing ]; then
       if [ -e "$p" ] || [ -L "$p" ]; then kind=changed; fi
     fi
     printf '%s %s' "$kind" "$p" | LC_ALL=C tr '\000-\037\177' '?'
-    printf '\n'
+    printf '\n'; n=$((n+1))
   done <<EOF
-$out
+$1
 EOF
-  exit 1
+  [ "$n" -gt 0 ]
 }
 
 case "${1:-}" in

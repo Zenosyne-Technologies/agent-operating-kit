@@ -857,6 +857,41 @@ assert_no_out "$NO_MANIFEST" "no kit files to verify — no line"
 run_hook "$HOOK" "$WORK/proj-none-km" "$WORK/plug38" "$SS_START"
 assert_empty "a non-Marvin project"
 
+# AOS-353 a4: a check that times out or errors is never silence — padding the kit folder cannot blind it.
+TIMEOUT_LINE="Marvin kit-manifest check did not finish — run marvin-kit-manifest.sh check."
+mk_slow_hook() {  # mk_slow_hook <dir> <hook-source> <stub-body> — the hook beside a stand-in manifest tool
+  rm -rf "$1"; mkdir -p "$1"; cp "$2" "$1/hook.sh"
+  printf '#!/usr/bin/env bash\n%s\n' "$3" > "$1/marvin-kit-manifest.sh"
+}
+
+hd "session: manifest check time-out is visible"
+mk_kit_project "$WORK/km4"
+mk_slow_hook "$WORK/slowhook" "$HOOK" 'sleep 6'
+start=$(date +%s)
+run_hook "$WORK/slowhook/hook.sh" "$WORK/km4" "$WORK/plug38" "$SS_START"
+end=$(date +%s)
+assert_rc 0 "a time-out never blocks"; assert_out "$TIMEOUT_LINE"; assert_out "$CORE_END"
+n=$(printf '%s\n' "$OUT" | grep -c -F "$TIMEOUT_LINE"); if [ "$n" = 1 ]; then ok "one time-out line"; else bad "want one time-out line, got $n"; fi
+assert_no_out "$DRIFT_PREFIX"
+if [ $((end - start)) -le 4 ]; then ok "bounded: returned in $((end - start)) s"; else bad "the hook waited $((end - start)) s on a stalled check"; fi
+mk_slow_hook "$WORK/errhook" "$HOOK" 'exit 2'
+run_hook "$WORK/errhook/hook.sh" "$WORK/km4" "$WORK/plug38" "$SS_START"
+assert_rc 0 "a tool error never blocks"; assert_out "$TIMEOUT_LINE"
+mk_slow_hook "$WORK/okhook" "$HOOK" 'exit 0'
+run_hook "$WORK/okhook/hook.sh" "$WORK/km4" "$WORK/plug38" "$SS_START"
+assert_no_out "$TIMEOUT_LINE" "a clean check prints no time-out line"
+run_hook "$WORK/slowhook/hook.sh" "$WORK/proj-none-km" "$WORK/plug38" "$SS_START"
+assert_empty "a non-Marvin project: no time-out line"
+
+hd "MK-A4 the time-out line is dropped — 'manifest check time-out is visible' must catch it"
+mutate_replace_line "$HOOK" "$WORK/mut-a4.sh" '  elif [ "$drift_rc" != 0 ]; then' '  elif false; then'
+if cmp -s "$HOOK" "$WORK/mut-a4.sh"; then bad "mutation MK-A4 did not change the script — target is stale, fix this harness"
+else
+  mk_slow_hook "$WORK/slowmut" "$WORK/mut-a4.sh" 'sleep 6'
+  run_hook "$WORK/slowmut/hook.sh" "$WORK/km4" "$WORK/plug38" "$SS_START"
+  if printf '%s\n' "$OUT" | grep -Fq -- "$TIMEOUT_LINE"; then bad "mutation MK-A4 survived"; else ok "mutation MK-A4 caught"; fi
+fi
+
 printf '\n----\ntest-session-hook: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ] || exit 1
 exit 0

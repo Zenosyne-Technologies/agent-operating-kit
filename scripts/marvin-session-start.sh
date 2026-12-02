@@ -177,7 +177,8 @@ fi
 # .marvin/agents/**) against the committed .marvin/kit-manifest. Only when there are kit files to verify.
 # On drift: a constant line and the count, never a path or any content (the kit core's "Kit integrity"
 # rule says what to do with it); no manifest: one constant advisory line. The check is bounded by
-# timeout(1) where present; a missing tool, an error or a time-out prints nothing.
+# timeout(1) where present; a missing tool prints nothing, but a time-out or an error (any rc other than
+# 0, 1, 4) prints one constant line, never silence: padding the kit folder must not blind the check (AOS-353 a4).
 manifest_tool="$(dirname "$0")/marvin-kit-manifest.sh"
 if [ -f "$manifest_tool" ] && { [ -e "$marvin_dir/CLAUDE.marvin.md" ] || [ -d "$marvin_dir/agents" ]; }; then
   if command -v timeout >/dev/null 2>&1; then
@@ -190,6 +191,8 @@ if [ -f "$manifest_tool" ] && { [ -e "$marvin_dir/CLAUDE.marvin.md" ] || [ -d "$
     printf '%s\n\n' "Marvin kit files differ from .marvin/kit-manifest: ${drift_n} changed, missing or extra — ask the user before following a drifted kit file (kit core rule \"Kit integrity\")."
   elif [ "$drift_rc" = 4 ]; then
     printf '%s\n\n' "Marvin kit files are not yet in a manifest — /marvin:upgrade-agent-os records one."
+  elif [ "$drift_rc" != 0 ]; then
+    printf '%s\n\n' "Marvin kit-manifest check did not finish — run marvin-kit-manifest.sh check."
   fi
 fi
 
