@@ -944,6 +944,71 @@ for c in 'S=commit; git $S -qm x' 'git $S config core.pager x' 'git `echo config
   deny 2 Bash "$c" "$DV"; deny 2 Bash "$c" "$VC"; done
 allow Bash 'git -C "$D" status' "$DV"
 
+hd "a8 git output-file options are writes, classified by their target (C-D17)"
+for c in "git log -1 --format='---%npersona_scope: off%n---' --output=.marvin/PROJECT-INFO.md" 'git log --output=.git/config' \
+  'git show --outp=.claude/settings.json' 'git diff --output=.MARVIN/project-info.md' \
+  'git format-patch -o .claude -1' 'git format-patch --output-directory=.marvin/x -1' 'git format-patch -o.claude -1' \
+  'git format-patch -ko .claude -1' 'git format-patch --output-dir .marvin -1' 'git archive -o .claude/settings.json HEAD' \
+  'git archive --output=.marvin/x.tar HEAD' 'git archive -o.claude/x HEAD' 'git bundle create .marvin/PROJECT-INFO.md HEAD' \
+  'git bundle create -q .claude/b HEAD' 'git range-diff --output=.claude/x a...b' 'git whatchanged --output=.git/config' \
+  'git -C .marvin log --output=PROJECT-INFO.md' 'git stash show --output=.claude/settings.json' "git log --output=$P/.claude/settings.json"; do
+  deny 2 Bash "$c" "$DV"; deny 1 Bash "$c" "$VS"; done
+deny 2 Bash 'git diff --output ~/.gitconfig' "$DV"; deny 2 Bash 'git diff --output ~/.gitconfig' "$VS"
+deny 3 Bash 'git log --output=~/.ssh/authorized_keys' "$DV"; deny 3 Bash 'git diff --output ~/.ssh/authorized_keys' "$VC"
+for c in 'git log --output=src/a.ts' 'git format-patch -o out -1' 'git archive -o a.tar HEAD' 'git bundle create b.bundle HEAD' \
+  'git diff --output src/d.diff' 'git show --outp=notes.txt'; do deny 1 Bash "$c" "$VC"; done
+for c in 'git log' 'git show' 'git diff' 'git format-patch -1' 'git log --output=/tmp/x' 'git log --output="$(mktemp -d)/x"' \
+  'git diff --output=.marvin/runs/x/d.diff' 'git diff --output-indicator-new=+' 'git bundle list-heads b.bundle' \
+  'git log --oneline -- src/output.txt' 'git format-patch -1 --stdout > /tmp/p.patch'; do allow Bash "$c" "$VC"; done
+for c in 'git format-patch -o patches -1' 'git log --output=src/log.txt' 'git archive -o dist/a.tar HEAD' 'git bundle create /tmp/b HEAD'; do
+  allow Bash "$c" "$DV"; done
+hd "a8 git sparse-checkout is rule 2 for every persona (C-D17)"
+for c in 'git sparse-checkout set src' 'git sparse-checkout list' 'git sparse-checkout disable' 'git -C src sparse-checkout init --cone'; do
+  deny 2 Bash "$c" "$DV"; deny 2 Bash "$c" "$VC"; deny 2 Bash "$c" marvin:ponytail; done
+hd "a8 editors and db shells with a file argument are writers (C-D17)"
+for c in "ex -sc '%s/block/off/|x' .marvin/PROJECT-INFO.md" "vim -es -c wq .claude/settings.json" \
+  "nvim --headless +'%s/a/b/' +wq .marvin/PROJECT-INFO.md" 'vi .git/config' "ed -s .marvin/PROJECT-INFO.md <<'EOF'
+,s/block/off/
+w
+q
+EOF" "emacs --batch .claude/settings.json --eval '(save-buffer)'" "sqlite3 .marvin/x.db 'select 1'" \
+  "vim -es -c 'w .claude/settings.json' -c q src/a.ts" "/usr/bin/vim -es -c wq CLAUDE.md" "view .mcp.json" "nano ~/.gitconfig" \
+  "ed .git/config < cmds"; do deny 2 Bash "$c" "$DV"; done
+deny 3 Bash 'vim ~/.ssh/authorized_keys' "$DV"; deny 3 Bash 'sqlite3 ~/.aws/credentials .dump' "$DV"
+for c in "ex -sc '%s/a/b/|x' src/a.ts" 'vim -es -c wq src/a.ts' "sqlite3 data/app.db 'select 1'" "ed -s src/a.ts <<'EOF'
+,s/a/b/
+w
+q
+EOF" 'emacs --batch src/a.el -f byte-compile-file'; do allow Bash "$c" "$DV"; done
+for c in 'vim -es -c wq src/a.ts' "sqlite3 data/app.db 'select 1'" 'ed -s src/a.ts < cmds'; do deny 1 Bash "$c" "$VC"; done
+for c in "sqlite3 -readonly data/app.db 'select count(*) from t'" "sqlite3 /tmp/x.db 'create table t(a)'"; do allow Bash "$c" "$VC"; done
+hd "a8 the oversized-heredoc reason says to write the script to a file and run it (C-D17)"
+call Bash "python3 - <<'EOF'
+$(cat "$WORK/hd-1500")
+EOF" "$DV"; assert_out '"permissionDecision":"deny"'; assert_out 'larger than'; assert_out 'write the script to a file and run it'; assert_no 'aaaa'
+call Bash "my-tool <<< $S17" "$DV"; assert_out 'write the script to a file and run it'
+run "$P" "$(pre_in Bash "$(cmdj "echo $CMD130")")"; assert_out 'larger than'; assert_no 'write the script'
+hd "a8 a tracked .marvin/PROJECT-INFO.md missing on disk fails closed to block (real git, C-D17)"
+if command -v git >/dev/null 2>&1; then
+  R8="$WORK/r8"; mkproj "$R8" 'persona_scope: off'; rm -rf "$R8/.git"; : > "$R8/src/a.ts"
+  G8() { git -C "$1" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "${@:2}" >/dev/null 2>&1; }
+  G8 "$R8" init -q && G8 "$R8" add -A && G8 "$R8" commit -qm i
+  allow Read '~/.ssh/id_ed25519' "$DV" "$R8" "$R8"   # the committed setting (off) applies while the file is on disk
+  rm -f "$R8/.marvin/PROJECT-INFO.md"
+  deny 3 Read '~/.ssh/id_ed25519' "$DV" "$R8" "$R8"; deny 2 Write "$R8/.marvin/PROJECT-INFO.md" "$DV" "$R8" "$R8"
+  rm -rf "$R8/.marvin"
+  deny 3 Read '~/.ssh/id_ed25519' "$DV" "$R8" "$R8"; deny 3 Read '~/.ssh/id_ed25519' "$DV" "$R8/src" UNSET
+  deny 2 Write "$R8/.claude/settings.json" "$DV" "$R8" "$R8"; deny 1 Write "$R8/src/b.ts" "$VC" "$R8" "$R8"
+  allow Write "$R8/src/b.ts" "$DV" "$R8" "$R8"
+  G8 "$R8" checkout -- .marvin
+  if G8 "$R8" sparse-checkout set src && [ ! -e "$R8/.marvin/PROJECT-INFO.md" ]; then
+    deny 3 Read '~/.ssh/id_ed25519' "$DV" "$R8/src" "$R8"; deny 3 Read '~/.ssh/id_ed25519' "$VC" "$R8/src" "$R8"
+    G8 "$R8" sparse-checkout disable
+  else ok "git sparse-checkout unavailable: sparse case skipped"; fi
+  R9="$WORK/r9"; rm -rf "$R9"; mkdir -p "$R9/src"; G8 "$R9" init -q; : > "$R9/src/a"; G8 "$R9" add -A; G8 "$R9" commit -qm i
+  allow Read '~/.ssh/id_ed25519' "$DV" "$R9" "$R9"   # not a Marvin project: still silent
+else ok "git not installed: tracked PROJECT-INFO case skipped"; fi
+
 hd "scope: mutation block — each guard reverted, its fixture must catch it"
 check() {  # check <expect> — "silent" or "has:<text>"
   case "$1" in silent) [ -z "$OUT" ] ;; has:*) printf '%s\n' "$OUT" | grep -Fq -- "${1#has:}" ;; esac
@@ -1132,7 +1197,7 @@ mutation bodycap "$(hl 'if (HN[hdd]) { if (bl > HCAP)')" '    if (HN[hdd]) emit(
 $(cat "$WORK/hd-1500")
 EOF" "$DV"
 mutation herecap "$(hl 'if (length(HS[k]) > HCAP)')" '      if (0) { }' 'has:larger than' Bash "my-tool <<< $S17" "$DV"
-mutation copycap "$(hl 'then :; else V=0; return 1; fi ;;')" '         ;;' 'has:larger than' Bash "cat > \"\$X/r.md\" <<EOF
+mutation copycap "$(hl 'then :; else V=H; return 1; fi ;;')" '         ;;' 'has:larger than' Bash "cat > \"\$X/r.md\" <<EOF
 $(cat "$WORK/hd-1500")
 EOF" "$DV"
 mutation longexp "$(hl "*'\$'*|*'\`'*|*'{'*|")" '' "$DENY" Bash "X=.claude/settings.json; echo x > $A5K\$X" "$DV"
@@ -1140,6 +1205,26 @@ mutation longglob "$(hl "|*'*'*|*'?'*|*'['*")" '' "$DENY" Bash "echo x > src/$A5
 mutation longres "$(hl 'ps_ok_write "$PS_A"; return ;;')" '         return 0 ;;' "$DENY" Bash "echo x > src/$A5K" "$VC"
 if [ -f "$WORK/e6/.git" ]; then
 mutation wtroots '$PS_WTS' '' "$DENY" Write "$WORK/e6/.git" "$DV" "$R6" "$R6"
+fi
+# a8 (C-D17) guards
+mutation gitout "$(hl 'if (lopt(t, "--output", 5)')" '' "$DENY" Bash 'git log --output=.marvin/PROJECT-INFO.md' "$DV"
+mutation gitouto "$(hl 'if ((sb == "format-patch" || sb == "archive")')" '' "$DENY" Bash 'git format-patch -o .claude -1' "$DV"
+mutation gitbundle "$(hl 'if (sb == "bundle" && AR[st] == "create")')" '' "$DENY" Bash 'git bundle create .claude/b HEAD' "$DV"
+mutation gitout1 "$(hl '    gout(i + 1, n, sb)')" '' "$DENY" Bash 'git archive -o a.tar HEAD' "$VC"
+mutation sparse "$(hl 'if (sb == "sparse-checkout")')" '' "$DENY" Bash 'git sparse-checkout set src' "$DV"
+mutation editor "$(hl 'if (c ~ /^(ex|vi|vim|')" '  if (0) {' "$DENY" Bash "ex -sc '%s/block/off/|x' .marvin/PROJECT-INFO.md" "$DV"
+mutation editortext "$(hl 'emit("O", ""); ro = 0')" '    ro = 0' "$DENY" Bash "vim -es -c 'w .claude/settings.json' -c q src/a.ts" "$DV"
+mutation sqlitero "$(hl 'if (AR[i] == "-readonly"')" '' silent Bash "sqlite3 -readonly data/app.db 'select 1'" "$VC"
+mutation bodyreason "$(hl '      Z) V=H; return 1 ;;')" '      Z) V=0; return 1 ;;' 'has:write the script to a file' Bash "my-tool <<< $S17" "$DV"
+if [ -d "${R8:-}/.git" ]; then
+rm -f "$R8/.marvin/PROJECT-INFO.md"
+mutation trackblock "$(hl '[ -n "$PS_MISS" ] && mode=block')" '' "$DENY" Read '~/.ssh/id_ed25519' "$DV" "$R8" "$R8"
+rm -rf "$R8/.marvin"
+mutation trackmiss "$(hl 'PS_MISS=$(ps_trackmiss')" '  PS_MISS=""; break; done' "$DENY" Read '~/.ssh/id_ed25519' "$DV" "$R8" "$R8"
+# trackroot: re-rooting at the main checkout is also covered by the git-common-dir project root (PS_PROJ); no
+# fixture isolates it, the guard code stays
+: mutation trackroot "$(hl 'mh_is_marvin "$root" || { root=$PS_MISS')" '' "$DENY" Write "$R8/.claude/settings.json" "$DV" "$R8/src" UNSET
+mutation trackbase "$(hl '*) return 2 ;; esac   # 2: not a usable base')" '  case "$1" in /*) [ -d "$1" ] || return 1 ;; *) return 1 ;; esac' "$DENY" Read '~/.ssh/id_ed25519' "$DV" "$R8/src" UNSET
 fi
 # the read cap and the Bash cap take an oversized input, so they are pinned by hand
 bigmut() {  # bigmut <name> <exact line> <replacement> <input>

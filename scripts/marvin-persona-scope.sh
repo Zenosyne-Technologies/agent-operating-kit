@@ -11,8 +11,10 @@
 #            per-persona rows. Bash counts explicit write syntax only (spec C2, C-D8): redirects, tee, cp/mv/
 #            install/rsync/ln/ditto, rm/rmdir/unlink/shred/truncate/touch/mkdir/mkfifo/mknod, chmod/chown/chgrp,
 #            dd of=, sed -i, perl -i, sort -o, sponge, uniq OUT, tar -c/-x, zip, cpio -o/-i/-p, find -delete,
-#            downloads and unpackers, and the git write verbs (tag/branch/config/update-ref/notes/init/clone/
-#            worktree/submodule too); test runners and builds pass.
+#            downloads and unpackers, the git write verbs (tag/branch/config/update-ref/notes/init/clone/
+#            worktree/submodule too), git's output files (--output, format-patch/archive -o, bundle create) and
+#            editors or db shells with a file argument (ex/vi/vim/nvim/ed/nano/emacs, sqlite3 — C-D17); test
+#            runners and builds pass.
 #   rule 2 — no marvin:* persona writes an agent-config path (security.md *Agent configuration*: .claude/ and
 #            .marvin/ at any depth, the user-level ~/.claude/ and ~/.codex/ too; git internals — a .git gitfile
 #            or anything under .git/, of every worktree of the project (C-D12, C-D16) — and the user-level git
@@ -24,7 +26,8 @@
 #            color.*, commit.gpgsign=false, init.defaultbranch, pull.rebase/ff, push.default/autosetupremote,
 #            fetch.prune, merge.conflictstyle, core.autocrlf/filemode/ignorecase), GIT_CONFIG_KEY_n/PARAMETERS
 #            never; git init/clone --template or --separate-git-dir, GIT_TEMPLATE_DIR/GIT_CONFIG_GLOBAL and a
-#            git subcommand only known at run time never (C-D16); marvin-kit-manifest.sh record denies too.
+#            git subcommand only known at run time never (C-D16), git sparse-checkout never (C-D17);
+#            marvin-kit-manifest.sh record denies too.
 #   rule 3 — no marvin:* persona reads or overwrites a credential path (security.md *Credential hygiene*;
 #            guardrails.md credential-read), and no Grep or Glob searches from $HOME, / or an ancestor of $HOME.
 # Two guarantee tiers (C-D8, C-D11). Tier A (Write/Edit/MultiEdit/NotebookEdit/Read/Grep/Glob) is complete: a
@@ -60,7 +63,8 @@
 # guarded dir that an arbitrary program (tar -x, unzip, git checkout, an interpreter) creates inside a temp
 # dir and the same command then writes through (C-D10).
 # Mode = persona_scope in .marvin/PROJECT-INFO.md frontmatter: block → permissionDecision deny · advise
-# (absent or empty too) → additionalContext · off → silent; any other value → block.
+# (absent or empty too) → additionalContext · off → silent; any other value → block; a PROJECT-INFO.md that git
+# tracks but that is missing on disk → block (C-D17).
 # Input past the 16 MiB read cap, a Bash command past 128 KiB or a name-checked heredoc or here-string body
 # past 16 KiB cannot be checked; nor can a Bash command
 # whose check passes PS_MAXREC splitter records or PS_MAXSEC seconds (C-D13: the hook decides before the host's
@@ -99,9 +103,26 @@ else
   esac
   [ -n "$val" ] || [ "$tool" = Grep ] || [ "$tool" = Glob ] || [ "$BIG" = 1 ] || exit 0
 fi
-PS_ROOTS=$(mh_proot all); root=${PS_ROOTS%%$'\n'*}; mh_is_marvin "$root" || exit 0
+PS_ROOTS=$(mh_proot all); root=${PS_ROOTS%%$'\n'*}
+# ps_trackmiss <dir> — prints the main checkout of <dir>'s repo when git tracks its .marvin/PROJECT-INFO.md but
+# the file is missing on disk (C-D17: a sparse checkout or a deletion hides the setting; it fails closed)
+ps_trackmiss() {
+  local g c
+  case "$1" in /*) [ -d "$1" ] || return 2 ;; *) return 2 ;; esac   # 2: not a usable base, try the next
+  g=$(cd "$1" 2>/dev/null && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE && c=$(git rev-parse --git-common-dir 2>/dev/null) \
+    && [ -n "$c" ] && cd "$c" 2>/dev/null && pwd -P) || return 2
+  case "$g" in */.git) g=${g%/.git} ;; *) return 1 ;; esac
+  if [ -e "$g/.marvin/PROJECT-INFO.md" ] || [ -L "$g/.marvin/PROJECT-INFO.md" ]; then return 1; fi
+  (cd "$g" 2>/dev/null && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
+    && git ls-files --error-unmatch -- .marvin/PROJECT-INFO.md >/dev/null 2>&1) || return 1
+  printf '%s' "$g"
+}
+PS_MISS=""; for g in "${CLAUDE_PROJECT_DIR:-}" "$( [ "$BIG" = 1 ] || ps_get cwd 2>/dev/null)" "$PWD"; do
+  PS_MISS=$(ps_trackmiss "$g"); [ $? = 2 ] || break; done
+[ -n "$PS_MISS" ] && [ "$PS_MISS" != "$root" ] && { mh_is_marvin "$root" || { root=$PS_MISS; PS_ROOTS="$PS_MISS"$'\n'"$PS_ROOTS"; }; }
+[ -n "$PS_MISS" ] || mh_is_marvin "$root" || exit 0
 # the stricter persona_scope of every candidate root applies (C-D12): block > advise > off; a PROJECT-INFO.md
-# that exists but is not a readable regular file, or an unknown value, is block
+# that exists but is not a readable regular file, or an unknown value, is block; a tracked one missing is block
 mode=off
 while IFS= read -r g; do
   [ -n "$g" ] && mh_is_marvin "$g" || continue
@@ -114,6 +135,7 @@ while IFS= read -r g; do
 done <<EOF
 $PS_ROOTS
 EOF
+[ -n "$PS_MISS" ] && mode=block
 [ "$mode" = off ] && exit 0
 
 ro=0; rs=0
@@ -1071,6 +1093,17 @@ function lopt(t, full, mn,   k) { k = index(t, "="); if (k) t = substr(t, 1, k -
 # gtpl <first index> <n> — git init/clone: --template or --separate-git-dir plants hooks or moves the repo
 # (C-D16): a K record for every persona
 function gtpl(st, n,   j) { for (j = st; j <= n; j++) if (lopt(AR[j], "--template", 3) || lopt(AR[j], "--separate-git-dir", 4)) { emit("K", ""); return } }
+# gout <first index> <n> <subcommand> — git's own output-file options are writes (C-D17): --output[=] in any
+# unambiguous prefix (--out…) on every verb, -o / --output-directory on format-patch, -o on archive, and the
+# file of bundle create; each lands relative to -C (gp)
+function gout(st, n, sb,   j, t, v) {
+  for (j = st; j <= n; j++) {
+    t = AR[j]; if (t == "--") break
+    if (lopt(t, "--output", 5) || lopt(t, "--output-directory", 5)) { if (index(t, "=")) v = substr(t, index(t, "=") + 1); else { v = AR[j + 1]; j++ } wr(gp(v)); continue }
+    if ((sb == "format-patch" || sb == "archive") && t ~ /^-[A-Za-z0-9]*o/) { v = substr(t, index(t, "o") + 1); if (v == "") { v = AR[j + 1]; j++ } wr(gp(v)) }
+  }
+  if (sb == "bundle" && AR[st] == "create") for (j = st + 1; j <= n; j++) { t = AR[j]; if (t == "--version") { j++; continue } if (t ~ /^-./) continue; if (t != "-") wr(gp(t)); break }
+}
 function has(re,   k, m, OP) { m = split(GO, OP, " "); for (k = 1; k <= m; k++) if (OP[k] ~ re) return 1; return 0 }
 function gp(t) { return (gd != "" && t !~ /^[\/~]/) ? gd "/" t : t }
 function redir(op, t) {
@@ -1113,7 +1146,7 @@ function asg(t, u) {
   if (t ~ /^[A-Za-z_][A-Za-z0-9_]*\+=/) { sub(/\+=/, "=", t); emit("U", t); return }
   if (t ~ /^[A-Za-z_][A-Za-z0-9_]*=/) emit((u || blk > 0 || par > 0) ? "U" : "S", t)
 }
-function sem(   lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, hc, cs, op, ext, cre, arch, dir, out, seen, nf, F, gw, wt, gdir, del, nr, FR) {
+function sem(   ro, lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, hc, cs, op, ext, cre, arch, dir, out, seen, nf, F, gw, wt, gdir, del, nr, FR) {
   s = 1
   while (s <= nw) {
     t = CW[s]
@@ -1285,6 +1318,8 @@ function sem(   lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, hc, cs, o
     if (sb == "worktree") { gcol(i + 1, n, "-b -B --reason --orphan"); gw = (na > 0 && GA[1] !~ /^list$/)
       if (GA[1] == "add" && na >= 2) wr(gp(GA[2])); if ((GA[1] == "remove" || GA[1] == "move") && na >= 2) wr(gp(GA[2])); if (GA[1] == "move" && na >= 3) wr(gp(GA[3])) }
     if (sb == "init" || sb == "clone") gtpl(i + 1, n)
+    gout(i + 1, n, sb)
+    if (sb == "sparse-checkout") emit("K", "")   # hides .marvin/ from the working tree, any subcommand (C-D17)
     if (sb == "init") { gcol(i + 1, n, "--template -b --initial-branch --object-format --ref-format --separate-git-dir")
       for (j = i + 1; j <= n; j++) if (AR[j] == "--separate-git-dir") wr(gp(AR[j + 1])); else if (AR[j] ~ /^--separate-git-dir=/) wr(gp(substr(AR[j], 20)))
       if (na >= 1) gdir = gp(GA[1]); wr(gdir) }
@@ -1403,6 +1438,19 @@ function sem(   lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, hc, cs, o
     for (i = 1; i <= n && AR[i] !~ /^[-(!]/; i++) FR[++nr] = AR[i]
     for (i = 1; i <= n; i++) if (AR[i] !~ /^-/) rd(AR[i])
     if (del) { if (nr == 0) wr("."); else for (i = 1; i <= nr; i++) wr(FR[i]) }
+    return
+  }
+  # editors and db shells with a file argument are writers (C-D17); their commands (-c, +cmd, --eval, SQL)
+  # can write anywhere, so the whole command also takes the text check; sqlite3 -readonly only reads
+  if (c ~ /^(ex|vi|vim|nvim|view|vimdiff|nano|ed|red|emacs|sqlite3)$/) {
+    emit("O", ""); ro = 0
+    if (c == "sqlite3") {   # the database is the first operand; the rest is SQL, left to the text check
+      for (i = 1; i <= n; i++) if (AR[i] == "-readonly" || AR[i] == "--readonly") ro = 1
+      collect(n, "-cmd -init -separator -newline -nullvalue -vfs -mmap -pagecache -lookaside -heap -maxsize -nonce -escape -A")
+      if (np >= 1) { if (ro) rd(PS[1]); else wr(PS[1]) }
+      return
+    }
+    for (i = 1; i <= n; i++) { t = AR[i]; if (t == "" || t ~ /^[-+]/) continue; wr(t) }
     return
   }
   if (c == "xargs" || c == "eval" || c == "source" || c == "." || c ~ /^python[0-9.]*$/ || c == "node" || c == "nodejs" || c == "ruby" || c == "php" || c == "deno" || c == "bun" || c == "lua" || c == "osascript" || c == "pwsh" || c == "powershell") {
@@ -1566,9 +1614,9 @@ ps_bash() {
       M) t=${v%%"$PS_US"*}; ps_cands "$t"   # copied verbatim into a file: exempt only when that file resolves
          if [ "$PS_U" = 0 ] && [ "$PS_NC" = 1 ] && { ps_tmpword "${PS_C[0]}" "$b" || ps_abs "${PS_C[0]}" "$b"; }; then :
          else ps_tick $((1 + ${#v} / 1024)) || return 1; ps_names_cred "${v#*"$PS_US"}" && { V=3; return 1; }; fi ;;
-      Z) V=0; return 1 ;;   # a name-checked body past 16 KiB cannot be checked (C-D16)
+      Z) V=H; return 1 ;;   # a name-checked body past 16 KiB cannot be checked (C-D16)
       Y) ps_cands "$v"   # past 16 KiB too: exempt only when the copy target resolves
-         if [ "$PS_U" = 0 ] && [ "$PS_NC" = 1 ] && { ps_tmpword "${PS_C[0]}" "$b" || ps_abs "${PS_C[0]}" "$b"; }; then :; else V=0; return 1; fi ;;
+         if [ "$PS_U" = 0 ] && [ "$PS_NC" = 1 ] && { ps_tmpword "${PS_C[0]}" "$b" || ps_abs "${PS_C[0]}" "$b"; }; then :; else V=H; return 1; fi ;;
       K) V=2; return 1 ;;   # a git config key that runs code or moves the repo
       X) gx=1 ;;
       O) opq=1 ;;
@@ -1608,6 +1656,7 @@ esac
 SET="setting: persona_scope in .marvin/PROJECT-INFO.md (block | advise | off)"
 case "$V" in
   0) R="Marvin persona scope: this tool call is larger than the hook can check (16 MiB input, 128 KiB Bash command, 16 KiB heredoc or here-string body); split it into smaller calls. $SET." ;;
+  H) R="Marvin persona scope: a heredoc or here-string body in this command is larger than the hook can check (16 KiB); write the script to a file and run it. $SET." ;;
   T) R="Marvin persona scope: this command is too complex to check in time; split it into smaller calls. $SET." ;;
   1) R="Marvin persona scope, rule 1: a read-only persona (validator, researcher) writes only its run folder under .marvin/runs/ (the researcher also its memo under .docs/researches/); report what should change instead (.marvin/agents/guardrails.md per-persona rows). $SET." ;;
   2) R="Marvin persona scope, rule 2: a sub-agent never writes an agent-config path; report the need for the orchestrator (.marvin/agents/guardrails.md agent-config-edit; .marvin/agents/security.md Agent configuration). $SET." ;;
