@@ -254,7 +254,7 @@ want = {"SessionStart": ["marvin-session-start.sh", "marvin-worktree-sweep.sh", 
 matcher = {"SubagentStart": "^marvin:", "SubagentStop": "^marvin:", "marvin-brief-lint.sh": "Agent|Task",
            "marvin-docker-lint.sh": "Bash", "marvin-runs-sync.sh --post-tool": "Write|Edit|MultiEdit",
            "marvin-ticket-lint.sh": "^mcp__.*__(createJiraIssue|editJiraIssue|save_issue|create_issue|update_issue|issue_write)$|^Bash$|^Write$",
-           "marvin-persona-scope.sh": "Write|Edit|MultiEdit|NotebookEdit|Bash|Read|Grep"}
+           "marvin-persona-scope.sh": "Write|Edit|MultiEdit|NotebookEdit|Bash|Read|Grep|Glob"}
 h = json.load(open("hooks/hooks.json"))["hooks"]
 for ev, scripts in want.items():
     for sc in scripts:
