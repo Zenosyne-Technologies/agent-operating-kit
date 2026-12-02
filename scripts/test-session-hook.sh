@@ -892,6 +892,30 @@ else
   if printf '%s\n' "$OUT" | grep -Fq -- "$TIMEOUT_LINE"; then bad "mutation MK-A4 survived"; else ok "mutation MK-A4 caught"; fi
 fi
 
+# ═════════════════════════════════════════════════════════════════════════════════════════════
+hd "AU1 session: autoupdate on names it"
+mk_plugin "$WORK/plug-au" 0.49.0; mk_project "$WORK/au1" 0.48.0
+printf -- '---\nsecurity_rules: kit\nplugin_autoupdate: on\nkit_version: 0.48.0\n---\nProject facts.\n' > "$WORK/au1/.marvin/PROJECT-INFO.md"
+run_hook "$HOOK" "$WORK/au1" "$WORK/plug-au"; assert_rc 0
+assert_out "Marvin updated itself to v0.49.0 (this project's install is v0.48.0)"
+assert_out "(3) run /marvin:upgrade-agent-os"; assert_out "/marvin:whats-new"
+assert_no_out "a newer Marvin is ready"
+
+hd "AU2 session: autoupdate off unchanged (and absent, and an unknown value)"
+AU_OLD="Marvin: this project's install is v0.48.0 but the plugin is v0.49.0 — a newer Marvin is ready. To update safely: (1) finish the tasks running on this project; (2) start a new session once no agents are working on it; (3) run /marvin:upgrade-agent-os; (4) start a new session again so every change loads. Ask \"what's new\" (/marvin:whats-new) to hear what changed."
+for v in 'plugin_autoupdate: off\n' '' 'plugin_autoupdate: yes\n' 'plugin_autoupdate: "on "\n'; do
+  printf -- "---\\n${v}kit_version: 0.48.0\\n---\\nProject facts.\\n" > "$WORK/au1/.marvin/PROJECT-INFO.md"
+  run_hook "$HOOK" "$WORK/au1" "$WORK/plug-au"; assert_rc 0; assert_out "$AU_OLD"; assert_no_out "updated itself"
+done
+
+hd "AU3 session: autoupdate on outside the frontmatter does not count"
+printf -- '---\nkit_version: 0.48.0\n---\nplugin_autoupdate: on\n' > "$WORK/au1/.marvin/PROJECT-INFO.md"
+run_hook "$HOOK" "$WORK/au1" "$WORK/plug-au"; assert_out "$AU_OLD"
+
+hd "AU4 session: autoupdate on, install newer than the plugin — the downgrade line is unchanged"
+printf -- '---\nplugin_autoupdate: on\nkit_version: 0.50.0\n---\n' > "$WORK/au1/.marvin/PROJECT-INFO.md"
+run_hook "$HOOK" "$WORK/au1" "$WORK/plug-au"; assert_out "newer than the plugin (v0.49.0)"; assert_no_out "updated itself"
+
 printf '\n----\ntest-session-hook: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ] || exit 1
 exit 0
