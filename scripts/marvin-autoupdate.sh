@@ -120,7 +120,7 @@ esac
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/marvin-autoupdate.XXXXXX") || { echo "error no temp dir"; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 had=0; [ -f "$file" ] && { cp -p "$file" "$tmp/backup" || { echo "error cannot back up settings.json"; exit 1; }; had=1; }
-restore() { if [ "$had" = 1 ]; then cp -p "$tmp/backup" "$file"; else rm -f "$file"; fi; }
+restore() { rm -f "$file"; [ "$had" = 1 ] && { cp -p "$tmp/backup" "$file"; return; }; return 0; }   # rm first: never write through a link the CLI left
 # a failed restore keeps the backup (the EXIT trap would delete it) and says where it is
 fail() { restore || { trap - EXIT; echo "error $1 (restore failed; backup kept at $tmp/backup)"; exit 1; }; echo "error $1"; exit 1; }
 trap 'fail interrupted' INT TERM
