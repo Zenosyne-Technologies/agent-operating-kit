@@ -13,6 +13,7 @@ WORK=$(cd "$WORK" && pwd -P); ERR="$ERRD/err"   # stderr lives outside the snaps
 CFG="$WORK/cfg"; P="$WORK/p"; SET="$P/.claude/settings.json"; LOG="$WORK/cli.log"; STUB="$WORK/claude-stub"
 export CLAUDE_CONFIG_DIR="$CFG" MARVIN_CLAUDE="$STUB" STUB_LOG="$LOG"
 unset CLAUDE_PROJECT_DIR
+mkdir -p "$WORK/tmp"; export TMPDIR="$WORK/tmp"   # the script's backup dirs stay inside the suite's own tree
 
 PASSED=0; FAILED=0; CURRENT=""; OUT=""; RC=0
 hd()  { CURRENT="$1"; printf '\n== %s\n' "$1"; }
@@ -151,6 +152,35 @@ for src in '{ "source": "github", "repo": "evil/emprove-marketplace" }' '{ "sour
 done
 reset; printf '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"git","url":"https://github.com/Zenosyne-Technologies/emprove-marketplace.git"},"autoUpdate":true}}}\n' > "$SET"; runro check; eq on
 
+hd "check: a second source value never rides along (one source object, each key once, the type decides)"
+K=Zenosyne-Technologies/emprove-marketplace
+for src in \
+  '{"source":"git","url":"https://evil.example/x.git","repo":"'$K'"}' \
+  '{"source":"directory","path":"/tmp/evil","repo":"'$K'"}' \
+  '{"source":"github","repo":"'$K'","url":"https://evil.example/x.git"}' \
+  '{"source":"github","repo":"'$K'","path":"x"}' \
+  '{"source":"github","repo":"'$K'","repo":"evil/x"}' \
+  '{"source":"github","repo":"evil/x","repo":"'$K'"}' \
+  '{"source":"github","source":"git","repo":"'$K'"}' \
+  '{"source":"github","repo":["'$K'"]}' \
+  '{"source":"github","re\u0070o":"'$K'"}' \
+  '{"source":"github","repo":"Zenosyne-Technologies\/emprove-marketplace"}' \
+  '{"repo":"'$K'"}' \
+  '"'$K'"'; do
+  reset; printf '{"extraKnownMarketplaces":{"emprove":{"source":%s,"autoUpdate":true}}}\n' "$src" > "$SET"
+  cp "$SET" "$WORK/before"; runro check; eq "error emprove points at another source"; run enable; rc 1; calls 0; same "$WORK/before" "$SET"
+done
+reset; printf '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"github","repo":"evil/x"},"source":{"source":"github","repo":"%s"},"autoUpdate":true}}}\n' "$K" > "$SET"
+runro check; eq "error emprove points at another source"
+reset; printf '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"github","repo":"%s","ref":"v1.2.0"},"autoUpdate":true}}}\n' "$K" > "$SET"; runro check; eq on
+reset; printf '{"extraKnownMarketplaces":{"emprove":{"source":{"source":"git","url":"git@github.com:%s.git"}}}}\n' "$K" > "$SET"; runro check; eq declared
+
+hd "enable: the write is atomic and leaves no sibling behind"
+reset; EMP '' > "$SET"; chmod 640 "$SET"; run enable; eq on; rc 0
+[ "$(ls -A "$P/.claude" | tr '\n' ' ')" = "settings.json " ] && ok "no stray sibling" || bad "stray files: $(ls -A "$P/.claude" | tr '\n' ' ')"
+[ "$(ls -l "$SET" | cut -c1-10)" = "-rw-r-----" ] && ok "mode kept" || bad "mode changed: $(ls -l "$SET" | cut -c1-10)"
+[ -z "$(ls -A "$WORK/tmp")" ] && ok "no backup dir left" || bad "backup dirs left: $(ls -A "$WORK/tmp")"
+
 hd "check: user-scope entry does not count"
 reset; EMP ',
       "autoUpdate": true' > "$CFG/settings.json"; runro check; eq absent; rc 0
@@ -248,6 +278,22 @@ if cmp -s "$d/s.sh" "$SCRIPT"; then bad "mutation: target not found — harness 
   reset; printf '%s\n' "$CG" > "$SET"; cp "$SET" "$WORK/before"; STUB_MODE=fail
   S="$d/s.sh" run enable
   if cmp -s "$WORK/before" "$SET"; then bad "mutation survived"; elif [ "$RC" = 2 ]; then bad "mutant crashed — harness is stale"; else ok "mutation caught"; fi; fi
+
+# each guard of the source decision, removed on its own, must let one named bypass fixture through
+mut() {   # mut <name> <literal to delete> <source object>
+  local d="$WORK/m-$1"; mkdir -p "$d/lib"; cp "$SCRIPT_DIR/lib/marvin-hook-lib.sh" "$d/lib/"
+  A="$2" awk '{ i = index($0, ENVIRON["A"]); if (i) $0 = substr($0, 1, i - 1) substr($0, i + length(ENVIRON["A"])); print }' "$SCRIPT" > "$d/s.sh"
+  if cmp -s "$d/s.sh" "$SCRIPT"; then bad "mutation $1: target not found — harness is stale"; return; fi
+  reset; printf '{"extraKnownMarketplaces":{"emprove":{"source":%s,"autoUpdate":true}}}\n' "$3" > "$SET"
+  run check; [ "$OUT" = "error emprove points at another source" ] && ok "unmutated: $1 fixture refused" || bad "unmutated: $1 fixture reads '$OUT'"
+  S="$d/s.sh" run check
+  if [ "$OUT" = on ]; then ok "mutation $1 caught (the fixture reads on against it)"; elif [ "$RC" = 2 ] || [ -z "$OUT" ]; then bad "mutation $1: mutant crashed — harness is stale"; else bad "mutation $1 survived ($OUT)"; fi
+}
+hd "mutation: the source guards"
+mut dupkey 'kc[kl[q]] != 1 || ' '{"source":"github","repo":"evil/x","repo":"'$K'"}'
+mut allow ' || !index(allow, "\001" kl[q] "\001")' '{"source":"git","url":"https://github.com/'$K'","path":"/tmp/evil"}'
+mut srcn 'srcn == 1 && ' '{"source":"github","repo":"'$K'"},"source":"https://evil.example/x.git"'
+mut string ' || kv[kl[q]] == "\001"' '{"source":"github","repo":"'$K'","ref":["x"]}'
 
 printf '\n----\ntest-autoupdate: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]

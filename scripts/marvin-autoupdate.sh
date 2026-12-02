@@ -11,7 +11,8 @@
 #   absent              no settings file, or no emprove entry in it
 #   error <reason>      the file is not well-formed JSON (comments and trailing commas count), it or .claude is a
 #                       symlink (never followed), autoUpdate is not a boolean or is given twice, the emprove entry's
-#                       source is not Zenosyne-Technologies/emprove-marketplace, or the CLI failed
+#                       source is not exactly Zenosyne-Technologies/emprove-marketplace (one source object, each key
+#                       once: github + repo, or git/url + its github URL, ref optional), or the CLI failed
 # Exit: check 0 (2 on a usage error or a lib-load failure). enable 0 when the status afterwards is on; 1 on error,
 # the file left byte-identical; 3 on off, untouched; 2 on a usage error.
 # enable: absent -> run "$MARVIN_CLAUDE" plugin marketplace add … --scope project --json in the root (its output goes
@@ -78,24 +79,44 @@ walk() {
           else { raw = ""; while (j <= n && !index(",}] \t\r\n", substr(s, j, 1))) { raw = raw substr(s, j, 1); j++ } }
           cnt++; last = raw
         }
-        if (depth == 4 && path[2] == "extraKnownMarketplaces" && path[3] == "emprove" && path[4] == "source" && (key == "repo" || key == "url")) {
+        if (key == "source" && depth == 3 && path[2] == "extraKnownMarketplaces" && path[3] == "emprove") srcn++
+        if (key != "" && depth == 4 && path[2] == "extraKnownMarketplaces" && path[3] == "emprove" && path[4] == "source") {
+          # one member of the source object: count it, and keep its string value raw (escapes kept, so an escaped
+          # value never equals the plain kit value); a non-string value is marked, and refused below
+          kc[key]++; klist = klist "\001" key
           j++; while (j <= n && index(" \t\r\n", substr(s, j, 1))) j++
-          if (substr(s, j, 1) == "\"") { src = ""; j++; while (j <= n && substr(s, j, 1) != "\"") { src = src substr(s, j, 1); j++ } srcs = srcs " " src }
+          if (substr(s, j, 1) == "\"") {
+            sv = ""; j++
+            while (j <= n) { c2 = substr(s, j, 1); if (c2 == "\\") { sv = sv substr(s, j, 2); j += 2; continue } if (c2 == "\"") break; sv = sv c2; j++ }
+            kv[key] = sv
+          } else kv[key] = "\001"
         }
         continue
       }
       if (c == "{" || c == "[") { depth++; path[depth] = key; key = ""
-        if (c == "{" && depth == 3 && path[2] == "extraKnownMarketplaces" && path[3] == "emprove") { at = i; emp = 1; cnt = 0; last = ""; srcs = "" }
+        if (c == "{" && depth == 3 && path[2] == "extraKnownMarketplaces" && path[3] == "emprove") { at = i; emp = 1; cnt = 0; last = ""; srcn = 0; klist = ""; split("", kc); split("", kv) }
         continue }
       if (c == "}" || c == "]") { depth--; key = ""; if (depth == 0) closed = 1; continue }
       if (!index(" \t\r\n:", c)) key = ""
     }
     if (trail) exit 2
     if (mode == "probe") {
-      # the source names the kit marketplace: github repo, or a git URL of it (case-insensitive, optional .git)
-      ok = 0; m = split(srcs, sv, " ")
-      for (q = 1; q <= m; q++) { u = tolower(sv[q]); sub(/\.git$/, "", u); sub(/\/$/, "", u)
-        if (u == tolower(want) || u == "https://github.com/" tolower(want) || u == "git@github.com:" tolower(want)) ok = 1 }
+      # the source names the kit marketplace the way Claude Code reads it: exactly one source object, every
+      # member once and a string, and the type decides which keys count. github: {source, repo, ref} with repo the
+      # kit repo; git or url: {source, url, ref} with url the kit URL (case-insensitive, optional .git or /). A
+      # duplicate key, a stray url/repo/path, or any other type is refused, so no second value can ride along.
+      t = kv["source"]
+      ok = (srcn == 1 && kc["source"] == 1)
+      if (t == "github") { allow = "\001source\001repo\001ref\001"; need = "repo" }
+      else if (t == "git" || t == "url") { allow = "\001source\001url\001ref\001"; need = "url" }
+      else ok = 0
+      m = split(klist, kl, "\001")
+      for (q = 2; q <= m; q++) if (kc[kl[q]] != 1 || kv[kl[q]] == "\001" || !index(allow, "\001" kl[q] "\001")) ok = 0
+      if (ok) {
+        u = tolower(kv[need]); w = tolower(want)
+        if (need == "repo") ok = (u == w)
+        else { sub(/\/$/, "", u); sub(/\.git$/, "", u); ok = (u == "https://github.com/" w || u == "git@github.com:" w) }
+      }
       printf "%d %d %s %d\n", emp, cnt, (last == "" ? "-" : last), ok; exit 0 }
     if (!at) exit 1
     j = at + 1; while (j <= n && index(" \t\r", substr(s, j, 1))) j++
@@ -129,15 +150,15 @@ case "$st" in
 esac
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/marvin-autoupdate.XXXXXX") || { echo "error no temp dir"; exit 1; }
-trap 'rm -rf "$tmp"' EXIT
-had=0; [ -f "$file" ] && { cp -p "$file" "$tmp/backup" || { echo "error cannot back up settings.json"; exit 1; }; had=1; }
-restore() { rm -f "$file"; [ "$had" = 1 ] && { cp -p "$tmp/backup" "$file"; return; }; return 0; }   # rm first: never write through a link the CLI left
+trap 'rm -rf "$tmp"; [ -n "${sib:-}" ] && rm -f -- "$sib"' EXIT
+had=0; [ -f "$file" ] && { cp -p -- "$file" "$tmp/backup" || { echo "error cannot back up settings.json"; exit 1; }; had=1; }
+restore() { rm -f -- "$file"; [ "$had" = 1 ] && { cp -p -- "$tmp/backup" "$file"; return; }; return 0; }   # rm first: never write through a link the CLI left
 # a failed restore keeps the backup (the EXIT trap would delete it) and says where it is
 fail() { restore || { trap - EXIT; echo "error $1 (restore failed; backup kept at $tmp/backup)"; exit 1; }; echo "error $1"; exit 1; }
 trap 'fail interrupted' INT TERM
 
 if [ "$st" = absent ]; then
-  ( cd "$root" && "${MARVIN_CLAUDE:-claude}" plugin marketplace add "$REPO" --scope project --json ) > "$tmp/cli" 2>&1
+  ( cd -- "$root" && "${MARVIN_CLAUDE:-claude}" plugin marketplace add "$REPO" --scope project --json ) > "$tmp/cli" 2>&1
   crc=$?
   tr -d '\000-\010\013-\037\177' < "$tmp/cli" | sed 's/^/cli: /' >&2   # data: control bytes (terminal escapes) dropped
   [ "$crc" = 0 ] || fail "cli exit $crc"
@@ -147,7 +168,15 @@ fi
 
 if [ "$st" = declared ]; then
   { head -c "$MH_MAX_IN" -- "$file"; printf '\001'; } | walk insert > "$tmp/new" || fail "emprove entry not found for the insert"
-  cat "$tmp/new" > "$file" || fail "cannot write settings.json"
+  # a sibling copy keeps the file's mode, gets the new bytes, then is renamed over it: a crash mid-write never
+  # leaves a truncated settings.json. Without a writable .claude dir, write in place (the backup still covers it).
+  # mktemp makes a new regular file with a random name, so a planted link is never written through
+  if sib=$(mktemp "$file.marvin.XXXXXX" 2>/dev/null) && cp -p -- "$file" "$sib" 2>/dev/null; then
+    { cat "$tmp/new" > "$sib" && mv -f -- "$sib" "$file"; } || { rm -f -- "$sib"; fail "cannot write settings.json"; }
+  else
+    [ -n "${sib:-}" ] && rm -f -- "$sib"; sib=""
+    cat "$tmp/new" > "$file" || fail "cannot write settings.json"
+  fi
 fi
 
 st=$(status)
