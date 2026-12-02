@@ -203,6 +203,68 @@ for hide in shasum sha256sum; do
 done
 if [ -f "$WORK/h-shasum" ] && [ -f "$WORK/h-sha256sum" ]; then cmp -s "$WORK/h-shasum" "$WORK/h-sha256sum"; chk $? "both tools record the same manifest"; fi
 
+hd "manifest: unreadable file refuses record"
+mk_repo "$WORK/ur"
+chmod 000 "$WORK/ur/.marvin/agents/briefing.md"
+if [ -r "$WORK/ur/.marvin/agents/briefing.md" ]; then
+  ok "this host reads a mode-000 file (root, or no POSIX modes) — the unreadable fixtures are skipped"; UNREADABLE_OK=0
+else
+  UNREADABLE_OK=1
+  cp "$WORK/ur/.marvin/kit-manifest" "$WORK/ur-before"
+  run "$TOOL" record "$WORK/ur" 0.49.0; assert_rc 3 "an unreadable covered file"
+  [ "$OUT" = "marvin-kit-manifest: a covered file is unreadable; nothing recorded" ]; chk $? "constant refusal text, no path and no content"
+  cmp -s "$WORK/ur-before" "$WORK/ur/.marvin/kit-manifest"; chk $? "the existing manifest is untouched"
+  [ -z "$(ls -A "$WORK/ur/.marvin" | grep -F kit-manifest. )" ]; chk $? "no temp file left behind"
+  mk_kit "$WORK/ur2"; chmod 000 "$WORK/ur2/.marvin/agents/briefing.md"
+  run "$TOOL" record "$WORK/ur2" 0.48.0; assert_rc 3 "a first record"
+  if [ -e "$WORK/ur2/.marvin/kit-manifest" ]; then bad "a manifest was written despite the refusal"; else ok "no manifest written"; fi
+  chmod 644 "$WORK/ur/.marvin/agents/briefing.md" "$WORK/ur2/.marvin/agents/briefing.md"
+fi
+
+hd "manifest: unreadable file names only itself"
+if [ "$UNREADABLE_OK" = 1 ]; then
+  mk_repo "$WORK/un"
+  chmod 000 "$WORK/un/.marvin/agents/briefing.md"
+  run "$TOOL" check "$WORK/un"; assert_rc 1
+  [ "$OUT" = "changed .marvin/agents/briefing.md" ]; chk $? "exactly that path, as changed — the later files' hashes did not shift"
+  chmod 644 "$WORK/un/.marvin/agents/briefing.md"
+  run "$TOOL" check "$WORK/un"; assert_rc 0 "readable again, clean"; assert_empty
+else ok "skipped on this host"; fi
+
+hd "manifest: a non-regular manifest path is drift"
+for case in dir fifo symlink; do
+  mk_repo "$WORK/nm"; rm -f "$WORK/nm/.marvin/kit-manifest"
+  case "$case" in
+    dir) mkdir "$WORK/nm/.marvin/kit-manifest" ;;
+    fifo) mkfifo "$WORK/nm/.marvin/kit-manifest" ;;
+    symlink) printf 'x\n' > "$WORK/nm/target"; ln -s "$WORK/nm/target" "$WORK/nm/.marvin/kit-manifest" ;;
+  esac
+  start=$(date +%s); run "$TOOL" check "$WORK/nm"; end=$(date +%s)
+  assert_rc 1 "a $case at .marvin/kit-manifest"; [ "$OUT" = "changed .marvin/kit-manifest" ]; chk $? "reported as changed, matching kitcore's NOTE"
+  [ $((end - start)) -lt 3 ]; chk $? "never opened"
+done
+
+hd "manifest: CRLF normalisation runs only for files that hold a CR"
+mk_repo "$WORK/cr"
+REAL_SED=$(command -v sed); SHIM="$WORK/shim"; mkdir -p "$SHIM"
+printf '#!/bin/sh\necho x >> "%s"\nexec "%s" "$@"\n' "$WORK/sed.log" "$REAL_SED" > "$SHIM/sed"; chmod +x "$SHIM/sed"
+: > "$WORK/sed.log"
+OUT=$(PATH="$SHIM:$PATH" bash "$TOOL" check "$WORK/cr" 2>&1); RC=$?
+assert_rc 0 "an all-LF kit"; [ ! -s "$WORK/sed.log" ]; chk $? "sed never ran"
+printf 'one\r\ntwo\r\n' > "$WORK/cr/.marvin/agents/guardrails.md"; : > "$WORK/sed.log"
+OUT=$(PATH="$SHIM:$PATH" bash "$TOOL" check "$WORK/cr" 2>&1); RC=$?
+assert_rc 1 "one file changed to CRLF content"; [ "$(wc -l < "$WORK/sed.log" | tr -d ' ')" = 1 ]; chk $? "sed ran once, for that file only"
+
+hd "manifest: an all-CRLF kit of 42 files checks well inside the hook's 2 s"
+mk_kit "$WORK/big"
+for i in $(seq 1 41); do printf '# f%s\r\nline\r\nmore text here\r\n' "$i" > "$WORK/big/.marvin/agents/f$i.md"; done
+printf 'core\r\nrules\r\n' > "$WORK/big/.marvin/CLAUDE.marvin.md"
+bash "$TOOL" record "$WORK/big" 0.48.0 >/dev/null 2>&1
+TIMEFORMAT=%R; secs=$( { time bash "$TOOL" check "$WORK/big" >/dev/null 2>&1; } 2>&1 )
+printf '   (%s s)\n' "$secs"
+awk -v t="$secs" 'BEGIN { exit !(t + 0 < 1.2) }'; chk $? "under 1.2 s (the hook's timeout is 2 s)"
+run "$TOOL" check "$WORK/big"; assert_rc 0 "and clean"
+
 hd "manifest: usage and hostile input"
 run "$TOOL"; assert_rc 2 "no arguments"
 run "$TOOL" record "$WORK/a"; assert_rc 2 "record without a version"
@@ -220,12 +282,12 @@ caught() { if [ "$1" = 0 ]; then ok "mutation $2 caught"; else bad "mutation $2 
 
 hd "MUT1 the symlink refusal is dropped — 'symlink refused' must catch it"
 if mutate symlink '  refuse_links || exit 3' '  :'; then
-  mk_kit "$WORK/u1"; printf 'x\n' > "$WORK/u1/t"; ln -s "$WORK/u1/t" "$WORK/u1/.marvin/agents/l.md"
+  mk_kit "$WORK/u1"; mv "$WORK/u1/.marvin/agents" "$WORK/u1/real-agents"; ln -s "$WORK/u1/real-agents" "$WORK/u1/.marvin/agents"
   run "$WORK/mut.sh" record "$WORK/u1" 0.48.0; [ "$RC" != 3 ]; caught $? MUT1-symlink
 fi
 
 hd "MUT2 the CRLF normalisation is dropped — 'line endings' must catch it"
-if mutate crlf '  norm=$(LC_ALL=C sed "s/$CR\$//" -- "$1" 2>/dev/null | $HASH 2>/dev/null) || norm=""' '  norm=$($HASH < "$1" 2>/dev/null) || norm=""'; then
+if mutate crlf '    norm=$( { set -o pipefail; { LC_ALL=C sed "s/$CR\$//" | $HASH; } < "$1"; } 2>/dev/null ) || norm=""' '    norm=$( { set -o pipefail; $HASH < "$1"; } 2>/dev/null ) || norm=""'; then
   mk_repo "$WORK/u2"; sed $'s/$/\r/' "$WORK/u2/.marvin/agents/briefing.md" > "$WORK/crlf2" && cat "$WORK/crlf2" > "$WORK/u2/.marvin/agents/briefing.md"
   run "$WORK/mut.sh" check "$WORK/u2"; [ "$RC" != 0 ]; caught $? MUT2-crlf
 fi
@@ -263,6 +325,28 @@ mk_repo "$WORK/u6"; mv "$WORK/u6/.marvin/agents" "$WORK/u6/real-agents"; ln -s "
 run "$TOOL" check "$WORK/u6"; assert_rc 1 "fixture: a symlinked agents folder is drift"; assert_out "changed .marvin/agents/briefing.md"
 if mutate nonreg '      if [ -e "$p" ] || [ -L "$p" ]; then kind=changed; fi' '      :'; then
   run "$WORK/mut.sh" check "$WORK/u6"; printf '%s\n' "$OUT" | grep -Fxq "changed .marvin/agents/briefing.md"; [ $? != 0 ]; caught $? MUT6-nonregular
+fi
+
+hd "MUT9 the unreadable refusal is dropped — 'unreadable file refuses record' must catch it"
+if [ "$UNREADABLE_OK" = 1 ]; then
+  if mutate unreadable '  if grep -q -- "^$NONREG  " "$tmp"; then rm -f -- "$tmp"; printf '"'"'%s\n'"'"' "marvin-kit-manifest: a covered file is unreadable; nothing recorded" >&2; exit 3; fi' '  :'; then
+    mk_kit "$WORK/u9"; chmod 000 "$WORK/u9/.marvin/agents/briefing.md"
+    run "$WORK/mut.sh" record "$WORK/u9" 0.48.0; [ "$RC" != 3 ]; caught $? MUT9-unreadable
+    chmod 644 "$WORK/u9/.marvin/agents/briefing.md"
+  fi
+else ok "skipped on this host"; fi
+
+hd "MUT10 a non-regular manifest reads as no manifest — 'a non-regular manifest path is drift' must catch it"
+if mutate manifest-nonreg '  if [ -L "$MANIFEST_REL" ] || { [ -e "$MANIFEST_REL" ] && [ ! -f "$MANIFEST_REL" ]; }; then printf '"'"'changed %s\n'"'"' "$MANIFEST_REL"; exit 1; fi' '  if [ -L "$MANIFEST_REL" ]; then printf '"'"'changed %s\n'"'"' "$MANIFEST_REL"; exit 1; fi'; then
+  mk_repo "$WORK/u10"; rm -f "$WORK/u10/.marvin/kit-manifest"; mkdir "$WORK/u10/.marvin/kit-manifest"
+  run "$WORK/mut.sh" check "$WORK/u10"; [ "$RC" != 1 ]; caught $? MUT10-manifest-nonreg
+fi
+
+hd "MUT11 every file is normalised, CR or not — 'CRLF normalisation runs only for files that hold a CR' must catch it"
+if mutate always-sed '  if [ "$2" = 1 ]; then' '  if :; then'; then
+  mk_repo "$WORK/u11"; : > "$WORK/sed.log"
+  OUT=$(PATH="$SHIM:$PATH" bash "$WORK/mut.sh" check "$WORK/u11" 2>&1); RC=$?
+  [ -s "$WORK/sed.log" ]; caught $? MUT11-always-sed
 fi
 
 printf '\n----\ntest-kit-manifest: %d passed, %d failed\n' "$PASSED" "$FAILED"

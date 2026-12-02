@@ -7,19 +7,22 @@
 # The manifest covers the kit-owned installed files, `.marvin/CLAUDE.marvin.md` and `.marvin/agents/**`
 # (regular files only), never itself. Format: `# kit_version: <X.Y.Z>`, `# recorded: <UTC ISO>`, then one
 # `<sha256>  <repo-relative path>` line per file, sorted by path (C locale). It is committed, so a pulled
-# upgrade, a fresh clone and a worktree verify cleanly. Hash: `shasum -a 256`, else `sha256sum`; a file's
-# content is hashed with every CR that ends a line dropped (CRLF → LF, a final CR too), so a Windows
-# checkout reads the same; the manifest is parsed with every CR dropped and blank lines skipped.
+# upgrade, a fresh clone and a worktree verify cleanly. Hash: `shasum -a 256`, else `sha256sum`, one call per
+# file; a file that holds a CR is hashed with every CR that ends a line dropped (CRLF → LF, a final CR too),
+# so a Windows checkout reads the same, and a LF-only file is hashed as it is; the manifest is parsed with
+# every CR dropped and blank lines skipped.
 #
 # record: rc 0 written · 2 usage (no .marvin, a version not X.Y.Z, no hash tool) · 3 refused — a symlink
 #   at .marvin, .marvin/agents, the core or the manifest, any non-regular non-directory entry (a symlink,
-#   a FIFO) at the core or under .marvin/agents, or a path there holding a newline. Writers: only the install and upgrade skills (the orchestrator; .marvin/** is an
+#   a FIFO) at the core or under .marvin/agents, or a path there holding a newline, or a covered file that
+#   cannot be read (a constant message on stderr, nothing written, an existing manifest untouched). Writers: only the install and upgrade skills (the orchestrator; .marvin/** is an
 #   agent-config path), committing it in the same commit as the files it covers.
 # check: stdout is only `changed|missing|extra <path>` lines, or `no-manifest`; rc 0 clean, 1 drift,
 #   4 no manifest. Every non-directory entry is listed; only a regular file is ever opened, nothing is
 #   followed: a recorded path that is now a symlink or a FIFO is `changed`, an unrecorded one `extra`;
 #   a path holding a newline (the format cannot carry it) is `extra .marvin/agents`. Never fails open.
-#   Manifest lines outside the covered scope are ignored, never followed.
+#   Manifest lines outside the covered scope are ignored, never followed. An unreadable covered file is
+#   `changed` (only itself); a symlink, directory or FIFO at the manifest path is `changed .marvin/kit-manifest`.
 # Neither mode ever prints file content; paths print with control characters replaced by `?`.
 set -u
 LC_ALL=C; export LC_ALL
@@ -58,33 +61,37 @@ newline_names() {
   if [ -d "$AGENTS_REL" ] && [ ! -L "$AGENTS_REL" ]; then find "$AGENTS_REL" -path "*$NL*" -print 2>/dev/null | head -c 1; fi
 }
 
-# normalised_hash <path> — the sha256 of the file with every line-ending CR dropped (CRLF → LF)
-normalised_hash() {
+# hash_one <path> <has_cr> — sets H1 (no subshell: every fork counts under the hook's 2 s) to the sha256 of
+# ONE regular file, read through its own redirect: with every line-ending CR dropped (CRLF → LF) when has_cr
+# is 1, as it is for a file holding a CR; a LF-only file is hashed as it is. H1 is NONREG when the file
+# cannot be read or the tool fails: an unreadable file never gets a neighbour's hash, nor a valid-looking one.
+hash_one() {
   local norm
-  norm=$(LC_ALL=C sed "s/$CR\$//" -- "$1" 2>/dev/null | $HASH 2>/dev/null) || norm=""
-  printf '%s' "${norm%% *}"
+  if [ "$2" = 1 ]; then
+    norm=$( { set -o pipefail; { LC_ALL=C sed "s/$CR\$//" | $HASH; } < "$1"; } 2>/dev/null ) || norm=""
+  else
+    norm=$( { set -o pipefail; $HASH < "$1"; } 2>/dev/null ) || norm=""
+  fi
+  H1=${norm%% *}
+  [ "${#H1}" = 64 ] || H1=$NONREG
 }
 
-# hash_files — stdin: paths; stdout: `<sha256>  <path>` per path. Files holding no CR are hashed in one
-# tool call (a SessionStart hook runs this); a file holding a CR is normalised first. An entry that is not
-# a regular file (a symlink, a FIFO) is never opened: its line carries NONREG, so check reads it as drift.
+# hash_files — stdin: paths; stdout: `<sha256>  <path>` per path, each file hashed on its own (no multi-file
+# call whose output could shift). One cheap `grep -l` finds the files that hold a CR; only those are
+# normalised (a SessionStart hook runs this under a 2 s timeout). An entry that is not a regular file (a
+# symlink, a FIFO) is never opened: its line carries NONREG, so check reads it as drift; so does a file that
+# cannot be read.
 hash_files() {
-  local paths=() plain=() hashes=() p h j=0 crs
+  local paths=() p crs cr
   while IFS= read -r p; do
     if [ -f "$p" ] && [ ! -L "$p" ]; then paths[${#paths[@]}]=$p; else printf '%s  %s\n' "$NONREG" "$p"; fi
   done
   [ "${#paths[@]}" -gt 0 ] || return 0
   crs=$(grep -l "$CR" -- "${paths[@]}" 2>/dev/null)
   for p in "${paths[@]}"; do
-    case "$NL$crs$NL" in *"$NL$p$NL"*) ;; *) plain[${#plain[@]}]=$p ;; esac
-  done
-  if [ "${#plain[@]}" -gt 0 ]; then
-    while IFS= read -r h; do h=${h#\\}; hashes[${#hashes[@]}]=${h%% *}; done < <($HASH -- "${plain[@]}" 2>/dev/null)
-  fi
-  for p in "${paths[@]}"; do
-    case "$NL$crs$NL" in *"$NL$p$NL"*) h=$(normalised_hash "$p") ;; *) h=${hashes[$j]:-}; j=$((j + 1)) ;; esac
-    [ "${#h}" = 64 ] || h=unreadable
-    printf '%s  %s\n' "$h" "$p"
+    cr=0
+    case "$NL$crs$NL" in *"$NL$p$NL"*) cr=1 ;; esac
+    hash_one "$p" "$cr"; printf '%s  %s\n' "$H1" "$p"
   done
 }
 
@@ -126,10 +133,9 @@ cmd_record() {
     printf '# kit_version: %s\n' "$ver"
     printf '# recorded: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     covered_files | hash_files
-  } > "$tmp" && mv -f -- "$tmp" "$MANIFEST_REL"
-  local rc=$?
-  rm -f -- "$tmp" 2>/dev/null
-  [ "$rc" = 0 ] || exit 2
+  } > "$tmp" || { rm -f -- "$tmp" 2>/dev/null; exit 2; }
+  if grep -q -- "^$NONREG  " "$tmp"; then rm -f -- "$tmp"; printf '%s\n' "marvin-kit-manifest: a covered file is unreadable; nothing recorded" >&2; exit 3; fi
+  mv -f -- "$tmp" "$MANIFEST_REL" || { rm -f -- "$tmp" 2>/dev/null; exit 2; }
   exit 0
 }
 
@@ -138,7 +144,7 @@ cmd_check() {
   local want have out p kind line
   cd -- "$1" 2>/dev/null || { printf 'no-manifest\n'; exit 4; }
   if [ -L .marvin ] || [ ! -d .marvin ]; then printf 'no-manifest\n'; exit 4; fi
-  if [ -L "$MANIFEST_REL" ]; then printf 'changed %s\n' "$MANIFEST_REL"; exit 1; fi
+  if [ -L "$MANIFEST_REL" ] || { [ -e "$MANIFEST_REL" ] && [ ! -f "$MANIFEST_REL" ]; }; then printf 'changed %s\n' "$MANIFEST_REL"; exit 1; fi
   [ -f "$MANIFEST_REL" ] || { printf 'no-manifest\n'; exit 4; }
   pick_hash || { printf '%s\n' "marvin-kit-manifest: no sha256 tool (shasum or sha256sum)" >&2; exit 2; }
   want=$(head -c "$MAX_MANIFEST" -- "$MANIFEST_REL" 2>/dev/null | tr -d "$CR" | scope_filter)
