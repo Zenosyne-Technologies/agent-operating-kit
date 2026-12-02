@@ -1,0 +1,39 @@
+<h1>Token telemetry</h1>
+<p class="lede" id="what">Know what each task cost. token-telemetry records every turn's and every sub-agent's tokens, and Marvin's reports turn them into cost per issue. It is an optional companion plugin and requires token-telemetry 0.16 or later.</p>
+
+<h2 id="how">How it works</h2>
+<div class="card-grid">
+<div class="card"><h3>1 · Capture</h3><p>Stop and SubagentStop hooks read the session transcript after each turn. Zero model tokens: nothing runs inside the model loop.</p></div>
+<div class="card"><h3>2 · Store</h3><p>A local SQLite database, <code>~/.claude/telemetry/usage.db</code>. A copy in the project folder, or a Supabase backend, is optional.</p></div>
+<div class="card"><h3>3 · Read</h3><p>The dashboard, <code>/token-telemetry:token-stats</code>, and Marvin's reports, each priced at the rate in force when the tokens were spent.</p></div>
+</div>
+
+<h2 id="install">Install</h2>
+<pre><code>claude plugin install token-telemetry@emprove</code></pre>
+<p>Restart Claude Code afterwards: the capture hooks load at session start, and a session before the restart records nothing. Then opt the project in:</p>
+<pre><code>/token-telemetry:enable</code></pre>
+<p>It writes a <code>.claude/telemetry</code> marker. Commit it and the whole team records. <code>/token-telemetry:info</code> says whether capture is running.</p>
+
+<h2 id="use">Everyday use</h2>
+<ul>
+<li><code>/token-telemetry:dashboard</code> opens a local, read-only dashboard in your browser: filter by period, model, agent and project.</li>
+<li><code>/token-telemetry:token-stats</code> prints totals and breakdowns by model, agent, tier, milestone and issue.</li>
+<li><code>/token-telemetry:project-stats</code> shows one row per project, all time.</li>
+<li><code>/token-telemetry:pricing-update</code> refreshes the rates from Anthropic's published pricing.</li>
+</ul>
+
+<h2 id="marvin">In Marvin</h2>
+<ul>
+<li>The <a href="../settings.html#telemetry"><code>telemetry</code></a> setting records whether this project is opted in.</li>
+<li>While a task runs, Marvin names its issue in a small sidecar file, so each event is stamped with that issue.</li>
+<li>Reports and stats snapshots show cost per issue, per tier and per milestone.</li>
+<li>Escalation's cost signal reads the same figures (<a href="../concepts/escalation.html">Escalation</a>).</li>
+</ul>
+<p class="hint">The seam, cited not restated: <a href="../reference.html#token-economics"><code>token-economics.md</code></a>.</p>
+
+<h2 id="fallback">Where it's absent</h2>
+<ul>
+<li><strong>Not installed or not enabled:</strong> reports leave cost out, quietly. Nothing fails.</li>
+<li><strong>A zero is never $0:</strong> a scope that matches no tokens is reported as unresolved, never as free.</li>
+</ul>
+<p class="hint">Kept current by <a href="../settings.html#plugin_autoupdate"><code>plugin_autoupdate</code></a>, like Marvin itself.</p>
