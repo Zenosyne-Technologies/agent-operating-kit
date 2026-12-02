@@ -152,6 +152,11 @@ run "$RULES" "$P" "$(start_in marvin:developer-small "$P")"; assert_rc0; assert_
 assert_out '"hookEventName":"SubagentStart"'; assert_out "Marvin sub-agent rules"; assert_out "TRACKER:"; assert_out "never create, move or delete a git tag"
 assert_out "tidying.md"; assert_out "label every Docker resource you create"; assert_out "binary logging off"
 
+hd "rules: credential line present"
+run "$RULES" "$P" "$(start_in marvin:validator-security "$P")"; assert_rc0; assert_json
+assert_out "never read a credential path"; assert_out "guardrails.md credential-read"; assert_out "security.md Credential hygiene"
+assert_out "never edit an agent-config path"; assert_out "guardrails.md agent-config-edit"; assert_out "report the need for the orchestrator"
+
 hd "R2 not for other agents or non-Marvin projects"
 run "$RULES" "$P" "$(start_in Explore "$P")"; assert_empty
 run "$RULES" "$WORK/plain" "$(start_in marvin:developer "$WORK/plain")"; assert_empty

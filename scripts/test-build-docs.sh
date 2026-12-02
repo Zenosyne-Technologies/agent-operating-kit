@@ -1722,7 +1722,7 @@ python3 - "$ROOT" <<'PY' && ok "README lists every suite, spells their number, a
 import re, sys, pathlib
 root = pathlib.Path(sys.argv[1]); t = (root / "README.md").read_text(encoding="utf-8")
 W = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split()
-W += ["twenty-" + w for w in W[1:10]] + ["thirty"]
+W += ["twenty-" + w for w in W[1:10]] + ["thirty"] + ["thirty-" + w for w in W[1:10]]
 suites = sorted(p.name for p in (root / "scripts").glob("test-*.sh"))
 listed = sorted(re.findall(r"^bash scripts/(test-[a-z0-9-]+\.sh)$", t, re.M))
 assert listed == suites, (listed, suites)

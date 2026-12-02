@@ -17,6 +17,7 @@
 <tr id="docker"><td>Docker sweep</td><td class="mono">SessionStart</td><td>Removes throwaway Docker resources whose worktree is gone.</td></tr>
 <tr><td>Docker lint<br><small><a href="../settings.html#docker_lint"><code>docker_lint</code></a>: advise | off</small></td><td class="mono">PreToolUse on Bash</td><td>Advises when a Docker command lacks Marvin's labels or a project name.</td></tr>
 <tr id="ticket-lint"><td>Ticket lint<br><small><a href="../settings.html#ticket_lint"><code>ticket_lint</code></a>: advise | block | off</small></td><td class="mono">PreToolUse on tracker writes</td><td>Checks a ticket's labels against the registry before it is written.</td></tr>
+<tr id="persona-scope"><td>Persona scope<br><small><a href="../settings.html#persona_scope"><code>persona_scope</code></a>: block | advise | off</small></td><td class="mono">PreToolUse on writes, Bash, Read, Grep</td><td>Keeps validators and the researcher to their run folder, and every <code>marvin:*</code> sub-agent off agent config and credentials.</td></tr>
 </tbody>
 </table>
 <p>Each mode key lives in <code>.marvin/PROJECT-INFO.md</code> and is listed on <a href="../settings.html">Settings</a>.</p>
@@ -24,7 +25,7 @@
 <h2 id="guarantees">What they never do</h2>
 <ul>
 <li>Echo message, command or ticket content.</li>
-<li>Block on a parse failure.</li>
+<li>Block on a parse failure, except the persona scope: a command it cannot read that names a guarded path is refused.</li>
 <li>Touch a worktree Marvin did not mark, or a running container.</li>
 <li>Write through a symlink under <code>.marvin/</code>.</li>
 </ul>

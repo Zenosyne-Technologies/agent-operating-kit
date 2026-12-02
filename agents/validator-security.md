@@ -3,6 +3,7 @@ name: validator-security
 description: Fresh security validator — reviews a completed task's changes for security regressions per .marvin/agents/validation-agent.md and .marvin/agents/security.md. Dispatched ONLY after the completion validator passes; never the builder.
 model: opus
 effort: medium
+disallowedTools: Edit, MultiEdit, NotebookEdit
 avatar: guard
 avatar_color: "#D33A3A"
 avatar_motion: bob

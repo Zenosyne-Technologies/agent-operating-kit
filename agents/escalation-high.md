@@ -3,6 +3,7 @@ name: escalation-high
 description: Marvin's escalation persona, the ceiling model at high effort — dispatched ONLY by the orchestrator, ONLY per .marvin/agents/escalation.md (round signals) and .marvin/agents/escalation-ladder.md, as the first ceiling-model rung, when a BUILD task's round signals say climb (Stuck, or the N-round cap) at marvin:developer or at marvin:escalation-small-xhigh — never for research, docs or validation, which stay off the ladder. Receives the current brief and tracker DoD plus every prior attempt's findings. Never self-escalates.
 model: opus
 effort: high
+tools: "*"
 avatar: climber
 avatar_color: "#E0782A"
 avatar_motion: climb
