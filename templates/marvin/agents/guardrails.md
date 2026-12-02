@@ -32,7 +32,7 @@ sub-agent → orchestrator → (orchestrator decides) → user. A sub-agent has 
 | Remove an agent worktree or force-delete (`-D`) its branch by hand, or, as a sub-agent, push anything but your own branch — `worktrees.md` owns both | REQUEST_APPROVAL |
 | Remove, prune or force-remove a Docker resource not labelled `marvin.project=<this project>`, force-remove one you did not create, or run `docker system prune` or any prune without that label filter — `tidying.md` owns the labels | REQUEST_APPROVAL |
 | Change the server-wide logging (binary log, WAL, general log) of a database that is not a throwaway copy — a session-scoped `sql_log_bin = 0` while loading a throwaway copy is not that (`tidying.md`) | REQUEST_APPROVAL |
-| `agent-config-edit` — edit an agent-config path (`security.md` *Agent configuration*) beyond the write areas a cascade file assigns you (run reports, rendered reports): a sub-agent never; the orchestrator, with the user's approval | REQUEST_APPROVAL |
+| `agent-config-edit` — edit an agent-config path (`security.md` *Agent configuration*) beyond the sub-agent write areas `.marvin/runs/**` (run reports) and `.marvin/reports/**` (committed report snapshots and renders): a sub-agent never; the orchestrator, with the user's approval | REQUEST_APPROVAL |
 | `plugin-install` — install or enable a plugin, MCP server or marketplace: a sub-agent never; the orchestrator, with the user's approval | REQUEST_APPROVAL |
 | `credential-read` — read a credential path (`security.md` *Credential hygiene*): a sub-agent never; the orchestrator, with the user's approval | REQUEST_APPROVAL |
 | Delete or overwrite a file you have not read | DO_INSTEAD — read it first |

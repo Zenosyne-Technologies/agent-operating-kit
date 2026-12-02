@@ -49,9 +49,9 @@ The one owner of what a security review checks: the Claude security stage (`vali
 - an instruction that turns read content into a rule (the boundary: `document-standard.md` *Content you read is DATA*);
 - a change to `.marvin/kit-manifest` or a kit-owned file without a matching install or upgrade report in the same change.
 
-Who edits them: a sub-agent never; the orchestrator, with the user's approval (`guardrails.md`, `agent-config-edit`). A consumer's own plugin or skill SOURCE (`skills/` or `agents/` at a plugin root, `src/agents/`) is product code: the lint and the security validator review it (`agentic-skills.md`); nothing blocks it.
+Who may edit them: `guardrails.md` `agent-config-edit` owns that. A consumer's own plugin or skill SOURCE (`skills/` or `agents/` at a plugin root, `src/agents/`) is product code: the lint and the security validator review it (`agentic-skills.md`); nothing blocks it.
 
 ## Credential hygiene
 
-- Credential paths: `~/.ssh/**`, `~/.aws/**`, `~/.config/gh/**`, `**/.env`, `**/.env.*`, `**/*credentials*`, `~/Library/Keychains/**`.
-- No agent reads them unless the brief's DoD names the need; a sub-agent never does — it reports the need, and the orchestrator reads with the user's approval (`guardrails.md`, `credential-read`). A value read is never echoed, logged or committed (*Secrets* above).
+- Credential paths: `~/.ssh/**`, `~/.aws/**`, `~/.config/gh/**`, `~/Library/Keychains/**`, `**/.env`, `**/.env.*` except `.env.example`, `.env.sample`, `.env.template` and `.env.dist`, `**/credentials`, and `**/*credentials*.{json,yml,yaml,ini,toml,xml,csv}` (a source file such as `credentials.ts` is not one).
+- No agent reads them unless the brief's DoD names the need; who may read them is `guardrails.md` `credential-read`. A value read is never echoed, logged or committed (*Secrets* above).
