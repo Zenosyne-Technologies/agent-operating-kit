@@ -70,7 +70,7 @@ The site is built from `site/` into `docs/` by `scripts/build-docs.sh`; see [Con
 
 **The docs site is built, not hand-edited.** Its sources live in `site/`, with the page registry in `site/pages.json`; the Releases, Settings, Skills & commands and Guides pages are generated from the repo itself. Edit the source, run `bash scripts/build-docs.sh` and commit `docs/` with the change. `bash scripts/build-docs.sh --check` (validate-kit `docs-site`) fails on any stale, missing or orphan output. Screenshots follow `docs/images/README.md`.
 
-Every PR must pass the static release gate and the twenty-three test suites, plus the two mod gates (`claude plugin validate .`, `claude plugin test .`). CI runs them all on every push to `main`, `develop` and `release/**`, and on every pull request; the mod gates run in their own `mod` job, blocking on Claude Code 2.1.318 and 2.1.330 (pinned), plus a non-blocking `latest` canary:
+Every PR must pass the static release gate and the twenty-four test suites, plus the two mod gates (`claude plugin validate .`, `claude plugin test .`). CI runs them all on every push to `main`, `develop` and `release/**`, and on every pull request; the mod gates run in their own `mod` job, blocking on Claude Code 2.1.318 and 2.1.330 (pinned), plus a non-blocking `latest` canary:
 
 ```
 bash scripts/validate-kit.sh
@@ -92,6 +92,7 @@ bash scripts/test-ticket-lint.sh
 bash scripts/test-style-plugins.sh
 bash scripts/test-codex.sh
 bash scripts/test-codeguard.sh
+bash scripts/test-autoupdate.sh
 bash scripts/test-placeholder-check.sh
 bash scripts/test-build-docs.sh
 bash scripts/test-agentic-lint.sh
@@ -189,6 +190,8 @@ scripts/marvin-codex.sh              the only door to the Codex companion (codex
 scripts/test-codex.sh                fixture suite for marvin-codex.sh with a fake node on PATH (CI runs it too)
 scripts/marvin-codeguard.sh          read-only CodeGuard install/enable check — `ready` / `disabled` / `not-installed` / `error <reason>` (run by the install and upgrade skills)
 scripts/test-codeguard.sh            fixture suite for it, incl. an inline mutation check (CI runs it too)
+scripts/marvin-autoupdate.sh         `check` / `enable` of Claude Code's plugin auto-update for the emprove marketplace in the project's `.claude/settings.json` — `on` / `off` / `declared` / `absent` / `error <reason>` (run by the install and upgrade skills, `enable` only after a yes)
+scripts/test-autoupdate.sh           fixture suite for it with a stub `claude`, incl. an inline mutation check (CI runs it too)
 scripts/marvin-placeholder-check.sh  read-only check that no install-time {{PLACEHOLDER}} is left in the installed kit files (run by install/upgrade as their last check)
 scripts/test-placeholder-check.sh    fixture suite for it: the real templates rendered, each leftover form, scope and symlink cases, inline mutations (CI runs it too)
 scripts/marvin-agentic-lint.sh       read-only agent-surface lint (`[--diff <base>] [--allow <file> [--strict-allow]] <path>...`): hidden Unicode, bidi, tag and control chars, base64 runs, shared secret patterns, runtime fetches, curl|sh, unconfirmed installs, agents without tools (no fence exempts any line), unpinned plugin/MCP sources and risky settings judged on python3's JSON parser (unparsed JSON or no usable python3 fails closed as `json-unparsed`); prints `<file>:<line> <rule-id>` only (validate-kit `agentic-lint` runs it on the kit's tracked files under `--strict-allow`)
