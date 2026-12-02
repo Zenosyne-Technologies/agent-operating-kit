@@ -908,6 +908,14 @@ for v in 'plugin_autoupdate: off\n' '' 'plugin_autoupdate: yes\n' 'plugin_autoup
   run_hook "$HOOK" "$WORK/au1" "$WORK/plug-au"; assert_rc 0; assert_out "$AU_OLD"; assert_no_out "updated itself"
 done
 
+hd "AU2b session: a quoted on reads on; with a duplicate key the first wins"
+for v in '"on"' "'on'"; do
+  printf -- "---\\nplugin_autoupdate: %s\\nkit_version: 0.48.0\\n---\\n" "$v" > "$WORK/au1/.marvin/PROJECT-INFO.md"
+  run_hook "$HOOK" "$WORK/au1" "$WORK/plug-au"; assert_out "Marvin updated itself to v0.49.0"
+done
+printf -- '---\nplugin_autoupdate: off\nplugin_autoupdate: on\nkit_version: 0.48.0\n---\n' > "$WORK/au1/.marvin/PROJECT-INFO.md"
+run_hook "$HOOK" "$WORK/au1" "$WORK/plug-au"; assert_out "$AU_OLD"
+
 hd "AU3 session: autoupdate on outside the frontmatter does not count"
 printf -- '---\nkit_version: 0.48.0\n---\nplugin_autoupdate: on\n' > "$WORK/au1/.marvin/PROJECT-INFO.md"
 run_hook "$HOOK" "$WORK/au1" "$WORK/plug-au"; assert_out "$AU_OLD"
