@@ -119,7 +119,7 @@ Date: 2026-12-01 (baseline, AOS-348) · Refreshed 2026-12-02 with the final v0.4
 
 **After v0.48.0**
 - *Controls shipped.* The kit manifest (`marvin-kit-manifest.sh`) is recorded by install and upgrade in the same commit as the files it covers. `check` lists changed, missing and extra files, treats a symlink, FIFO or unreadable folder as drift, and never fails open. SessionStart prints one count-only line; `hooks/kitcore.ts` prefixes a drift note and still injects; the kit core asks the user before a drifted file is followed. The upgrade plan (AOS-357) shows every write before it happens.
-- *Residual.* The docs still recommend auto-update (AOS-361). On Git Bash the per-file hashing can outrun the session-start check's two-second limit on a large tree; it then says nothing, and never blocks (follow-up, not filed).
+- *Residual.* The docs still recommend auto-update (AOS-361). On Git Bash, and on macOS past about 1,500 files, the per-file hashing can outrun the session-start check's two-second limit; it then prints one constant "did not finish" line and never blocks (follow-up, not filed).
 
 ## AST08: weak scanning
 
@@ -176,7 +176,7 @@ Date: 2026-12-01 (baseline, AOS-348) · Refreshed 2026-12-02 with the final v0.4
 
 - Persona scope Tier B (Bash) is best-effort: run-time name building in interpreters and decoders, env-only targets, build-cache writes (spec C2), a link created in a temp folder, a repo-root Grep over a gitignored `.env`.
 - The agentic lint without `python3` fails closed on JSON files; exotic filesystem case-folding of scope names is not modelled.
-- The kit manifest check on Git Bash can outrun the session-start two-second limit on a large tree and then says nothing (batching the hash is a sev4 follow-up, not filed).
+- The kit manifest check on Git Bash, and on macOS past about 1,500 files, can outrun the session-start two-second limit; it then prints one constant "did not finish" line, never silence (batching the hash is a sev4 follow-up, not filed).
 - The scope hook needs `agent_type` in a sub-agent's PreToolUse input: seen on CLI 2.1.330 and 2.1.332, not checked on 2.1.318 (CI pins it).
 - Not filed as tickets yet: a fetch and domain rule for solution research (AST05), a revocation path for a bad kit release (AST09), a mutation test for `validate-kit.sh`'s tracked-files-only lint scope.
 

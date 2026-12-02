@@ -64,7 +64,7 @@
 <li><strong>Not caught by the scope hook:</strong> a write target that exists only in an environment variable; a build-cache write; a link created in a temp folder.</li>
 <li><strong>Repo-root search:</strong> a search from the repo root can still read a gitignored <code>.env</code>.</li>
 <li><strong>The lint:</strong> without <code>python3</code> the JSON rules fail closed, and exotic filesystem case-folding is not modelled.</li>
-<li><strong>Kit manifest:</strong> on Git Bash the session-start check can outrun its two-second limit on a large tree. It then says nothing, and never blocks.</li>
+<li><strong>Kit manifest:</strong> on Git Bash, and on macOS past about 1,500 files, the session-start check can outrun its two-second limit. It then prints one visible line, "Marvin kit-manifest check did not finish", and never blocks.</li>
 </ul>
 
 <h2 id="follow-ups">Not covered yet</h2>

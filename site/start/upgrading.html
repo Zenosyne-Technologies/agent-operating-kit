@@ -8,7 +8,7 @@
 <pre><code>claude plugin marketplace update emprove     # refresh the marketplace clone
 claude plugin update marvin@emprove</code></pre>
 <p class="hint">Or enable auto-update once: <code>/plugin</code> → Marketplaces → emprove → Enable auto-update. An open CLI session needs <code>/reload-plugins</code>.</p></li>
-<li><b>Upgrade each repo</b><p>Run it in every project. It walks each release's upgrade note in order, so a repo several versions behind gets every step.</p>
+<li><b>Upgrade each repo</b><p>Run it in every project. It walks each release's upgrade note in order, so a repo several versions behind gets every step. After a clean refresh it records <code>.marvin/kit-manifest</code> and commits it with the refreshed files.</p>
 <pre><code>/marvin:upgrade-agent-os</code></pre></li>
 </ol>
 <p><code>/marvin:whats-new</code> explains what changed between your project's version and the plugin's, Action needed first. <a href="../releases/index.html">Releases</a> has every version's notes.</p>
