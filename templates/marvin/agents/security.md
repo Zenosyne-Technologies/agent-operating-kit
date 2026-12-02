@@ -42,7 +42,7 @@ The one owner of what a security review checks: the Claude security stage (`vali
 
 ## Agent configuration
 
-`.claude/**`, `.mcp.json`, root `CLAUDE*.md`, root `AGENTS.md`, `.marvin/**` and `.docs/information/**` configure every agent working in this repo: a change to any of them is reviewed as code, and each of these is a finding unless the task's DoD names it:
+`.claude/**`, `.mcp.json`, root `CLAUDE*.md`, root `AGENTS.md`, `.marvin/**` and `.docs/information/**` configure every agent working in this repo, and the user-level agent config `~/.claude/**` and `~/.codex/**` every agent on the machine: a change to any of them is reviewed as code, and each of these is a finding unless the task's DoD names it:
 - a new hook or slash command; a new MCP server, plugin or marketplace;
 - a widened permission: `permissions.allow`, `defaultMode`, `bypassPermissions`;
 - an env override: `ANTHROPIC_BASE_URL`, any `*_API_KEY`;
@@ -53,5 +53,5 @@ Who may edit them: `guardrails.md` `agent-config-edit` owns that. A consumer's o
 
 ## Credential hygiene
 
-- Credential paths: `~/.ssh/**`, `~/.aws/**`, `~/.config/gh/**`, `~/Library/Keychains/**`, `**/.env`, `**/.env.*` except `.env.example`, `.env.sample`, `.env.template` and `.env.dist`, `**/credentials`, and `**/*credentials*.{json,yml,yaml,ini,toml,xml,csv}` (a source file such as `credentials.ts` is not one).
-- No agent reads them unless the brief's DoD names the need; who may read them is `guardrails.md` `credential-read`. A value read is never echoed, logged or committed (*Secrets* above).
+- Credential paths: `~/.ssh/**`, `~/.aws/**`, `~/.config/gh/**`, `~/Library/Keychains/**`, `~/.netrc`, `~/.git-credentials`, `~/.docker/config.json`, `~/.npmrc`, `~/.pypirc`, `~/.kube/config`, `~/.gnupg/**`, `~/.config/gcloud/**`, `~/.azure/**`, `~/.codex/auth.json`, `~/.claude/.credentials.json`, `**/.envrc`, `**/.env`, `**/.env.*` except `.env.example`, `.env.sample`, `.env.template` and `.env.dist`, `**/credentials`, and `**/*credentials*.{json,yml,yaml,ini,toml,xml,csv}` (a source file such as `credentials.ts` is not one).
+- Who may read them: `guardrails.md` `credential-read`. A value read is never echoed, logged or committed (*Secrets* above).
