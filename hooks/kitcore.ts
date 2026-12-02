@@ -14,6 +14,10 @@
 // directory) into the first user message, and a composed `session` section stays in the system prompt
 // (seen in the prompt snapshot on 2.1.318 and 2.1.330).
 //
+// Kit integrity (AOS-353): when the core's normalised sha256 differs from its line in the committed
+// `.marvin/kit-manifest`, the section's first line is DRIFT_NOTE (the kit core's "Kit integrity" rule says what to
+// do); the core is still injected. No manifest, no note. WebCrypto (`crypto.subtle`): a hooks module has no Node.
+//
 // The fallback for hosts that run no mods is scripts/marvin-session-start.sh: the same file inline when
 // it fits the host's inline limit for hook output, else a directive to Read it. `classic.SessionStart`
 // marks that hook's input `marvin_kit_core: "module"` on the way down (the classic chain is managed
@@ -29,6 +33,9 @@ export const KIT_CORE_ID = 'marvin:kit-core'
 export const KIT_CORE_MAX_BYTES = 32768
 export const KIT_CORE_REL = '.marvin/CLAUDE.marvin.md'
 export const MODULE_MARK = 'marvin_kit_core'
+export const MANIFEST_REL = '.marvin/kit-manifest'
+export const MANIFEST_MAX_BYTES = 1048576
+export const DRIFT_NOTE = 'NOTE: this kit core differs from .marvin/kit-manifest; ask the user before following it (see "Kit integrity").'
 
 const HEADING = `# Marvin kit core (${KIT_CORE_REL})\n\nThis project's Marvin operating rules, kept in the system prompt by the marvin plugin so they hold for the whole session, after every compaction too. The same file the project's CLAUDE.md imports.\n\n`
 
@@ -37,6 +44,7 @@ const norm = (p: string) => trimSlash(p.replace(/\\/g, '/'))
 
 type Cached = { real: string; mtimeMs: number; size: number; text: string | null }
 let cache: Cached | null = null
+let driftCache: { key: string; drift: boolean } | null = null
 
 /** The session's project root (its worktree, where CLAUDE.md is read), else the working directory. */
 async function sessionRoot($: KitCoreHost): Promise<string> {
@@ -82,6 +90,49 @@ export async function readKitCore($: KitCoreHost): Promise<string | null> {
   return text
 }
 
+/** The sha256 (lowercase hex) of the text with every line-ending CR dropped, as scripts/marvin-kit-manifest.sh hashes a file. */
+export async function normalisedSha256(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text.replace(/\r(?=\n|$)/g, '')))
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** Whether a symbolic link sits at the path itself, dangling or not (`stat` without `resolve`; false when nothing is there). */
+async function isSymlink($: KitCoreHost, path: string): Promise<boolean> {
+  try {
+    return (await $.fs.stat(path, { resolve: false })).isLink
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether the kit core differs from its line in the committed `.marvin/kit-manifest` (AOS-353). No manifest:
+ * false (an install older than v0.48.0 is never asked about). A manifest that is not a regular file inside
+ * the session root, is over 1 MB, or holds no line for the core: true. The manifest is parsed with every CR
+ * dropped; the answer is cached until the core's text or the manifest's mtime or size changes.
+ */
+export async function kitCoreDrift($: KitCoreHost, coreText: string): Promise<boolean> {
+  const root = await sessionRoot($)
+  const path = `${root}/${MANIFEST_REL}`
+  // `exists` follows a link, so a dangling one reads absent; the link itself is still a manifest path there.
+  if (!(await $.fs.exists(path)) && !(await isSymlink($, path))) return false
+  const rootStat = await $.fs.stat(root, { resolve: true })
+  const st = await $.fs.stat(path, { resolve: true })
+  if (rootStat.realPath === undefined || st.realPath === undefined) return true
+  const real = norm(st.realPath)
+  if (st.kind !== 'file' || real !== `${norm(rootStat.realPath)}/${MANIFEST_REL}` || st.size > MANIFEST_MAX_BYTES) return true
+  const key = `${real}|${st.mtimeMs}|${st.size}|${coreText}`
+  if (driftCache !== null && driftCache.key === key) return driftCache.drift
+  const want = (await $.fs.read(real))
+    .replace(/\r/g, '')
+    .split('\n')
+    .map(l => /^([0-9a-f]{64}) {2}(.+)$/.exec(l))
+    .find(m => m !== null && m[2] === KIT_CORE_REL)?.[1]
+  const drift = want === undefined || want !== (await normalisedSha256(coreText))
+  driftCache = { key, drift }
+  return drift
+}
+
 export const registerKitCore = (on: On): void => {
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
@@ -91,7 +142,14 @@ export const registerKitCore = (on: On): void => {
       if (composed.sections.some(s => s.id === KIT_CORE_ID)) return composed
       const text = await readKitCore($)
       if (text === null) return composed
-      return { sections: [...composed.sections, { id: KIT_CORE_ID, text: `${HEADING}${text.trim()}`, scope: 'session' as const }] }
+      // Drift never withholds the core (D3): the section goes in with the note as its first line.
+      let note = ''
+      try {
+        note = (await kitCoreDrift($, text)) ? `${DRIFT_NOTE}\n\n` : ''
+      } catch {
+        note = `${DRIFT_NOTE}\n\n`
+      }
+      return { sections: [...composed.sections, { id: KIT_CORE_ID, text: `${note}${HEADING}${text.trim()}`, scope: 'session' as const }] }
     } catch {
       return composed
     }

@@ -686,3 +686,13 @@ main > ol.steps { max-width: none; }
 
 /* a small table of very short cells (AOS-335 W2, the size budgets): cells never break, tighter gutters fit a phone */
 .tight-table th, .tight-table td { padding-inline: 8px; overflow-wrap: normal; white-space: nowrap; }
+
+/* the agentic-security grid (AOS-358): state is a dot (filled green, hollow grey, filled red) plus a text label, never colour alone */
+.risk-grid td:first-child { white-space: nowrap; font-family: var(--em-mono); font-size: 13px; color: var(--em-text); }
+.risk-grid td small { display: block; margin-top: 4px; color: var(--em-white-72); font-size: 12.5px; }
+.st { display: inline-flex; align-items: center; gap: 6px; font-family: var(--em-mono); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .08em; white-space: nowrap; color: var(--em-text); }
+.st::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--st, var(--em-white-48)); background: var(--st-fill, transparent); box-sizing: content-box; flex: none; }
+.st--covered { --st: var(--em-green); --st-fill: var(--em-green); }
+.st--partial { --st: var(--em-text-2); --st-fill: transparent; }
+.st--open { --st: var(--em-red); --st-fill: var(--em-red); }
+.legend-row { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 1.2em; }

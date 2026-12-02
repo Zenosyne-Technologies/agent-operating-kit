@@ -21,7 +21,7 @@
 <nav aria-label="Contents">
 <ul class="tree">
 <li class="tree__section is-current"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html" aria-current="page">First session</a><ul class="tree__headings"><li><a href="#what-happens">What happens</a></li><li><a href="#new-or-existing">New repo or existing</a></li><li><a href="#try">What to try</a></li><li><a href="#each-session">Every session after</a></li></ul></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
-<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li><li><a href="../concepts/agentic-security.html">Agentic security</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.47.0.html">v0.47.0</a></li><li><a href="../releases/v0.46.1.html">v0.46.1</a></li><li><a href="../releases/v0.46.0.html">v0.46.0</a></li><li><a href="../releases/v0.45.1.html">v0.45.1</a></li><li><a href="../releases/v0.45.0.html">v0.45.0</a></li></ul></li>
@@ -37,10 +37,11 @@
 <h2 id="what-happens">What happens</h2>
 <ol class="steps">
 <li><b>You ask</b><p>"Install the agent operating kit into this project", or run <code>/marvin:install-agent-os</code>.</p></li>
-<li><b>It reads the repo</b><p>Repo facts resolve every placeholder. Existing files are merged, never overwritten.</p></li>
+<li><b>It reads the repo</b><p>Repo facts resolve every placeholder. Your own files are merged, never overwritten. On a re-install, each kit-owned guide it replaces is backed up under <code>.marvin/backups/</code> first, and the plan says so.</p></li>
+<li><b>It shows its plan</b><p>Every file, settings key, command and commit it will touch, listed before the first write. One yes, or nothing is written. A scaffold's own commands are listed again, once the stack is chosen, before any runs, and the scaffold tasks may run only those. The plan is saved in the install report.</p></li>
 <li><b>It asks, then checks</b><p>Your PM tool and model profile. It proves the tool is reachable before installing for it.</p></li>
 <li><b>It builds the tracker</b><p>A sub-agent creates the tracker's labelled intake structure.</p></li>
-<li><b>It commits</b><p>An empty repo may scaffold first, as Milestone 0.</p></li>
+<li><b>It commits</b><p>Its own commit, plus any the tracker brief and Milestone 0 tasks make. An empty repo may scaffold first, as Milestone 0.</p></li>
 </ol>
 
 <h2 id="new-or-existing">New repo or existing</h2>

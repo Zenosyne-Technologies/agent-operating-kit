@@ -242,18 +242,19 @@ grep -qF 'hooks/user-update-rules.txt' scripts/marvin-session-start.sh || ss="$s
 [ -z "$ss" ] && pass style-sync || fail style-sync "$ss"
 
 # ── 18. hooks-registered: every hook script runs under its event in hooks/hooks.json, the sub-agent
-# hooks scoped to the marvin:* personas, the brief lint to the Agent tool, the Docker lint to Bash and the
-# ticket lint to the tracker-write tools
+# hooks scoped to the marvin:* personas, the brief lint to the Agent tool, the Docker lint to Bash, the
+# ticket lint to the tracker-write tools and the persona scope hook to the write, Bash and read tools
 IFS= read -r -d '' HR_PY <<'PY' || true
 import json
 want = {"SessionStart": ["marvin-session-start.sh", "marvin-worktree-sweep.sh", "marvin-docker-sweep.sh", "marvin-runs-sync.sh --session-start"],
         "PostToolUse": ["marvin-context-budget.sh", "marvin-runs-sync.sh --post-tool"],
         "UserPromptSubmit": ["marvin-context-budget.sh", "marvin-update-gate.sh"],
         "Stop": ["marvin-update-gate.sh", "marvin-runs-sync.sh --stop"], "SubagentStart": ["marvin-subagent-rules.sh"],
-        "SubagentStop": ["marvin-subagent-gate.sh", "marvin-worktree-mark.sh", "marvin-runs-sync.sh --subagent-stop"], "PreToolUse": ["marvin-brief-lint.sh", "marvin-docker-lint.sh", "marvin-ticket-lint.sh"]}
+        "SubagentStop": ["marvin-subagent-gate.sh", "marvin-worktree-mark.sh", "marvin-runs-sync.sh --subagent-stop"], "PreToolUse": ["marvin-brief-lint.sh", "marvin-docker-lint.sh", "marvin-ticket-lint.sh", "marvin-persona-scope.sh"]}
 matcher = {"SubagentStart": "^marvin:", "SubagentStop": "^marvin:", "marvin-brief-lint.sh": "Agent|Task",
            "marvin-docker-lint.sh": "Bash", "marvin-runs-sync.sh --post-tool": "Write|Edit|MultiEdit",
-           "marvin-ticket-lint.sh": "^mcp__.*__(createJiraIssue|editJiraIssue|save_issue|create_issue|update_issue|issue_write)$|^Bash$|^Write$"}
+           "marvin-ticket-lint.sh": "^mcp__.*__(createJiraIssue|editJiraIssue|save_issue|create_issue|update_issue|issue_write)$|^Bash$|^Write$",
+           "marvin-persona-scope.sh": "Write|Edit|MultiEdit|NotebookEdit|Bash|Read|Grep|Glob"}
 h = json.load(open("hooks/hooks.json"))["hooks"]
 for ev, scripts in want.items():
     for sc in scripts:
@@ -520,6 +521,29 @@ PY
 # ── 29. docs-site: the GitHub Pages site in docs/ is exactly what site/ builds to (AOS-299) — no stale,
 # missing or orphan output. Fix by running `bash scripts/build-docs.sh` and committing docs/.
 ds=$(bash scripts/build-docs.sh --check 2>&1) && pass docs-site || fail docs-site "$(printf '%s' "$ds" | tr '\n' ' ')"
+
+# ── 30. agentic-lint: the kit dogfoods its own agent-surface lint (AOS-354) — hidden content, secrets,
+# runtime fetches, unpinned sources and risky settings across everything the plugin ships. Only git-TRACKED
+# files are linted (the gitignored, engine-generated .claude-plugin/types/ is not ours), listed NUL-separated
+# so no name is split; --strict-allow makes a stale allow entry fail too. A deliberate hit goes in
+# scripts/lib/agentic-lint-allow.txt with its justification; the finding lines name file:line only.
+al_files=()
+while IFS= read -r -d '' f; do [ -e "$f" ] && al_files+=("$f"); done \
+  < <(git ls-files -z -- skills agents commands output-styles templates hooks .claude-plugin)
+if [ "${#al_files[@]}" -eq 0 ]; then fail agentic-lint "no tracked agent-surface files found (not a git checkout?)"
+else
+  al=$(bash scripts/marvin-agentic-lint.sh --allow scripts/lib/agentic-lint-allow.txt --strict-allow -- "${al_files[@]}" 2>&1) \
+    && pass agentic-lint || fail agentic-lint "findings or stale entries (scripts/lib/agentic-lint-allow.txt): $(printf '%s' "$al" | tr '\n' ' ')"
+fi
+
+# ── 31. persona-tools: every shipped persona declares its least-privilege key (AOS-351) — a `tools:` or
+# `disallowedTools:` line in its frontmatter (spec C1: read-only personas use disallowedTools). Failure
+# lists the files.
+pt=""
+for f in agents/*.md; do
+  awk 'NR == 1 && $0 == "---" { f = 1; next } f && $0 == "---" { exit } f && /^(tools|disallowedTools):[[:space:]]*[^[:space:]]/ { found = 1 } END { exit !found }' "$f" || pt="$pt $f"
+done
+[ -z "$pt" ] && pass persona-tools || fail persona-tools "no tools:/disallowedTools: in$pt"
 
 echo "----"
 [ "$fails" -eq 0 ] && echo "validate-kit: ALL CHECKS PASSED" || echo "validate-kit: $fails check(s) FAILED"

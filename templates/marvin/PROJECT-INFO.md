@@ -23,6 +23,7 @@ update_gate: advise
 ticket_lint: block
 worktree_sweep: on
 docker_lint: advise
+persona_scope: block
 codex_handover: off
 validation_strategy: claude
 codex_lanes: []
@@ -40,7 +41,7 @@ label_syntax_version: {{LABEL_SYNTAX_VERSION}}
 
 # {{PROJECT_NAME}} — project information
 
-Meta overview for foreign agents, agentic OS frameworks, and reporting tools. The YAML frontmatter above is the machine contract and the source of truth for facts; this body is the human overview. Any agent that changes a fact below updates the frontmatter in the same change. Facts only — operating rules live in `.marvin/CLAUDE.marvin.md` (imported by `CLAUDE.md`), `CLAUDE.md`'s project rules and `.marvin/agents/`.
+Meta overview for foreign agents, agentic OS frameworks, and reporting tools. The YAML frontmatter above is the machine contract and the source of truth for facts; this body is the human overview. The orchestrator, which changes a fact below, updates the frontmatter in the same change (a sub-agent drafts the change; `.marvin/agents/guardrails.md` `agent-config-edit`). Facts only — operating rules live in `.marvin/CLAUDE.marvin.md` (imported by `CLAUDE.md`), `CLAUDE.md`'s project rules and `.marvin/agents/`.
 
 - Repository layout: {{MONOREPO_OR_SINGLE + one-line top-level map}}
 - Hierarchy details, virtual milestones, severity/size native mappings: `.marvin/agents/tracker-config.md`
@@ -49,7 +50,8 @@ Meta overview for foreign agents, agentic OS frameworks, and reporting tools. Th
 - `ticket_lint` sets the tracker-write label check (`block` | `advise` | `off`; absent or empty = `advise`; an unknown value = `block`) — `.marvin/agents/ticket-filing.md`
 - `worktree_sweep` sets the automatic worktree sweep (`on` | `check` | `off`; absent or invalid = `check`, which reports what it would remove and removes nothing) — `.marvin/agents/worktrees.md`
 - `docker_lint` sets the Docker-label check (`advise` | `off`; absent or invalid = `advise`; `off` silences it) — `.marvin/agents/tidying.md`
+- `persona_scope` sets the sub-agent scope check (`block` | `advise` | `off`; absent or empty = `advise`; an unknown value = `block`): read-only personas write only their run folder, no sub-agent writes agent config or reads credentials — `.marvin/agents/guardrails.md`
 - `codex_handover` (`off` | `ask` | `auto`), `validation_strategy` (`claude` | `codex` | `four-eye` | `claude+lanes`), `codex_lanes` (any of `plan`, `review`, `security`, `design`) and `codex_evidence` (`claude` | `codex`) set the Codex handover — `.marvin/agents/codex.md`
 - `security_rules` (`kit` | `codeguard`; absent, empty or unknown = `kit`) sets whether the security advisor and validators add the CodeGuard rules on top of the kit checklist — `.marvin/agents/codeguard.md`
-- Label registry: `.marvin/agents/label-syntax.md` · Filing rules: `.marvin/agents/ticket-filing.md`
+- Label registry: `.marvin/agents/label-syntax.md` · Filing rules: `.marvin/agents/intake-guide.md` (who files: `.marvin/agents/ticket-filing.md`)
 - Operating rules: `.marvin/CLAUDE.marvin.md` (imported by `CLAUDE.md`) + the `.marvin/agents/` rules cascade

@@ -1382,13 +1382,13 @@ grep -Fq 'href="../mods/index.html"' "$MR/docs/index.html" 2>/dev/null; grep -Fq
 # scroll-spy has targets), and every Around-the-loop card cites its guide on the Reference page.
 CONCEPTS="lifecycle sizing escalation around-the-loop fleet codeguard"
 hd "concepts: pages"
-python3 - "$ROOT/site/pages.json" <<'PY' && ok "the six concept pages are registered in order, hand-written" || bad "concept registry entries"
+python3 - "$ROOT/site/pages.json" <<'PY' && ok "the seven concept pages are registered in order, hand-written" || bad "concept registry entries"
 import json, sys
-want = ["concepts/lifecycle.html", "concepts/sizing.html", "concepts/escalation.html", "concepts/around-the-loop.html", "concepts/fleet.html", "concepts/codeguard.html"]
+want = ["concepts/lifecycle.html", "concepts/sizing.html", "concepts/escalation.html", "concepts/around-the-loop.html", "concepts/fleet.html", "concepts/codeguard.html", "concepts/agentic-security.html"]
 e = sorted((p for p in json.load(open(sys.argv[1])) if p["section"] == "concepts"), key=lambda p: p["order"])
 assert [p["path"] for p in e] == want, [p["path"] for p in e]
 assert all(p["source"] == "hand" and "feature" not in p for p in e), e
-assert len({p["order"] for p in e}) == 6, "orders must be distinct"
+assert len({p["order"] for p in e}) == 7, "orders must be distinct"
 PY
 for c in $CONCEPTS; do
   [ -f "$ROOT/site/concepts/$c.html" ] && ok "site/concepts/$c.html exists" || bad "site/concepts/$c.html missing"
@@ -1722,7 +1722,7 @@ python3 - "$ROOT" <<'PY' && ok "README lists every suite, spells their number, a
 import re, sys, pathlib
 root = pathlib.Path(sys.argv[1]); t = (root / "README.md").read_text(encoding="utf-8")
 W = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split()
-W += ["twenty-" + w for w in W[1:10]] + ["thirty"]
+W += ["twenty-" + w for w in W[1:10]] + ["thirty"] + ["thirty-" + w for w in W[1:10]]
 suites = sorted(p.name for p in (root / "scripts").glob("test-*.sh"))
 listed = sorted(re.findall(r"^bash scripts/(test-[a-z0-9-]+\.sh)$", t, re.M))
 assert listed == suites, (listed, suites)

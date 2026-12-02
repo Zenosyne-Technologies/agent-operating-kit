@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { register } from './register'
-import { KIT_CORE_ID, KIT_CORE_MAX_BYTES } from './kitcore'
+import { DRIFT_NOTE, KIT_CORE_ID, KIT_CORE_MAX_BYTES, MANIFEST_REL } from './kitcore'
 
 const CORE = '# Marvin — kit core rules\n\nYou are **Marvin**. Kit-core canary line 7731.\n'
 const BASE = [
@@ -9,7 +9,7 @@ const BASE = [
   { id: 'memory', text: 'Memory.', scope: 'session' as const },
 ]
 
-type File = { text: string; mtimeMs?: number; real?: string; kind?: 'file' | 'dir' | 'other'; size?: number }
+type File = { text: string; mtimeMs?: number; real?: string; kind?: 'file' | 'dir' | 'other'; size?: number; dangling?: boolean }
 type Opts = { repo: string | null; root?: string | null; cwd?: string; files: Record<string, File>; statThrows?: boolean; rootThrows?: boolean; base?: { id: string; text: string; scope: 'shared' | 'session' }[] }
 
 /** Answers the module's `$` calls beneath the plugin, as the engine would, and counts its reads and notes. */
@@ -26,11 +26,12 @@ const world = (on: any, o: Opts) => {
     return { value: root }
   })
   on('session.cwd', () => ({ value: cwd }))
-  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: e.path in o.files }))
+  // A dangling link (`dangling`) reads absent to `exists`, which follows links, and has no `realPath` when resolved.
+  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: e.path in o.files && o.files[e.path]?.dangling !== true }))
   on('fs.stat', (_: unknown, e: { path: string; resolve: boolean }) => {
     if (o.statThrows) throw new Error('EIO: stat failed')
     const f = o.files[e.path]
-    const where = e.resolve ? { realPath: f?.real ?? e.path } : {}
+    const where = e.resolve && f?.dangling !== true ? { realPath: f?.real ?? e.path } : {}
     if (f === undefined) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, ...where } }
     return { value: { kind: f.kind ?? 'file', size: f.size ?? f.text.length, mtimeMs: f.mtimeMs ?? 1, isLink: f.real !== undefined, ...where } }
   })
@@ -239,6 +240,68 @@ test('fallback: a failing lookup leaves the input unmarked and still runs the ho
   const { seen } = markSeen(on)
   await $.classic.SessionStart({ source: 'resume' } as never)
   expect(seen).toEqual([['resume', undefined]])
+})
+
+// The kit integrity manifest (AOS-353): the core's line in .marvin/kit-manifest, hashed as the shell tool
+// hashes it (sha256 of the content with every line-ending CR dropped).
+const sha256 = async (text: string) => {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(d), b => b.toString(16).padStart(2, '0')).join('')
+}
+const manifest = async (coreText: string, eol = '\n') =>
+  ['# kit_version: 0.48.0', '# recorded: 2026-12-02T00:00:00Z', `${await sha256(coreText)}  .marvin/CLAUDE.marvin.md`, `${'0'.repeat(64)}  .marvin/agents/briefing.md`, ''].join(eol)
+
+test('kitcore: drift note when hash differs', async ($, on) => {
+  const repo = '/repo/drift'
+  world(on, { repo, files: { [`${repo}/.marvin/CLAUDE.marvin.md`]: { text: CORE }, [`${repo}/${MANIFEST_REL}`]: { text: await manifest('# an older core\n') } } })
+  const text = core(await compose($, []))?.text ?? ''
+  expect(text.split('\n')[0]).toBe(DRIFT_NOTE)
+})
+
+test('kitcore: no note without manifest', async ($, on) => {
+  const repo = '/repo/no-manifest'
+  world(on, { repo, files: { [`${repo}/.marvin/CLAUDE.marvin.md`]: { text: CORE } } })
+  const text = core(await compose($, []))?.text ?? ''
+  expect(text).toContain('Kit-core canary line 7731.')
+  expect(text).not.toContain(DRIFT_NOTE)
+})
+
+test('kitcore: still injects on drift', async ($, on) => {
+  const repo = '/repo/drift-injects'
+  world(on, { repo, files: { [`${repo}/.marvin/CLAUDE.marvin.md`]: { text: CORE }, [`${repo}/${MANIFEST_REL}`]: { text: await manifest('tampered') } } })
+  const r = await compose($, [])
+  expect(ids(r)).toEqual(['intro', 'memory', KIT_CORE_ID])
+  expect(core(r)?.text).toContain('Kit-core canary line 7731.')
+  expect(core(r)?.text).toContain('Marvin kit core (.marvin/CLAUDE.marvin.md)')
+})
+
+test('kitcore: a matching manifest, CRLF core or CRLF manifest — no note', async ($, on) => {
+  const repo = '/repo/clean'
+  const crlf = CORE.replace(/\n/g, '\r\n')
+  world(on, { repo, files: { [`${repo}/.marvin/CLAUDE.marvin.md`]: { text: crlf }, [`${repo}/${MANIFEST_REL}`]: { text: `${await manifest(CORE, '\r\n')}\r\n\n` } } })
+  const text = core(await compose($, []))?.text ?? ''
+  expect(text).toContain('Kit-core canary line 7731.')
+  expect(text).not.toContain(DRIFT_NOTE)
+})
+
+test('kitcore: a manifest without the core\'s line is drift', async ($, on) => {
+  const repo = '/repo/no-line'
+  world(on, { repo, files: { [`${repo}/.marvin/CLAUDE.marvin.md`]: { text: CORE }, [`${repo}/${MANIFEST_REL}`]: { text: '# kit_version: 0.48.0\n' } } })
+  expect((core(await compose($, []))?.text ?? '').startsWith(DRIFT_NOTE)).toBe(true)
+})
+
+test('kitcore: dangling manifest symlink is drift', async ($, on) => {
+  const repo = '/repo/man-dangling'
+  const w = world(on, { repo, files: { [`${repo}/.marvin/CLAUDE.marvin.md`]: { text: CORE }, [`${repo}/${MANIFEST_REL}`]: { text: '', real: `${repo}/gone`, dangling: true } } })
+  expect((core(await compose($, []))?.text ?? '').startsWith(DRIFT_NOTE)).toBe(true)
+  expect(w.reads).not.toContain(`${repo}/gone`)
+})
+
+test('kitcore: a symlinked manifest outside the root is drift, never read', async ($, on) => {
+  const repo = '/repo/man-link'
+  const w = world(on, { repo, files: { [`${repo}/.marvin/CLAUDE.marvin.md`]: { text: CORE }, [`${repo}/${MANIFEST_REL}`]: { text: await manifest(CORE), real: '/elsewhere/kit-manifest' } } })
+  expect((core(await compose($, []))?.text ?? '').startsWith(DRIFT_NOTE)).toBe(true)
+  expect(w.reads).not.toContain('/elsewhere/kit-manifest')
 })
 
 test('kit core: register hooks prompt.compose and classic.SessionStart once each, and still one session.start', () => {

@@ -1,0 +1,52 @@
+<p class="eyebrow">Concepts</p>
+<h1>Agentic security</h1>
+<p class="lede">Marvin maps itself to the OWASP Agentic Skills Top 10, one risk at a time, and names the check that runs for each. It is a map of controls, not a compliance claim: no badge, and a risk is marked partial while anything is left open.</p>
+
+<h2 id="grid">The ten risks</h2>
+<div class="legend-row" role="group" aria-label="Legend">
+<span class="st st--covered">Covered</span><span class="hint">a check runs, nothing named is left open</span>
+<span class="st st--partial">Partial</span><span class="hint">a check runs; a residual or follow-up is named</span>
+<span class="st st--open">Open</span><span class="hint">no check yet</span>
+</div>
+<table class="stack-table risk-grid" aria-label="OWASP Agentic Skills Top 10 mapped to Marvin's checks">
+<thead><tr><th>Risk</th><th>State</th><th>What it is</th><th>Check that runs</th><th>Follow-up</th></tr></thead>
+<tbody>
+<tr id="ast01"><td>AST01</td><td><span class="st st--partial">Partial</span></td><td>Malicious skills: hidden payloads, piped installers, tampered identity and memory files.</td><td>The agentic lint (<code>pipe-shell</code>, <code>auto-prereq</code>, the hidden-content rules); the kit manifest drift line; one consent rule for memory and instruction stores.</td><td><a href="#follow-ups">AOS-359</a>: no signing, no revocation.</td></tr>
+<tr id="ast02"><td>AST02</td><td><span class="st st--partial">Partial</span></td><td>Supply chain: unpinned sources, configuration as code, secrets in files.</td><td>Lint <code>unpinned-source</code>, <code>bypass-permissions</code>, <code>secret:*</code>; the security validator reviews agent config as code (<a href="../reference.html#security"><code>security.md</code></a>); install and upgrade print a plan first.</td><td><a href="#follow-ups">AOS-359</a>, <a href="#follow-ups">AOS-360</a>: unsigned tags, unpinned third-party sources.</td></tr>
+<tr id="ast03"><td>AST03</td><td><span class="st st--partial">Partial</span></td><td>Over-privilege, and instructions smuggled in through content.</td><td>The <a href="../start/hooks.html#persona-scope">persona scope hook</a> (<a href="../settings.html#persona_scope"><code>persona_scope</code></a>); <code>persona-tools</code> in the static gate; a <code>DATA:</code> line in every brief; <a href="../reference.html#guardrails"><code>guardrails.md</code></a> rows; git internals are agent config (no sub-agent writes a <code>.git</code> gitfile or anything under <code>.git/</code>, and a sub-agent's git config write is allowed only for inert keys; user git config, <code>git init</code> and <code>clone --template</code>, and every worktree's gitfile and <code>.marvin/</code> count too; git's own output-file options (<code>--output</code>, <code>format-patch -o</code>, <code>archive -o</code>, <code>bundle create</code>) count as writes; <code>git sparse-checkout</code> is refused; if a tracked <code>.marvin/PROJECT-INFO.md</code> is missing, the hook acts as <code>block</code>); <code>persona_scope</code> is the stricter of every candidate project root.</td><td><a href="#follow-ups">AOS-362</a>, <a href="#follow-ups">AOS-365</a>. File tools are fully checked; Bash is best-effort.</td></tr>
+<tr id="ast04"><td>AST04</td><td><span class="st st--covered">Covered</span></td><td>Insecure metadata: invisible or smuggled text in prose and frontmatter.</td><td>Lint <code>hidden-unicode</code>, <code>bidi</code>, <code>tag-chars</code>, <code>control-char</code>, <code>base64-run</code>; the <code>agentic-lint</code> gate runs it on the kit's own files.</td><td>None.</td></tr>
+<tr id="ast05"><td>AST05</td><td><span class="st st--partial">Partial</span></td><td>Untrusted external instructions: an agent told to follow a remote page.</td><td>The intake guide is inlined (<a href="../reference.html#intake-guide"><code>intake-guide.md</code></a>), the tracker copy is data; lint <code>runtime-fetch</code> for consumer skills.</td><td>Follow-up: solution research has no fetch or domain rule.</td></tr>
+<tr id="ast06"><td>AST06</td><td><span class="st st--partial">Partial</span></td><td>Weak isolation: hosts, sandboxes, shadowed skills.</td><td>Codex write lanes run in a sandbox and only in a Marvin worktree (<code>marvin-codex.sh</code>); the persona scope limits each persona's paths.</td><td><a href="#follow-ups">AOS-363</a>, <a href="#follow-ups">AOS-364</a>. Claude sub-agents have no container.</td></tr>
+<tr id="ast07"><td>AST07</td><td><span class="st st--partial">Partial</span></td><td>Update drift: files that change without a reviewed update.</td><td>The kit manifest (<code>marvin-kit-manifest.sh</code>): hashes recorded at install and upgrade, one line at session start, Marvin asks before trusting a drifted file.</td><td><a href="#follow-ups">AOS-361</a>: the docs still suggest auto-update.</td></tr>
+<tr id="ast08"><td>AST08</td><td><span class="st st--partial">Partial</span></td><td>Poor scanning: payloads written to slip past a scanner.</td><td>The lint runs before any model reads the change; one shared secret-pattern list; the Codex prompt is secret-scanned; reviewed text is data (<a href="../reference.html#agentic-skills"><code>agentic-skills.md</code></a>).</td><td>Follow-up: wording with no pattern depends on the reviewing model.</td></tr>
+<tr id="ast09"><td>AST09</td><td><span class="st st--partial">Partial</span></td><td>No governance: no inventory, audit trail or revocation.</td><td>The kit manifest is the inventory of kit files with version and hash; the install and upgrade plan is saved in a committed report.</td><td><a href="#follow-ups">AOS-366</a>: no durable audit trail. Follow-up: no revocation path.</td></tr>
+<tr id="ast10"><td>AST10</td><td><span class="st st--covered">Covered</span></td><td>Cross-platform reuse: controls lost when a skill moves to another agent.</td><td>One owner for the security checklist, shared by the Claude stage and the Codex lane; Codex lanes cite the guardrails baseline; the consumer guide says to re-validate a port.</td><td>None. A signed skill format is not adopted.</td></tr>
+</tbody>
+</table>
+<p class="hint">Every check above is a script, a gate or a validator step in this repo. Details: <a href="../reference.html#agentic-skills"><code>agentic-skills.md</code></a>, <a href="../reference.html#security"><code>security.md</code></a>, <a href="../start/hooks.html">hooks</a>. The security validator also applies <a href="codeguard.html">CodeGuard</a> when it is on.</p>
+
+<h2 id="honest">How far the checks reach</h2>
+<ul>
+<li><strong>Persona scope, file tools:</strong> complete. Paths are case-folded, symlinks resolved, each path judged from the project root.</li>
+<li><strong>Persona scope, Bash:</strong> best-effort. It matches literal names and write positions. A name built at run time inside an interpreter or a decoder passes.</li>
+<li><strong>Persona scope, Bash limits:</strong> a command over 128 KiB, a name-checked heredoc body over 16 KiB, an over-long word that holds an expansion, or a command too complex to check within the time budget, is refused rather than checked in <code>block</code> mode, and only advised in <code>advise</code> mode.</li>
+<li><strong>Not caught by the scope hook:</strong> a write target that exists only in an environment variable; a build-cache write; a link created in a temp folder.</li>
+<li><strong>Repo-root search:</strong> a search from the repo root can still read a gitignored <code>.env</code>.</li>
+<li><strong>The lint:</strong> without <code>python3</code> the JSON rules fail closed, and exotic filesystem case-folding is not modelled.</li>
+<li><strong>Kit manifest:</strong> on Git Bash, and on macOS past about 1,500 files, the session-start check can outrun its two-second limit. It then prints one visible line, "Marvin kit-manifest check did not finish", and never blocks.</li>
+<li><strong>Git history:</strong> a pulled or applied commit can change agent config; it leaves a commit trace.</li>
+<li><strong>Git config includes:</strong> files your own git config includes, and a global hooks folder you already have, are not guarded.</li>
+<li><strong>Older commits:</strong> checking out or resetting to a commit from before the install removes the settings; it leaves a trace in git.</li>
+</ul>
+
+<h2 id="follow-ups">Not covered yet</h2>
+<ul>
+<li><strong>AOS-359:</strong> signed tags and commits, release checksums or attestation.</li>
+<li><strong>AOS-360:</strong> pin CodeGuard, the Codex plugin and the Codex CLI by hash.</li>
+<li><strong>AOS-361:</strong> replace the auto-update advice with pinned upgrades.</li>
+<li><strong>AOS-362:</strong> the questions write guard misses two write tools; its routing marker is unguarded.</li>
+<li><strong>AOS-363, AOS-364:</strong> spoofable Docker labels; the legacy persona fallback.</li>
+<li><strong>AOS-365, AOS-366:</strong> where the question HMAC key lives; a durable audit trail.</li>
+<li><strong>No ticket yet:</strong> a fetch rule for solution research, a revocation path for a bad release, and the test-hardening gaps the build found.</li>
+</ul>
+<p id="credit" class="hint">The ten risks are the OWASP Agentic Skills Top 10 (AST01 to AST10), read at repository commit <code>d6f7d7d</code>, licensed CC BY-SA 4.0. Every risk line here is a paraphrase. The full audit is the committed report <code>docs/decisions/2026-12-01-owasp-agentic-skills-top-10.md</code>.</p>
