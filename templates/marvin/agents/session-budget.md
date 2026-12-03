@@ -34,7 +34,7 @@ At level 3, say it plainly at the top of every reply until the user acts:
 
 - **Mid-epic → `/compact`.** Write the handoff FIRST, then ask the user to run `/compact`; compaction keeps the thread, and the handoff keeps what compaction would lose.
 - **At an epic or release edge → a fresh session**, with the one-line prompt that resumes.
-- **Sub-session mode on** (`sub-sessions.md` *When*): the next unit starts as a sub-session instead of a resume prompt.
+- **Units approved** (`sub-sessions.md` *Units and keys*): the next approved unit starts as a sub-session instead of a resume prompt.
 
 Without the plugin's hook, check at milestone close and act on the same table.
 
