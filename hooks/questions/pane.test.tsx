@@ -768,6 +768,81 @@ test('pane: an answer saved but not delivered says how to send it', async ($, on
   }
 })
 
+const SUB = '/repo/sub-a'
+/** An orchestrator over one sub-session's worktree (`mode=sub` in both markers), and that sub-session, sharing one repo and one store. */
+const subWorlds = () => {
+  const orch = new World([MAIN, SUB], MAIN)
+  orch.sessionId = 'session-O'
+  orch.marker(MAIN, 'role=master\nmode=sub\n')
+  orch.marker(SUB, 'role=child\nepic=AOS-9\nmode=sub\n')
+  return { orch, sub: orch.session(SUB, 'session-B') }
+}
+
+test('pane: sub answer says "saved for its sub-session"', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const { orch, sub } = subWorlds()
+    await seed(sub, ASK('Ship behind a flag?', { epic: 'AOS-9' }))
+    const h = await boot($, orch)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'q:1' })
+    await ui.press({ key: 'opt:1:1' })
+
+    expect(await ui.find({ text: 'Q1: answer saved for its sub-session, which picks it up.' })).toBeDefined()
+    expect(sub.files.get(sub.q(SUB, 1))).toContain('answered: "Keep it"')
+    expect(h.submits).toEqual([])
+    expect(orch.sends).toEqual([])
+    await ui.unmount()
+  }
+})
+
+test('pickup: the sub-session polls while a question waits, submits the answer once, then stops', async ($, on) => {
+  const boot = harness(on, ['clock.now'])
+  const clock = mock.clock(on, { now: Date.UTC(2026, 10, 26, 14, 3, 27) })
+  const { orch, sub } = subWorlds()
+  await seed(sub, ASK('Ship behind a flag?'))
+  const h = await boot($, sub)
+  expect(h.submits).toEqual([])
+  const pickups = () => sub.runs.filter(r => r.argv.join(' ') === 'git rev-parse --show-toplevel').length
+
+  // The orchestrator's pane answers it; the sub-session's next tick submits it, once.
+  orch.now = clock.now()
+  expect(await answer(orch.host() as never, 1, 'Keep it')).toBe('sub')
+  await clock.advance(15_000)
+  await eventually(() => h.submits.length > 0)
+  expect(h.submits).toEqual(['Q1 answer: Keep it'])
+  await clock.advance(15_000)
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
+  expect(h.submits).toEqual(['Q1 answer: Keep it'])
+
+  // Nothing waits any more: the poll has stopped.
+  const before = pickups()
+  await clock.advance(60_000)
+  expect(pickups()).toBe(before)
+})
+
+test('pickup: a reload at session start submits an answer that came while it was away, once', async ($, on) => {
+  const boot = harness(on)
+  const { orch, sub } = subWorlds()
+  await seed(sub, ASK('Ship behind a flag?'))
+  expect(await answer(orch.host() as never, 1, 'Change it')).toBe('sub')
+  let h = await boot($, sub)
+  expect(h.submits).toEqual(['Q1 answer: Change it'])
+  h = await boot($, sub.session(SUB, 'session-B2'))
+  expect(h.submits).toEqual([])
+})
+
+test('pickup: a session that is not a sub-session never polls', async ($, on) => {
+  const boot = harness(on, ['clock.now'])
+  const clock = mock.clock(on, { now: Date.UTC(2026, 10, 26, 14, 3, 27) })
+  const w = new World([MAIN])
+  await seed(w, ASK('Ship behind a flag?'))
+  await boot($, w)
+  const before = w.runs.length
+  await clock.advance(60_000)
+  expect(w.runs.length).toBe(before)
+})
+
 test('pane: fleet groups', async ($, on) => {
   const boot = harness(on)
   for (const surface of SURFACES) {

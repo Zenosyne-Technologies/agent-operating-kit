@@ -149,27 +149,38 @@ export async function gitPath($: Host, flag: string, root: string): Promise<stri
   return isAbsolute(p) ? p : `${root}/${p}`
 }
 
+/** A worktree's marker: its role, a child's epic, and whether it runs sub-sessions (`sub`) or a fleet. */
+export type FleetMarker = { role: 'master' | 'child' | ''; epic?: string; mode: 'fleet' | 'sub' }
+
 /**
  * The fleet marker, read as `mh_fleet_role` in scripts/lib/marvin-hook-lib.sh reads it:
  * `<git-dir>/marvin-fleet`, never followed when a symlink, its first 4 KiB, CR dropped;
- * `role=` and `epic=` start the line with no whitespace around `=`, the first match wins,
- * and a child's epic must look like a tracker key or there is none.
+ * `role=`, `epic=` and `mode=` start the line with no whitespace around `=`, the first
+ * match wins, and a child's epic must look like a tracker key or there is none. Only
+ * a `mode=sub` line exactly is sub-session mode; no mode line, or any other value, is fleet.
  */
-async function fleet($: Host, root: string): Promise<{ role: 'master' | 'child' | ''; epic?: string }> {
+async function fleet($: Host, root: string): Promise<FleetMarker> {
+  const none: FleetMarker = { role: '', mode: 'fleet' }
   const gd = await gitPath($, '--git-dir', root)
-  if (gd === null) return { role: '' }
+  if (gd === null) return none
   const marker = `${gd}/marvin-fleet`
   const stat = await $.fs.stat(marker).catch(() => undefined)
-  if (stat === undefined || stat.isLink || stat.kind !== 'file') return { role: '' }
+  if (stat === undefined || stat.isLink || stat.kind !== 'file') return none
   const body = await $.fs.read(marker).catch(() => '')
   const head = new TextDecoder().decode(new TextEncoder().encode(typeof body === 'string' ? body : '').slice(0, 4096))
   const lines = head.replace(/\r/g, '').split('\n')
   const value = (key: string) => lines.find(l => l.startsWith(`${key}=`))?.slice(key.length + 1)
   const role = value('role')
-  if (role === 'master') return { role }
-  if (role !== 'child') return { role: '' }
+  const mode = value('mode') === 'sub' ? 'sub' : 'fleet'
+  if (role === 'master') return { role, mode }
+  if (role !== 'child') return { role: '', mode }
   const epic = value('epic')
-  return epic !== undefined && EPIC.test(epic) ? { role, epic } : { role }
+  return epic !== undefined && EPIC.test(epic) ? { role, epic, mode } : { role, mode }
+}
+
+/** A worktree's marker (the current one when no root is given), from `<git-dir>/marvin-fleet`; throws outside git when no root is given. */
+export async function fleetMarker($: Host, root?: string): Promise<FleetMarker> {
+  return fleet($, root ?? (await currentRoot($)))
 }
 
 /** This worktree's fleet role, from `<git-dir>/marvin-fleet`; '' when none. */

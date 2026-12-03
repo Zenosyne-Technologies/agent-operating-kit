@@ -47,6 +47,27 @@ export class World {
     this.current = current ?? worktrees[0]!
   }
 
+  /**
+   * A second session on the same machine: the same repository (files, links, git dirs, index) and the
+   * same plugin store (so the same fingerprint key), in its own worktree, with its own session id, prompt
+   * and record of what it ran and wrote.
+   */
+  session(current: string, sessionId: string): World {
+    const other = new World(this.worktrees, current)
+    Object.assign(other, {
+      files: this.files,
+      links: this.links,
+      realPaths: this.realPaths,
+      gitDirs: this.gitDirs,
+      tracked: this.tracked,
+      head: this.head,
+      storeData: this.storeData,
+      now: this.now,
+      sessionId,
+    })
+    return other
+  }
+
   /** The git common dir every worktree shares (the main worktree's `.git`). */
   get common(): string {
     return `${this.worktrees[0]}/.git`

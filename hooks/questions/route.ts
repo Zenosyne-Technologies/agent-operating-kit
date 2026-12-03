@@ -1,16 +1,24 @@
 // Answer routing: where the architect's answer to a question goes. The pane
 // calls `deliverAnswer` right after the store's `markAnswered` returned 'ok'.
-// Branches, in order: the asking session; a fleet master relaying for its
-// epic's child; a successor session in the question's worktree; the current
-// session as an orphan. Text is passed through unchanged.
+// Branches, in order: the asking session; an orchestrator over sub-sessions
+// (`mode=sub`), which sends nothing, the answer being in the sub-session's
+// file; a fleet master relaying for its epic's child; a successor session in
+// the question's worktree; the current session as an orphan. Text is passed
+// through unchanged.
+//
+// A sub-session (`role=child` + `mode=sub`) picks its answered files up with
+// `pickUpAnswers`: only a file whose fingerprint holds (written by mod code, on
+// the person's click), answered, never a gate, each answer once. What was
+// delivered is kept in the plugin's store, so neither its own pane's answer nor
+// a reload submits one again. No text is ever sent across sessions for it.
 
-import { currentRoot, EPIC, fleetRole, gitPath, type Host, type Question } from './store'
+import { currentRoot, EPIC, fleetMarker, fleetRole, gitPath, listQuestionsStrict, readQuestion, type Host, type Question } from './store'
 
 /** The host routing needs: the store's nouns, plus a `prompt.submit` that takes the text to send.
  * Written structurally, not as `Pick<EngineInterface, 'prompt'>`: the prompt noun grew in Claude Code
  * 2.1.330, and asking only for this keeps a test's fake host valid on every engine. */
 export type RouteHost = Host & { prompt: { submit: (input: { text: string; asUser?: true }) => Promise<unknown> } }
-export type Route = 'current' | 'relay' | 'successor' | 'orphan'
+export type Route = 'current' | 'sub' | 'relay' | 'successor' | 'orphan'
 
 const MARKER = 'marvin-session'
 
@@ -45,8 +53,18 @@ export async function deliverAnswer($: RouteHost, q: Question, text: string): Pr
   const me = await $.session.id()
 
   if (q.askedBy === me) {
+    // Recorded before it is sent: no pickup in this session sends it again.
+    await serial(() => recordAnswered($, q.q))
     await submit(`${n} answer: ${text}`)
     return 'current'
+  }
+
+  try {
+    const marker = await fleetMarker($)
+    // The answer is already in the sub-session's file (markAnswered): its own mod submits it there.
+    if (marker.role === 'master' && marker.mode === 'sub' && (await currentRoot($)) !== q.worktree) return 'sub'
+  } catch {
+    // Not provably an orchestrator over sub-sessions: route as before.
   }
 
   if (q.epic !== undefined && EPIC.test(q.epic)) {
@@ -94,4 +112,99 @@ export async function writeSessionMarker($: Host): Promise<void> {
   } catch {
     // The marker only helps routing; a session without one routes as an orphan.
   }
+}
+
+// ── sub-sessions: each answer delivered once ─────────────────────────────────
+
+/** The most answers the delivered record keeps per worktree, newest last. */
+export const DELIVERED_MAX = 200
+
+let queue: Promise<unknown> = Promise.resolve()
+
+/**
+ * Runs a step after the last one has finished, so this session's pickups and
+ * its pane's answers never interleave between reading a file and recording it.
+ * No step run under it waits on a submit or a turn.
+ */
+export function serial<T>(run: () => Promise<T>): Promise<T> {
+  const next = queue.then(run, run)
+  queue = next.catch(() => undefined)
+  return next
+}
+
+const hex = (bytes: Uint8Array) => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('')
+
+/** The store key of a worktree's delivered record: `questions.delivered.<sha256(worktree)>`. */
+async function deliveredKey(worktree: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(worktree))
+  return `questions.delivered.${hex(new Uint8Array(digest))}`
+}
+
+/** The worktree's delivered answers, `<q>:<fp>` each; anything else the store holds there reads as none. */
+async function delivered($: Host, worktree: string): Promise<string[]> {
+  const kept = await $.store.get(await deliveredKey(worktree))
+  return Array.isArray(kept) ? kept.filter((x): x is string => typeof x === 'string') : []
+}
+
+/** Adds entries to the worktree's delivered record (or, with `drop`, takes them out), keeping the newest DELIVERED_MAX. */
+async function setDelivered($: Host, worktree: string, add: string[], drop: string[] = []): Promise<void> {
+  const kept = (await delivered($, worktree)).filter(x => !add.includes(x) && !drop.includes(x))
+  await $.store.set(await deliveredKey(worktree), [...kept, ...add].slice(-DELIVERED_MAX))
+}
+
+/**
+ * Records Q<q>'s answer as delivered in its worktree, when its file reads
+ * trusted and answered. The pane calls it, under `serial`, right after its own
+ * `markAnswered`: no pickup then sends an answer this pane delivered. Never
+ * throws; the record only keeps a second send from happening.
+ */
+export async function recordAnswered($: Host, q: number): Promise<void> {
+  try {
+    const read = await readQuestion($, q)
+    if (read === null || !read.trusted || read.status !== 'answered' || read.fp === '') return
+    await setDelivered($, read.worktree, [`${read.q}:${read.fp}`])
+  } catch {
+    // Nothing recorded.
+  }
+}
+
+/**
+ * In a sub-session (`role=child` + `mode=sub`), submits each question of this
+ * worktree that reads trusted, answered (never a gate) and was not delivered
+ * yet, as `Q<n> answer: <text>`: the text is taken from the very read whose
+ * fingerprint held. Each is recorded before it is sent; a submit that fails
+ * takes its record back, so a later pickup tries again. Returns the numbers
+ * submitted; never throws.
+ */
+export async function pickUpAnswers($: RouteHost): Promise<number[]> {
+  type Due = { q: number; entry: string; text: string; worktree: string }
+  let due: Due[]
+  try {
+    due = await serial(async (): Promise<Due[]> => {
+      const root = await currentRoot($)
+      const marker = await fleetMarker($, root)
+      if (marker.role !== 'child' || marker.mode !== 'sub') return []
+      const sent = new Set(await delivered($, root))
+      const found = (await listQuestionsStrict($)).flatMap(r =>
+        r.worktree === root && r.trusted && r.status === 'answered' && r.answered !== undefined && r.fp !== ''
+          ? [{ q: r.q, entry: `${r.q}:${r.fp}`, text: r.answered, worktree: root }]
+          : [],
+      )
+      const fresh = found.filter(r => !sent.has(r.entry))
+      if (fresh.length > 0) await setDelivered($, root, fresh.map(r => r.entry))
+      return fresh
+    })
+  } catch {
+    return []
+  }
+  const done: number[] = []
+  for (const r of due) {
+    try {
+      await $.prompt.submit({ text: `Q${r.q} answer: ${r.text}`, asUser: true })
+      done.push(r.q)
+    } catch {
+      await serial(() => setDelivered($, r.worktree, [], [r.entry])).catch(() => undefined)
+    }
+  }
+  return done
 }

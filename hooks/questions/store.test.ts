@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import {
   fingerprint,
-  fleetRole,
+  fleetMarker, fleetRole,
   hmacSha256Hex,
   listQuestions,
   markAnswered,
@@ -618,4 +618,38 @@ test('store: origin survives markAnswered byte for byte', async () => {
   expect(read.status).toBe('answered')
   expect(read).toMatchObject(ORIGIN)
   expect(read.trusted).toBe(true)
+})
+
+test('store: mode=sub read from marker', async () => {
+  const read = async (body: string, root?: string) => {
+    const w = new World(['/repo/main', '/repo/wt-b'])
+    w.marker(root ?? '/repo/main', body)
+    return fleetMarker(w.host(), root)
+  }
+  expect(await read('role=child\nepic=ABC-12\nmode=sub\n')).toEqual({ role: 'child', epic: 'ABC-12', mode: 'sub' })
+  expect(await read('mode=sub\r\nrole=master\r\n')).toEqual({ role: 'master', mode: 'sub' })
+  expect(await read('role=child\nmode=sub\n', '/repo/wt-b')).toEqual({ role: 'child', mode: 'sub' })
+  // No mode line, or any other value, is fleet; the parser stays strict.
+  for (const body of [
+    'role=master\n',
+    'role=master\nmode=fleet\n',
+    'role=master\nmode=Sub\n',
+    'role=master\nmode = sub\n',
+    'role=master\nmode =sub\n',
+    'role=master\n mode=sub\n',
+    'role=master\nmode=sub \n',
+    'role=master\nmode=fleet\nmode=sub\n',
+    `${'#'.repeat(4090)}\nmode=sub\nrole=master\n`,
+  ]) {
+    expect((await read(body)).mode).toBe('fleet')
+  }
+  expect(await read('')).toEqual({ role: '', mode: 'fleet' })
+  // A linked marker is never followed.
+  const w = new World()
+  w.links.add(w.marker('/repo/main', 'role=child\nmode=sub\n'))
+  expect(await fleetMarker(w.host())).toEqual({ role: '', mode: 'fleet' })
+  // fleetRole is unchanged by the mode.
+  const s = new World()
+  s.marker('/repo/main', 'role=child\nmode=sub\n')
+  expect(await fleetRole(s.host())).toBe('child')
 })
