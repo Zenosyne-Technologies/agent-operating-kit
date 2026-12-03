@@ -5,3 +5,5 @@
 - idle-expanded-render.png: Illustrative render (v0.3.1): the idle band expanded to the last epic's summary.
 - widget-render.png: Illustrative render (v0.3.1): the Marvin widget in the Claude desktop side panel, framing is a sketch.
 - agents-render.png: Illustrative render (v0.3.2): the agents pane, spend by tier in the header, a running tile with its Details open, planned tasks, and done runs with verdict chips under their gate strips.
+- subsessions.png: The Sub-sessions pane in the orchestrator (v0.4.0, marvin v0.50.0): a row per unit with its progress, context, spend and RAM.
+- ram-column.png: The RAM column (v0.4.0): the unit worktree's Docker memory and its share of the host, from the resource gate's snapshot; RAM – where nothing is measured.

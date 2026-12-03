@@ -154,10 +154,15 @@ mh_proot() {
   mh_root
 }
 
+# mh_frontmatter <root> — the lines between PROJECT-INFO.md's opening `---` and its closing one: the whole block,
+# bounded at MH_FM_LINES lines and MH_FM_BYTES bytes. awk reads every byte head passes (it never exits early), so
+# head never meets a closed pipe: SIGPIPE-safe under pipefail and under an ignored SIGPIPE alike.
+MH_FM_LINES=200; MH_FM_BYTES=16384
 mh_frontmatter() {
   local pi="$1/.marvin/PROJECT-INFO.md"
   [ ! -L "$pi" ] && [ -f "$pi" ] || return 1
-  head -n 40 -- "$pi" 2>/dev/null | awk '{ sub(/\r$/, "") } NR == 1 && $0 == "---" { f = 1; next } f && $0 == "---" { exit } f'
+  head -c "$MH_FM_BYTES" -- "$pi" 2>/dev/null | awk -v max="$MH_FM_LINES" '{ sub(/\r$/, "") }
+    d || NR > max { next } NR == 1 && $0 == "---" { f = 1; next } f && $0 == "---" { d = 1; next } f'
 }
 mh_fm_value() {
   printf '%s\n' "$1" | sed -nE "s/^$2:[[:space:]]*//p" | head -n 1 \
@@ -297,12 +302,13 @@ mh_fleet_init() {
 # mh_fleet_role <root> — prints child | master | nothing, and sets the globals MH_FLEET_ROLE (child | master |
 # empty) and MH_FLEET_EPIC (child only, else empty); both are reset on every call. Call it in the main shell
 # (`mh_fleet_role "$root" >/dev/null`) and read the variables — inside $( ) they are lost. The marker is
-# <this worktree's private git dir>/marvin-fleet: lines role=child|master and epic=<KEY>. Never followed if a
+# <this worktree's private git dir>/marvin-fleet: lines role=child|master and epic=<KEY>. A role also sets
+# MH_FLEET_MODE: `sub` when an exact `mode=sub` line exists (sub-sessions), else `fleet`; empty with no role. Never followed if a
 # symlink; first 4 KiB only; read-only, silent, rc 0 always — a hook never blocks. Parsing is strict: `role=` and
 # `epic=` must start the line, with no whitespace around the `=` (a hand-edited marker with either is no marker).
 mh_fleet_role() {
-  local root="$1" gd mk body role epic
-  MH_FLEET_ROLE=; MH_FLEET_EPIC=
+  local root="$1" gd mk body role epic mode
+  MH_FLEET_ROLE=; MH_FLEET_EPIC=; MH_FLEET_MODE=
   gd=$(git -C "$root" rev-parse --git-dir 2>/dev/null) || return 0
   [ -n "$gd" ] || return 0
   case "$gd" in /*) ;; *) gd="$root/$gd" ;; esac
@@ -310,12 +316,13 @@ mh_fleet_role() {
   [ ! -L "$mk" ] && [ -f "$mk" ] || return 0
   body=$(head -c 4096 -- "$mk" 2>/dev/null | tr -d '\r')
   role=$(printf '%s\n' "$body" | sed -nE 's/^role=//p' | head -n 1)
+  mode=fleet; printf '%s\n' "$body" | grep -qx 'mode=sub' && mode=sub
   case "$role" in
     child)
       epic=$(printf '%s\n' "$body" | sed -nE 's/^epic=//p' | head -n 1)
       if printf '%s' "$epic" | grep -Eq '^[A-Za-z][A-Za-z0-9]*-[0-9]+$'; then MH_FLEET_EPIC=$epic; fi
-      MH_FLEET_ROLE=child; echo child ;;
-    master) MH_FLEET_ROLE=master; echo master ;;
+      MH_FLEET_ROLE=child; MH_FLEET_MODE=$mode; echo child ;;
+    master) MH_FLEET_ROLE=master; MH_FLEET_MODE=$mode; echo master ;;
   esac
   return 0
 }

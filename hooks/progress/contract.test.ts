@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { BAND_ORDER, COSTUMES, GATE_OF, MOTIONS, PERSONAS, RUNGS, STEP_TEXT, VERDICTS } from './contract'
+import { BAND_ORDER, COSTUMES, GATE_OF, MARKER_MODES, MOTIONS, PERSONAS, RUNGS, STEP_TEXT, SUB_PANE_TITLE, VERDICTS } from './contract'
 
 // The 15 agents/*.md `name:` values. A test cannot list the plugin folder, so the list is written out here and
 // `validate-kit.sh` `progress-contract` asserts contract.ts's PERSONAS equals the agents/*.md name set itself.
@@ -48,4 +48,9 @@ test('contract: step text clean', () => {
   expect(STEP_TEXT).not.toMatch(/\b(TRACKER|INFORMATION|WORKTREE|SURFACES|GUARDRAILS|UNRELATED|VERDICT):/)
   expect(STEP_TEXT).not.toContain('.marvin/runs/')
   expect(STEP_TEXT).toContain('mcp__marvin-progress__step')
+})
+
+test('contract: marker modes and sub pane title', () => {
+  expect([...MARKER_MODES]).toEqual(['fleet', 'sub'])
+  expect(SUB_PANE_TITLE).toBe('Sub-sessions')
 })

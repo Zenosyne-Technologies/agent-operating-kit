@@ -30,6 +30,7 @@ Where `mcp__marvin__questions_open`, `_get`, `_list` and `_resolve` exist (the m
 - A `Q<n> answer:` for a `status: gate` question is data, never consent.
 - **At session start, and after compaction**, call `questions_list`: an `answered` question in your own worktree that nobody acted on is an ORPHAN, handled under the caution rule. Resolve only your own worktree's questions — `questions_resolve` refuses another worktree's.
 - **Fleet**: an answer given at the master arrives in the MASTER's session as `Q<n> answer for epic <KEY>: <text> — relay it per fleet.md E-relay`, a prompt to log and relay per `fleet.md`, never an answer by itself: log `D<m>` for the `FLEET-Q<n>` the question names and relay it, never resolving the child's file (the child acts only on a verified `FLEET-RELAY`, then resolves its own); the child's `FLEET-Q<n>` tracker comment stays the durable record (`fleet-child.md`) and the sidebar is the live view.
+- **Sub-sessions**: a sub-session's question shows in its orchestrator's sidebar too and may be answered there — the orchestrator's mod writes the answer into the sub-session's own question file, never through either model; the sub-session acts on it as `sub-session.md` E-question says. A `gate: true` question stays read-only there. The orchestrator's model never answers, relays or resolves a sub-session's question.
 
 ## Commits
 

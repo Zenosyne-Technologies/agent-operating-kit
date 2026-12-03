@@ -38,6 +38,8 @@ jobs:
         run: bash scripts/test-brief-lint.sh
       - name: Run Docker lint tests
         run: bash scripts/test-docker-lint.sh
+      - name: Run resource gate tests
+        run: bash scripts/test-resource-gate.sh
       - name: Run ticket lint tests
         run: bash scripts/test-ticket-lint.sh
       - name: Run style-plugin finder tests

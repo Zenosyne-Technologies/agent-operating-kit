@@ -68,6 +68,8 @@ mk_project() {  # mk_project <dir> [soft] [hard] [window] [fleet role: child|mas
   case "${5:-}" in
     child)  printf 'role=child\nepic=ABC-12\n' > "$1/.git/marvin-fleet" ;;
     master) printf 'role=master\n' > "$1/.git/marvin-fleet" ;;
+    subchild)  printf 'role=child\nepic=ABC-12\nmode=sub\n' > "$1/.git/marvin-fleet" ;;
+    submaster) printf 'role=master\nmode=sub\n' > "$1/.git/marvin-fleet" ;;
   esac
 }
 # run <hook> <project_dir> <event> <transcript> [extra_json_fields after cwd] [json_fields before hook_event_name]
@@ -326,6 +328,30 @@ assert_count "successor due" 1; assert_out "compaction cap reached (3 of 3)"; as
 tfleet "$T" 2 895 910; runenv DISABLE_AUTO_COMPACT=1 "$PC" PostToolUse "$T"; assert_is "$(expect PostToolUse 910 'at 91% of the 1000k context window' "$X3")"
 tfleet "$T" 3 690 750; runenv DISABLE_AUTO_COMPACT=1 "$PC" PostToolUse "$T"; assert_out "$X2"; assert_lacks "successor due"
 tfleet "$T" 3 895 910; runenv DISABLE_AUTO_COMPACT=1 "$PM" PostToolUse "$T"; assert_out "$X3"; assert_lacks "successor due"
+
+hd "SF1 sub child successor"
+PSC="$WORK/proj-subchild"; mk_project "$PSC" "" "" "" subchild
+PSM="$WORK/proj-submaster"; mk_project "$PSM" "" "" "" submaster
+tfleet "$T" 3 930 950; run "$HOOK" "$PSC" PostToolUse "$T"; assert_rc0; assert_json
+assert_out "write the handoff to the unit issue, reach a clean logical break, and end your turn with \\\"SUB ABC-12 successor: compaction cap reached (3 of 3)\\\". Rules: .marvin/agents/sub-session.md"
+assert_lacks "FLEET"; assert_lacks "epic issue"; assert_lacks "fleet-child.md"
+
+hd "SF2 sub child rest point and wind-down"
+tfleet "$T" 0 930 950; run "$HOOK" "$PSC" PostToolUse "$T"; assert_json
+assert_out "write the handoff to the unit issue and reach a clean logical break"; assert_out "Rules: .marvin/agents/sub-session.md"; assert_lacks "epic issue"
+transcript "$T" 850 920; run "$HOOK" "$PSC" PostToolUse "$T"
+assert_out "wait on the architect or the orchestrator (a question, cross or blocked doorbell). Rules: .marvin/agents/sub-session.md"; assert_lacks "master"
+
+hd "SF3 sub master rest point"
+tfleet "$T" 0 930 950; run "$HOOK" "$PSM" PostToolUse "$T"; assert_json
+assert_out "never hand off while a sub-session runs (a fresh orchestrator only when none runs). Rules: .marvin/agents/sub-sessions.md"; assert_lacks "fleet.md"; assert_lacks "successor due"
+
+hd "SF4 fleet texts byte-identical with no mode line (F1-F12 unchanged)"
+tfleet "$T" 3 930 950; run "$HOOK" "$PC" PostToolUse "$T"
+assert_out "\\\"FLEET ABC-12 successor: compaction cap reached (3 of 3)\\\". Rules: .marvin/agents/fleet-child.md"; assert_lacks "SUB "; assert_lacks "unit issue"
+tfleet "$T" 0 930 950; run "$HOOK" "$PM" PostToolUse "$T"; assert_out "never hand off while a child runs (a fresh master only at a fleet edge). Rules: .marvin/agents/fleet.md"
+printf 'role=child\nepic=ABC-12\nmode=Sub\n' > "$PC/.git/marvin-fleet"; tfleet "$T" 3 930 950; run "$HOOK" "$PC" PostToolUse "$T"; assert_out "FLEET ABC-12 successor"
+printf 'role=child\nepic=ABC-12\n' > "$PC/.git/marvin-fleet"
 
 # ── mutations: revert one line of the hook or the lib in a copy; the fixture's output must then change ─
 LIB="$SCRIPT_DIR/lib/marvin-hook-lib.sh"

@@ -1378,19 +1378,19 @@ grep -Fq 'class="gallery"' "$MR/docs/mods/index.html" && bad "the real Mods page
 grep -Fq 'href="../mods/index.html"' "$MR/docs/index.html" 2>/dev/null; grep -Fq 'mods/index.html' "$MR/docs/index.html" && ok "the tree links Mods" || bad "tree lacks Mods"
 
 # ---------------------------------------------------------------- concept pages (AOS-306)
-# The six Concepts pages are hand bodies in site/concepts/. Every tiered node in a diagram carries data-tier and a
+# The Concepts pages are hand bodies in site/concepts/. Every tiered node in a diagram carries data-tier and a
 # mono tier chip (tier is never colour alone), the persona inspector reads #marvin-data (no model typed by hand), the
 # old single page's anchors redirect from the root, the sidebar lists the current concept page's h2s (so the
 # scroll-spy has targets), and every Around-the-loop card cites its guide on the Reference page.
-CONCEPTS="lifecycle sizing escalation around-the-loop fleet codeguard"
+CONCEPTS="lifecycle sizing escalation around-the-loop fleet sub-sessions resource-gate codeguard"
 hd "concepts: pages"
-python3 - "$ROOT/site/pages.json" <<'PY' && ok "the seven concept pages are registered in order, hand-written" || bad "concept registry entries"
+python3 - "$ROOT/site/pages.json" <<'PY' && ok "the nine concept pages are registered in order, hand-written" || bad "concept registry entries"
 import json, sys
-want = ["concepts/lifecycle.html", "concepts/sizing.html", "concepts/escalation.html", "concepts/around-the-loop.html", "concepts/fleet.html", "concepts/codeguard.html", "concepts/agentic-security.html"]
+want = ["concepts/lifecycle.html", "concepts/sizing.html", "concepts/escalation.html", "concepts/around-the-loop.html", "concepts/fleet.html", "concepts/sub-sessions.html", "concepts/resource-gate.html", "concepts/codeguard.html", "concepts/agentic-security.html"]
 e = sorted((p for p in json.load(open(sys.argv[1])) if p["section"] == "concepts"), key=lambda p: p["order"])
 assert [p["path"] for p in e] == want, [p["path"] for p in e]
 assert all(p["source"] == "hand" and "feature" not in p for p in e), e
-assert len({p["order"] for p in e}) == 7, "orders must be distinct"
+assert len({p["order"] for p in e}) == len(want), "orders must be distinct"
 PY
 for c in $CONCEPTS; do
   [ -f "$ROOT/site/concepts/$c.html" ] && ok "site/concepts/$c.html exists" || bad "site/concepts/$c.html missing"

@@ -11,6 +11,8 @@
   {"path": "concepts/escalation.html", "title": "Escalation", "section": "concepts", "order": 30, "source": "hand"},
   {"path": "concepts/around-the-loop.html", "title": "Around the loop", "section": "concepts", "order": 40, "source": "hand"},
   {"path": "concepts/fleet.html", "title": "Fleet mode", "section": "concepts", "order": 50, "source": "hand"},
+  {"path": "concepts/sub-sessions.html", "title": "Sub-sessions", "section": "concepts", "order": 55, "source": "hand"},
+  {"path": "concepts/resource-gate.html", "title": "Resource gate", "section": "concepts", "order": 57, "source": "hand"},
   {"path": "concepts/codeguard.html", "title": "CodeGuard rules", "section": "concepts", "order": 60, "source": "hand"},
   {"path": "concepts/agentic-security.html", "title": "Agentic security", "section": "concepts", "order": 70, "source": "hand"},
   {"path": "settings", "title": "Settings", "section": "reference", "order": 10, "source": "generated:settings"},

@@ -8,7 +8,8 @@
 # directive to Read it — where marvin's hooks module runs, the core is a system-prompt section on
 # every turn instead and this hook prints none of it (section 6) — and (c) injects the short
 # user-update format rules (hooks/user-update-rules.txt) unless the project's effective
-# outputStyle is Marvin's own, which carries the same block.
+# outputStyle is Marvin's own, which carries the same block, and (d) prints the plugin's resource-gate path in
+# one constant-shape line (section 5a), the path the guides send agents to.
 #
 # Contract: never writes a file, never blocks a session, always exits 0 — including when
 # .marvin is absent, plugin.json is missing, or PROJECT-INFO.md is unreadable or hostile.
@@ -113,8 +114,9 @@ project_info="$marvin_dir/PROJECT-INFO.md"
 if [ ! -L "$project_info" ] && [ -f "$project_info" ]; then
   # Only the YAML frontmatter — between the first two literal "---" lines — is trusted; a
   # "kit_version:" string appearing later in the document body must never be read as the value.
-  # The read is bounded two ways: at most the first 40 lines (a hostile file with a huge body and
-  # no closing "---" must not stream unbounded content into a shell variable), and time-bounded
+  # The read is bounded three ways: at most the first 16 KiB and 200 lines — the whole frontmatter
+  # block up to its closing "---", as the hook library's mh_frontmatter reads it (a hostile file with a
+  # huge body and no closing "---" must not stream unbounded content into a shell variable) — and time-bounded
   # against TOCTOU — the -f check above and the open below are two different moments, and a FIFO
   # swapped in between them must not block the hook. Same choice as the stdin read above: prefer
   # timeout(1) when present. Fallback (macOS bash 3.2, no timeout(1) on PATH, exercised here):
@@ -123,8 +125,9 @@ if [ ! -L "$project_info" ] && [ -f "$project_info" ]; then
   # uses.
   frontmatter=""
   if command -v timeout >/dev/null 2>&1; then
-    frontmatter=$(timeout 2 head -n 40 -- "$project_info" 2>/dev/null \
-      | awk '{ sub(/\r$/, "") } NR==1 && $0=="---" { f=1; next } f && $0=="---" { exit } f')
+    # awk reads all head passes (it never exits early), so head never writes into a closed pipe
+    frontmatter=$(timeout 2 head -c 16384 -- "$project_info" 2>/dev/null \
+      | awk '{ sub(/\r$/, "") } d || NR > 200 { next } NR==1 && $0=="---" { f=1; next } f && $0=="---" { d=1; next } f')
   elif [ -f "$project_info" ] && { exec 3<"$project_info"; } 2>/dev/null; then
     # Read-only open only, never `<>`: a read-write open can create a file (O_CREAT) if a symlink
     # is swapped in, which would break the hook's never-writes contract. The regular-file re-check
@@ -132,13 +135,15 @@ if [ ! -L "$project_info" ] && [ -f "$project_info" ]; then
     # process and is bounded by the host's hook timeout (sev4, accepted).
     # `-n 200` caps a single read at 200 bytes even short of a newline: bash's `read -t` reads a
     # byte at a time (to support the timeout/select), so one real line of ~1,000,000 bytes with no
-    # newline costs ~1,000,000 syscalls (seconds) even though the line count is bounded to 40. A
+    # newline costs ~1,000,000 syscalls (seconds) even though the line count is bounded to 200. A
     # line this long is never a real "kit_version:" value, so truncating it is safe — worst case
     # it is later rejected by is_semver, same as today.
     line_no=0
     in_fm=0
-    while [ "$line_no" -lt 40 ] && IFS= read -r -t 2 -u 3 -n 200 line; do
+    fm_bytes=0
+    while [ "$line_no" -lt 200 ] && [ "$fm_bytes" -lt 16384 ] && IFS= read -r -t 2 -u 3 -n 200 line; do
       line_no=$((line_no + 1))
+      fm_bytes=$((fm_bytes + ${#line} + 1))
       line="${line%$'\r'}"
       if [ "$line_no" -eq 1 ]; then
         [ "$line" = "---" ] || break
@@ -181,6 +186,18 @@ fi
 if [ -n "$status" ]; then
   printf '%s\n\n' "$status"
 fi
+
+# ── 5a. the resource gate's path (AOS-386): templates cannot name the plugin's folder, so the guides send agents
+# to this one line — `Resource gate: bash '<abs>/marvin-resource-gate.sh'`, the plugin's own script beside this
+# hook, single-quoted, as the gate hook's hold text gives it. Constant shape; nothing from the project. Printed only
+# when that script is a file and its absolute path holds no single quote and no control character (which the
+# quoting could not carry).
+gate_dir=$(cd "$(dirname "$0")" 2>/dev/null && pwd) || gate_dir=""
+gate_path="$gate_dir/marvin-resource-gate.sh"
+gate_safe=$(printf '%s' "$gate_path" | LC_ALL=C tr -d "\\000-\\037\\177'")
+case "$gate_dir" in
+  /*) if [ "$gate_safe" = "$gate_path" ] && [ -f "$gate_path" ]; then printf "Resource gate: bash '%s'\n\n" "$gate_path"; fi ;;
+esac
 
 # ── 5b. the kit integrity manifest (AOS-353): one advisory line, never a block ───────────────
 # scripts/marvin-kit-manifest.sh check compares the kit-owned files (.marvin/CLAUDE.marvin.md,

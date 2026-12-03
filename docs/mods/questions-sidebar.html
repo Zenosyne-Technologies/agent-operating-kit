@@ -21,10 +21,10 @@
 <nav aria-label="Contents">
 <ul class="tree">
 <li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
-<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li><li><a href="../concepts/agentic-security.html">Agentic security</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/sub-sessions.html">Sub-sessions</a></li><li><a href="../concepts/resource-gate.html">Resource gate</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li><li><a href="../concepts/agentic-security.html">Agentic security</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
-<li class="tree__section is-current"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html" aria-current="page">Questions sidebar</a><ul class="tree__headings"><li><a href="#pane">The pane</a></li><li><a href="#band">The band</a></li><li><a href="#widget">The widget</a></li><li><a href="#answer">Answering</a></li><li><a href="#fallback">Where it doesn't load</a></li></ul></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li><li><a href="../mods/token-telemetry.html">Token telemetry</a></li></ul></li>
-<li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.49.0.html">v0.49.0</a></li><li><a href="../releases/v0.48.0.html">v0.48.0</a></li><li><a href="../releases/v0.47.0.html">v0.47.0</a></li><li><a href="../releases/v0.46.1.html">v0.46.1</a></li><li><a href="../releases/v0.46.0.html">v0.46.0</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html" aria-current="page">Questions sidebar</a><ul class="tree__headings"><li><a href="#pane">The pane</a></li><li><a href="#band">The band</a></li><li><a href="#widget">The widget</a></li><li><a href="#answer">Answering</a></li><li><a href="#sub-sessions">Sub-sessions</a></li><li><a href="#fallback">Where it doesn't load</a></li><li><a href="#see-it-in-claude-code">See it in Claude Code</a></li></ul></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li><li><a href="../mods/token-telemetry.html">Token telemetry</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.50.0.html">v0.50.0</a></li><li><a href="../releases/v0.49.0.html">v0.49.0</a></li><li><a href="../releases/v0.48.0.html">v0.48.0</a></li><li><a href="../releases/v0.47.0.html">v0.47.0</a></li><li><a href="../releases/v0.46.1.html">v0.46.1</a></li></ul></li>
 </ul>
 </nav>
 </details>
@@ -100,9 +100,53 @@
 <li id="gates"><strong>Consent gates are read-only.</strong> Answer them in the question prompt; a pane answer is never consent.</li>
 </ul>
 
+<h2 id="sub-sessions">Sub-sessions</h2>
+<div class="diagram diagram--mid">
+<svg viewBox="0 0 900 150" role="img" aria-label="A sub-session's question answered from the orchestrator: you answer in the orchestrator's pane; its mod saves the answer into the question's file in the sub-session's worktree; the sub-session's own sidebar picks it up once and sends Q-number answer in that session; Marvin there checks the file before acting">
+<defs>
+  <marker id="qsI" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah-ink"/></marker>
+</defs>
+<rect class="static" x="10" y="16" width="200" height="104" rx="8"/>
+<text class="ttl" x="24" y="40">You</text>
+<text class="ds" x="24" y="62">Answer in the</text>
+<text class="ds" x="24" y="79">orchestrator's pane.</text>
+<rect class="static" x="240" y="16" width="200" height="104" rx="8"/>
+<text class="ttl" x="254" y="40">Saved</text>
+<text class="ds" x="254" y="62">Into the question's file</text>
+<text class="ds" x="254" y="79">in the unit's worktree,</text>
+<text class="ds" x="254" y="96">by the mod, not a model.</text>
+<rect class="static" x="470" y="16" width="200" height="104" rx="8"/>
+<text class="ttl" x="484" y="40">Picked up</text>
+<text class="ds" x="484" y="62">The sub-session's own</text>
+<text class="ds" x="484" y="79">sidebar sends it, once.</text>
+<rect class="done" x="700" y="16" width="190" height="104" rx="8"/>
+<text class="ttl" x="714" y="40">Sub-session</text>
+<text class="mdl" x="714" y="62">Q&lt;n&gt; answer: &lt;text&gt;</text>
+<text class="ds" x="714" y="83">Checks the file, then</text>
+<text class="ds" x="714" y="100">acts on it.</text>
+<path class="gate" d="M210 68H236" marker-end="url(#qsI)"/>
+<path class="gate" d="M440 68H466" marker-end="url(#qsI)"/>
+<path class="gate" d="M670 68H696" marker-end="url(#qsI)"/>
+</svg>
+</div>
+<figure class="shot" id="questions-sidebar-subsession-answer-inline"><a class="shot__open" href="#questions-sidebar-subsession-answer"><img loading="lazy" src="../images/questions-sidebar/subsession-answer.png" width="470" height="200" alt="A sub-session&#x27;s question answered from the orchestrator&#x27;s Questions pane (marvin v0.50.0); the sub-session&#x27;s own mod picks the answer up."></a><figcaption>A sub-session&#x27;s question answered from the orchestrator&#x27;s Questions pane (marvin v0.50.0); the sub-session&#x27;s own mod picks the answer up.</figcaption></figure>
+<ul>
+<li>An orchestrator running <a href="../concepts/sub-sessions.html">sub-sessions</a> lists every unit's questions in its own pane, grouped under the unit.</li>
+<li>Answer there or in the sub-session's own sidebar. In the orchestrator the pane says <em>answer saved for its sub-session, which picks it up</em>.</li>
+<li>No text travels between the sessions. The sub-session acts only once its own read shows the file trusted, answered, with that same text.</li>
+<li>A pane answer and a reload never send it twice.</li>
+<li>A consent gate stays read-only in the orchestrator. Answer it in the sub-session's question prompt.</li>
+</ul>
+
 <h2 id="fallback">Where it doesn't load</h2>
 <p>Codex, an older Claude Code and plugin-less installs have no mods. Marvin then lists open questions in the chat, ending <code>(questions sidebar unavailable)</code>.</p>
 <p class="hint" id="guides">Details: <a href="../reference.html#questions"><code>questions.md</code></a>, <a href="../reference.html#user-updates"><code>user-updates.md</code></a>, <a href="../reference.html#fleet"><code>fleet.md</code></a>. The flow is drawn on <a href="../concepts/around-the-loop.html#questions-flow">Around the loop</a>.</p>
+<section class="shots">
+<h2 id="see-it-in-claude-code">See it in Claude Code</h2>
+<div class="gallery" id="g-questions-sidebar">
+<figure class="shot" id="questions-sidebar-subsession-answer"><a class="shot__open" href="#questions-sidebar-subsession-answer"><img loading="lazy" src="../images/questions-sidebar/subsession-answer.png" width="470" height="200" alt="A sub-session&#x27;s question answered from the orchestrator&#x27;s Questions pane (marvin v0.50.0); the sub-session&#x27;s own mod picks the answer up."></a><figcaption>A sub-session&#x27;s question answered from the orchestrator&#x27;s Questions pane (marvin v0.50.0); the sub-session&#x27;s own mod picks the answer up.</figcaption><a class="shot__close" href="#g-questions-sidebar">Close</a></figure>
+</div>
+</section>
 
 </main>
 </div>

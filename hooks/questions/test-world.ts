@@ -5,6 +5,7 @@
 // The hooks module never imports this file.
 import type { On } from 'claude-code'
 
+import type { SubmitResult } from './route'
 import type { Host } from './store'
 
 type Ran = { exitCode: number; stdout: string; stderr: string; isStdoutTruncated: boolean; isStderrTruncated: boolean }
@@ -39,12 +40,35 @@ export class World {
   sendResult: unknown = { isDelivered: true }
   /** Makes `$.prompt.submit` reject, as a final delivery failure would. */
   submitFails = false
+  /** What `$.prompt.submit` resolves to: `{ drop: '…' }` is a prompt that did not enter. */
+  submitResult: unknown = { turnId: 't1' }
   /** Runs just before `ln` claims a target: a second writer winning the race. */
   onLink?: (target: string) => void
 
   constructor(worktrees: string[] = ['/repo/main'], current?: string) {
     this.worktrees = worktrees
     this.current = current ?? worktrees[0]!
+  }
+
+  /**
+   * A second session on the same machine: the same repository (files, links, git dirs, index) and the
+   * same plugin store (so the same fingerprint key), in its own worktree, with its own session id, prompt
+   * and record of what it ran and wrote.
+   */
+  session(current: string, sessionId: string): World {
+    const other = new World(this.worktrees, current)
+    Object.assign(other, {
+      files: this.files,
+      links: this.links,
+      realPaths: this.realPaths,
+      gitDirs: this.gitDirs,
+      tracked: this.tracked,
+      head: this.head,
+      storeData: this.storeData,
+      now: this.now,
+      sessionId,
+    })
+    return other
   }
 
   /** The git common dir every worktree shares (the main worktree's `.git`). */
@@ -196,7 +220,7 @@ export class World {
   }
 
   /** The same world as the `$` the store's functions take. */
-  host(): Host & { prompt: { submit: (input: { text: string; asUser?: true }) => Promise<unknown> } } {
+  host(): Host & { prompt: { submit: (input: { text: string; asUser?: true }) => Promise<SubmitResult> } } {
     const host = {
       fs: {
         read: async (path: string) => this.read(path),
@@ -222,7 +246,7 @@ export class World {
         submit: async (input: { text: string; asUser?: true }) => {
           if (this.submitFails) throw new Error('submit failed')
           this.submits.push(input)
-          return { turnId: 't1' }
+          return this.submitResult
         },
       },
       clock: { now: async () => this.now },

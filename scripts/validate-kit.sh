@@ -242,7 +242,7 @@ grep -qF 'hooks/user-update-rules.txt' scripts/marvin-session-start.sh || ss="$s
 [ -z "$ss" ] && pass style-sync || fail style-sync "$ss"
 
 # ── 18. hooks-registered: every hook script runs under its event in hooks/hooks.json, the sub-agent
-# hooks scoped to the marvin:* personas, the brief lint to the Agent tool, the Docker lint to Bash, the
+# hooks scoped to the marvin:* personas, the brief lint to the Agent tool, the Docker lint and the resource gate to Bash, the
 # ticket lint to the tracker-write tools and the persona scope hook to the write, Bash and read tools
 IFS= read -r -d '' HR_PY <<'PY' || true
 import json
@@ -250,9 +250,9 @@ want = {"SessionStart": ["marvin-session-start.sh", "marvin-worktree-sweep.sh", 
         "PostToolUse": ["marvin-context-budget.sh", "marvin-runs-sync.sh --post-tool"],
         "UserPromptSubmit": ["marvin-context-budget.sh", "marvin-update-gate.sh"],
         "Stop": ["marvin-update-gate.sh", "marvin-runs-sync.sh --stop"], "SubagentStart": ["marvin-subagent-rules.sh"],
-        "SubagentStop": ["marvin-subagent-gate.sh", "marvin-worktree-mark.sh", "marvin-runs-sync.sh --subagent-stop"], "PreToolUse": ["marvin-brief-lint.sh", "marvin-docker-lint.sh", "marvin-ticket-lint.sh", "marvin-persona-scope.sh"]}
+        "SubagentStop": ["marvin-subagent-gate.sh", "marvin-worktree-mark.sh", "marvin-runs-sync.sh --subagent-stop"], "PreToolUse": ["marvin-brief-lint.sh", "marvin-docker-lint.sh", "marvin-resource-gate.sh hook", "marvin-ticket-lint.sh", "marvin-persona-scope.sh"]}
 matcher = {"SubagentStart": "^marvin:", "SubagentStop": "^marvin:", "marvin-brief-lint.sh": "Agent|Task",
-           "marvin-docker-lint.sh": "Bash", "marvin-runs-sync.sh --post-tool": "Write|Edit|MultiEdit",
+           "marvin-docker-lint.sh": "Bash", "marvin-resource-gate.sh hook": "Bash", "marvin-runs-sync.sh --post-tool": "Write|Edit|MultiEdit",
            "marvin-ticket-lint.sh": "^mcp__.*__(createJiraIssue|editJiraIssue|save_issue|create_issue|update_issue|issue_write)$|^Bash$|^Write$",
            "marvin-persona-scope.sh": "Write|Edit|MultiEdit|NotebookEdit|Bash|Read|Grep|Glob"}
 h = json.load(open("hooks/hooks.json"))["hooks"]

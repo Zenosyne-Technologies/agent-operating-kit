@@ -129,6 +129,26 @@ F mh_fm_value "$FM" c; eq "x#y"
 F mh_fm_value "$FM" d; eq ""
 F mh_fm_value "$FM" e; eq "plain"
 
+hd "L13 mh_frontmatter: the whole block up to its closing ---, bounded (200 lines, 16 KiB)"
+fmfile() {  # fmfile <dir> <padding lines> <key line> — PROJECT-INFO with the key after the padding, a body key after ---
+  mkdir -p "$1/.marvin"
+  { printf -- '---\n'; i=0; while [ "$i" -lt "$2" ]; do printf 'pad_%s: x\n' "$i"; i=$((i+1)); done
+    printf '%s\n---\nresource_gate: body\n' "$3"; } > "$1/.marvin/PROJECT-INFO.md"
+}
+fmval() { OUT=$( ( . "$LIBUSE"; fm=$(mh_frontmatter "$1") || fm=""; mh_fm_value "$fm" "$2" ) 2>&1); RC=$?; }
+fmfile "$WORK/fm45" 43 'resource_free_min_pct: 8'   # the key on line 45, past the old 40-line cap
+fmval "$WORK/fm45" resource_free_min_pct; eq "8"
+fmval "$WORK/fm45" resource_gate; eq ""            # the body's key is not frontmatter
+fmfile "$WORK/fm200" 198 'resource_gate: off'; fmval "$WORK/fm200" resource_gate; eq "off"     # line 200: inside
+fmfile "$WORK/fm201" 199 'resource_gate: off'; fmval "$WORK/fm201" resource_gate; eq ""        # line 201: past the bound
+mkdir -p "$WORK/fmbig/.marvin"
+{ printf -- '---\n'; i=0; while [ "$i" -lt 120 ]; do printf 'pad_%s: %0200d\n' "$i" 0; i=$((i+1)); done
+  printf 'resource_gate: off\n---\n'; } > "$WORK/fmbig/.marvin/PROJECT-INFO.md"
+fmval "$WORK/fmbig" resource_gate; eq ""          # past 16 KiB
+printf 'title\n---\nresource_gate: off\n---\n' > "$WORK/fmbig/.marvin/PROJECT-INFO.md"
+fmval "$WORK/fmbig" resource_gate; eq ""          # no opening --- on line 1: no frontmatter
+OUT=$( (set -o pipefail; trap '' PIPE; . "$LIBUSE"; mh_frontmatter "$WORK/fm45" >/dev/null; echo "rc=$?") 2>&1); eq "rc=0"
+
 hd "L8 mh_path: one comparable form for Windows spellings; POSIX paths pass through"
 F mh_path 'C:\Work\a b\r'; rc 0; eq "/c/Work/a b/r"
 F mh_path 'C:/Work/x'; rc 0; eq "/c/Work/x"
@@ -256,6 +276,18 @@ hd "F4 an unknown role or an empty marker is empty output"
 mkrepo "$WORK/f4"; printf 'role=admiral\nepic=ABC-12\n' > "$(gdir "$WORK/f4")/marvin-fleet"
 fleet "$WORK/f4"; rc 0; eq "||"
 : > "$(gdir "$WORK/f4")/marvin-fleet"; fleet "$WORK/f4"; rc 0; eq "||"
+
+hd "S1 mode: sub line sets MH_FLEET_MODE=sub; absent, or any other spelling, is fleet; no role is empty"
+fmode() { OUT=$( ( . "$LIBUSE"; mh_fleet_role "$1" >/dev/null; printf '%s|%s' "$MH_FLEET_ROLE" "$MH_FLEET_MODE" ) 2>&1 ); }
+mkrepo "$WORK/s1"; printf 'role=child\nepic=ABC-12\nmode=sub\n' > "$(gdir "$WORK/s1")/marvin-fleet"
+fmode "$WORK/s1"; eq "child|sub"
+printf 'role=master\nmode=sub\n' > "$(gdir "$WORK/s1")/marvin-fleet"; fmode "$WORK/s1"; eq "master|sub"
+printf 'role=child\nepic=ABC-12\n' > "$(gdir "$WORK/s1")/marvin-fleet"; fmode "$WORK/s1"; eq "child|fleet"
+printf 'role=child\nmode=Sub\n' > "$(gdir "$WORK/s1")/marvin-fleet"; fmode "$WORK/s1"; eq "child|fleet"
+printf 'role=child\nmode = sub\n' > "$(gdir "$WORK/s1")/marvin-fleet"; fmode "$WORK/s1"; eq "child|fleet"
+printf 'mode=sub\n' > "$(gdir "$WORK/s1")/marvin-fleet"; fmode "$WORK/s1"; eq "|"
+printf 'role=child\nmode=sub\n' > "$(gdir "$WORK/s1")/marvin-fleet"
+OUT=$( ( . "$LIBUSE"; mh_fleet_role "$WORK/s1" >/dev/null; mh_fleet_role "$WORK/f2" >/dev/null; printf '%s|%s' "$MH_FLEET_ROLE" "$MH_FLEET_MODE" ) 2>&1 ); eq "|"
 
 hd "F1c every malformed epic key leaves the child role with no epic — one repo per input"
 _n=0; for _e in 'ABC' 'ABC-' '-12' '1ABC-12' 'ABC-12 x' 'AB_C-12' 'ABC-1-2' ''; do
@@ -393,6 +425,9 @@ f_skip()  { J '{"t":"a\"b","k":"v"}' get k; }
 f_win()   { OUT=$(CLAUDE_CODE_AUTO_COMPACT_WINDOW=500000 probe "context_window_ktokens: 300"); RC=0; }
 f_deep()  { J "$deep" get "$dpath"; }
 f_cmt()   { F mh_fm_value "update_gate: block   # strict" update_gate; }
+f_fm45()  { fmval "$WORK/fm45" resource_free_min_pct; }
+hd "ML28 frontmatter read capped at 40 lines again — L13 must catch it"
+mutlib fmcap 'MH_FM_LINES=200; MH_FM_BYTES=16384' 'MH_FM_LINES=40; MH_FM_BYTES=16384' f_fm45
 hd "ML1 surrogate-pair combining removed — J2 must catch it"
 mutlib sur '    if (b >= 56320 && b <= 57343) { pos += 6; a = 65536 + (a - 55296) * 1024 + (b - 56320) }' '    b = b' f_sur
 hd "ML2 escape skipping in skipped strings broken — J5 must catch it"
@@ -413,7 +448,7 @@ f_fpct()  { fprobe "fleet_restart_max_pct: 100"; }
 hd "ML7 symlink guard on the fleet marker removed — F3 must catch it"
 mutlib fsym '  [ ! -L "$mk" ] && [ -f "$mk" ] || return 0' '  [ -f "$mk" ] || return 0' f_fsym
 hd "ML8 role allow-list opened to any value — F4 must catch it"
-mutlib frole '    master) MH_FLEET_ROLE=master; echo master ;;' '    ?*) MH_FLEET_ROLE=$role; echo "$role" ;;' f_frole
+mutlib frole '    master) MH_FLEET_ROLE=master; MH_FLEET_MODE=$mode; echo master ;;' '    ?*) MH_FLEET_ROLE=$role; echo "$role" ;;' f_frole
 f_fnogit() { fleet "$WORK/f5"; }
 f_fnomk()  { fleet "$WORK/f2"; }
 f_fvar()   { printf 'role=child\nepic=ABC-12\n' > "$(gdir "$WORK/f1")/marvin-fleet"; fleet "$WORK/f1"; }
@@ -423,9 +458,12 @@ mutlib fnogit '  gd=$(git -C "$root" rev-parse --git-dir 2>/dev/null) || return 
 hd "ML12 no-marker guard returns 1 — F2 rc must catch it"
 mutlib fnomk '  [ ! -L "$mk" ] && [ -f "$mk" ] || return 0' '  [ ! -L "$mk" ] && [ -f "$mk" ] || return 1' f_fnomk
 hd "ML13 MH_FLEET_ROLE no longer set for a child — F1 must catch it"
-mutlib fvar '      MH_FLEET_ROLE=child; echo child ;;' '      echo child ;;' f_fvar
+mutlib fvar '      MH_FLEET_ROLE=child; MH_FLEET_MODE=$mode; echo child ;;' '      echo child ;;' f_fvar
 hd "ML14 globals no longer reset per call — F2b must catch it"
-mutlib freset '  MH_FLEET_ROLE=; MH_FLEET_EPIC=' '  :' f_freset
+mutlib freset '  MH_FLEET_ROLE=; MH_FLEET_EPIC=; MH_FLEET_MODE=' '  :' f_freset
+f_fmode() { printf 'role=child\nmode = sub\n' > "$(gdir "$WORK/s1")/marvin-fleet"; fmode "$WORK/s1"; }
+hd "ML15 mode=sub match loosened (spaces, case) — S1 must catch it"
+mutlib fmode "  mode=fleet; printf '%s\\n' \"\$body\" | grep -qx 'mode=sub' && mode=sub" "  mode=fleet; printf '%s\\n' \"\$body\" | grep -qiE 'mode *= *sub' && mode=sub" f_fmode
 hd "ML9 epic key shape check removed — F1 must catch it"
 mutlib fepic "      if printf '%s' \"\$epic\" | grep -Eq '^[A-Za-z][A-Za-z0-9]*-[0-9]+\$'; then MH_FLEET_EPIC=\$epic; fi" '      MH_FLEET_EPIC=$epic' f_fepic
 hd "ML10 restart-percentage upper bound removed — S2 must catch it"

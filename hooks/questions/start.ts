@@ -1,6 +1,7 @@
 // The plugin's one `session.start` hook (the engine takes one unmatched
 // session.start hook per plugin): the question tools, the session marker,
-// `/marvin-questions`, the first list for the pane and the band, then the
+// `/marvin-questions`, the first list for the pane and the band (in a
+// sub-session it starts, never awaits, a pickup of answers saved meanwhile), then the
 // persona registry (`marvin.personas`, hooks/progress/registry.ts; a reload runs
 // this hook again, so it is published again). Each step stands alone, so one that
 // fails never blocks the others or `next(e)`.

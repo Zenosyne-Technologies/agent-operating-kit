@@ -26,8 +26,8 @@ import type { EngineInterface, On, Timer } from 'claude-code'
 
 import type { QuestionsExpanded, QuestionsList, QuestionsRow } from '../../types'
 import { age, breadcrumbs, COLOR, isStale, LABEL, sortCards, stateOf, STORY, storyIndex, WEIGHT, type CardState } from './card'
-import { deliverAnswer, type RouteHost } from './route'
-import { fleetRole, listQuestionsStrict, markAnswered, readQuestion } from './store'
+import { deliverAnswer, pickUpAnswers, recordAnswered, serial, type RouteHost } from './route'
+import { currentRoot, fleetMarker, listQuestionsStrict, markAnswered, readQuestion, type Question } from './store'
 import { STORY_SIZE, storySvg } from './story'
 
 export const PANE = 'marvin-questions'
@@ -79,22 +79,21 @@ function syncBeat($: $, rows: readonly QuestionsRow[]): void {
 
 // ── answering ────────────────────────────────────────────────────────────────
 
-export type Answered = 'delivered' | 'gone' | 'gate' | 'untrusted' | 'refused' | 'failed'
+export type Answered = 'delivered' | 'sub' | 'gone' | 'gate' | 'untrusted' | 'refused' | 'failed'
 
 /**
  * Records the answer to Q<q> and delivers it. Re-reads the file first, so a
  * pane drawn before the question was resolved or answered delivers nothing
  * ('gone'); a gate, an untrusted file or a secret leaves the file as it was and
  * delivers nothing; a delivery that fails after the answer was saved is 'failed'.
+ * A sub-session's question, answered by its orchestrator, is only saved ('sub'):
+ * that sub-session's own mod picks it up and submits it there.
  */
 export async function answer($: RouteHost, q: number, text: string): Promise<Answered> {
-  const current = await readQuestion($, q)
-  if (current === null || current.status === 'answered') return 'gone'
-  const marked = await markAnswered($, q, text)
-  if (marked !== 'ok') return marked
+  const saved = await serial(() => save($, q, text))
+  if (typeof saved === 'string') return saved
   try {
-    await deliverAnswer($, current, text)
-    return 'delivered'
+    return (await deliverAnswer($, saved, text)) === 'sub' ? 'sub' : 'delivered'
   } catch {
     return 'failed'
   }
@@ -102,6 +101,7 @@ export async function answer($: RouteHost, q: number, text: string): Promise<Ans
 
 const SAID: Record<Answered, (q: number) => string> = {
   delivered: q => `Q${q}: answer sent to Marvin.`,
+  sub: q => `Q${q}: answer saved for its sub-session, which picks it up.`,
   gone: q => `Q${q} is already resolved; nothing was sent.`,
   gate: q => `Q${q} is a decision gate: answer in the question prompt.`,
   untrusted: q => `Q${q} was not opened here; it is read-only and nothing was sent.`,
@@ -115,7 +115,7 @@ async function send($: $, q: number, text: string): Promise<void> {
   let said: { q: number; text: string; tone: 'ok' | 'warn' }
   try {
     const out = await answer($, q, text)
-    said = { q, text: SAID[out](q), tone: out === 'delivered' ? 'ok' : 'warn' }
+    said = { q, text: SAID[out](q), tone: out === 'delivered' || out === 'sub' ? 'ok' : 'warn' }
     // A refused draft holds what looked like a secret: it is not kept on screen either.
     await update($, draft, () => null)
   } catch {
@@ -125,13 +125,39 @@ async function send($: $, q: number, text: string): Promise<void> {
   await refresh($)
 }
 
+/**
+ * The save of an answer, run under route.ts `serial`: re-reads Q<q>, records the
+ * answer, and for a question of this worktree records it as delivered with the
+ * save, so no pickup in this session (route.ts `pickUpAnswers`) sends it again.
+ * An orchestrator answering a sub-session's question only saves it: the
+ * sub-session's own mod picks it up from the file.
+ */
+async function save($: RouteHost, q: number, text: string): Promise<Question | 'gone' | 'gate' | 'untrusted' | 'refused'> {
+  const current = await readQuestion($, q)
+  if (current === null || current.status === 'answered') return 'gone'
+  const marked = await markAnswered($, q, text)
+  if (marked !== 'ok') return marked
+  if (current.worktree === (await currentRoot($).catch(() => undefined))) await recordAnswered($, q)
+  return current
+}
+
 // ── the list ─────────────────────────────────────────────────────────────────
 
-/** Re-reads the questions into the list atom; a failure keeps the last list and never throws. */
+/**
+ * Re-reads the questions into the list atom; a failure keeps the last list and
+ * never throws. In a sub-session (`role=child` + `mode=sub`) it also starts a
+ * pickup of the answers the orchestrator's pane saved here (each sent once), so
+ * every refresh, at session start, at a turn's end and on either poll, picks
+ * them up. The pickup is never awaited: a submit settles only when its prompt
+ * enters, and a session.start or turn.complete hook that waited on it could hang.
+ */
 export async function refresh($: $): Promise<void> {
   try {
     // Both throw when the listing fails (no work tree, the worktree list, the store), so the last list stays.
-    const isMaster = (await fleetRole($)) === 'master'
+    const marker = await fleetMarker($)
+    const isSub = marker.role === 'child' && marker.mode === 'sub'
+    if (isSub) void pickUpAnswers($)
+    const isMaster = marker.role === 'master'
     const rows: QuestionsRow[] = (await listQuestionsStrict($)).map(r => ({
       q: r.q,
       brief: r.brief,
@@ -148,6 +174,7 @@ export async function refresh($: $): Promise<void> {
     }))
     await update($, list, () => ({ isMaster, rows }))
     syncBeat($, rows)
+    syncPickup($, isSub && rows.some(r => stateOf(r) === 'waiting'))
     // The expanded detail follows its row: gone, it closes; answered or re-trusted, it shows so (no stale options).
     const open = await read($, expanded)
     const row = open === null ? undefined : rows.find(r => r.q === open.q)
@@ -219,6 +246,21 @@ export const withTitle = <E extends { id: string; title?: string }>(e: E): E =>
   typeof e.title !== 'string' || BLANK.test(e.title) || e.title === e.id ? { ...e, title: TITLE } : e
 
 let poll: Timer | undefined
+let picking: Timer | undefined
+
+/**
+ * Keeps a sub-session's pickup poll running exactly while one of its questions
+ * waits: every POLL_MS a refresh, which starts a pickup of what the
+ * orchestrator's pane saved here (route.ts `pickUpAnswers`). No text is sent to wake it.
+ */
+function syncPickup($: $, isWanted: boolean): void {
+  if (!isWanted) {
+    picking?.cancel()
+    picking = undefined
+    return
+  }
+  picking ??= $.clock.every(POLL_MS, () => void refresh($))
+}
 
 const stopPoll = () => {
   poll?.cancel()
