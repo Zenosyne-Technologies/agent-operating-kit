@@ -34,10 +34,11 @@ At level 3, say it plainly at the top of every reply until the user acts:
 
 - **Mid-epic → `/compact`.** Write the handoff FIRST, then ask the user to run `/compact`; compaction keeps the thread, and the handoff keeps what compaction would lose.
 - **At an epic or release edge → a fresh session**, with the one-line prompt that resumes.
+- **Sub-session mode on** (`sub-sessions.md` *When*): the next unit starts as a sub-session instead of a resume prompt.
 
 Without the plugin's hook, check at milestone close and act on the same table.
 
-A fleet child or master follows its guide's rest rule (`fleet-child.md`, `fleet.md`) instead of this level-3 nudge, and writes its handoff where its guide says; the hook emits the fleet messages.
+A fleet child or master, and a sub-session or its orchestrator while one runs, follows its guide's rest rule (`fleet-child.md`, `fleet.md`, `sub-session.md`, `sub-sessions.md`) instead of this level-3 nudge, and writes its handoff where its guide says; the hook emits the fleet and `SUB` messages.
 
 ## The handoff
 

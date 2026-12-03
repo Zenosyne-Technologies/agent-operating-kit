@@ -13,7 +13,7 @@ Fleet mode runs several epics at once: one child orchestrator per epic, and this
 ## Role and limits
 
 - Orchestrator tier at `medium` effort, like any orchestrator (`model-profile.md`). It plans, sequences and leases; its merge and release authority is `git-strategy.md`'s (fleet mode). It never briefs a builder and never reads code, task-level output or sub-agent detail. Every read is a micro-tier exact lookup (`marvin:ponytail`): the master stays the smallest context in the system.
-- At most `fleet_max_children` children at once (`.marvin/PROJECT-INFO.md`, default 3), local sessions only — a cloud session sends no notes back. A shared tracker only (Linear, Jira, GitHub): the Local tracker's issue files would ride each epic branch, unseen on `develop`. Depth two: a child never starts children.
+- At most `fleet_max_children` children at once (`.marvin/PROJECT-INFO.md`, default 3), local sessions only — a cloud session sends no notes back. A shared tracker only (Linear, Jira, GitHub): the Local tracker's issue files would ride each epic branch, unseen on `develop`. Depth two: a child never starts children. Exclusive with sub-session mode (`sub-sessions.md`): no fleet starts while its `mode=sub` marker stands. Every child, like any session, runs heavy work through `resource-gate.md`, and each child's worktree waits for its `check --new-worktree`.
 - Offer, never start: at milestone planning, when two or more epics have no dependency on each other, the tracker is shared (not Local) and the host can start child sessions, suggest `/marvin:fleet`. The architect starts it and approves the program plan.
 
 ## The program plan

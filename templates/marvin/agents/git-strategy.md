@@ -18,6 +18,7 @@ Everything about git is decided here. Another file may name a concrete INSTANCE 
 | `develop` | `main` | — | Integration. Every finished work item merges here and is pushed at once (`worktrees.md`) — in fleet mode a task merges into its epic branch (row below) and the epic merges here. |
 | `feature/<KEY>-<slug>` | `develop` | `develop` | ONE work item, and nothing else. |
 | `feature/<EPIC-KEY>-<slug>` (fleet mode) | `develop` | `develop` | ONE epic, run by a fleet child (`fleet-child.md`): its task branches are cut from it and merge back into it — never into `develop` — and die at that merge. |
+| `feature/<KEY>-<slug>` (sub-session) | `develop` | `develop` | ONE work unit, run by a sub-session (`sub-session.md`): its task branches are cut from it and merge back into it, as in the fleet row; the orchestrator merges it (`sub-sessions.md`). |
 | `release/<version>` | `develop` | `main` **and** `develop` | A frozen scope being stabilised: version bump, release note, fixes validation finds. No new scope. |
 | `hotfix/<version>` | `main` | `main` **and** `develop` | One urgent defect against the released state. |
 

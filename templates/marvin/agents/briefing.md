@@ -11,6 +11,7 @@ updated: {{INSTALL_DATE}}
 Every sub-agent brief includes, in this order:
 
 1. **Env preamble**: the project's shell prefix/env requirements, container naming + ports if used (remove containers when done).
+   Every build brief names the resource gate: heavy runs — tests, Docker builds or stacks — go through the plugin's `marvin-resource-gate.sh run -- <cmd>`, and its exit 75 is a wait, never a failure (`resource-gate.md`).
 2. **Exact scope**: file paths and *sections* to read — never "explore the repo". Scoped commands (per-package filters, targeted test files); full suite only for the agent that owns the whole tree at commit time.
 3. **DoD**: the task's definition of done, copied from the tracker issue — verifiable statements the agent works to; the FINAL MESSAGE reports the DoD met or missed within item 11's cap (a missed item is a finding line), per-item evidence in the run report.
 4. **Security surface**: the task's security-sensitive surfaces (auth, input-validation boundaries, data exposure, secrets touched, dependency changes), citing `security.md`; when `security_rules: codeguard`, it also names the CodeGuard rules per `codeguard.md` (or `CodeGuard: unavailable`); no secrets in code, commits, comments, or reports — ever.
