@@ -52,6 +52,9 @@ case "\$1" in
         *) o=""; for a in "\$@"; do case "\$a" in label=marvin.owner=*) o=\${a#label=marvin.owner=} ;; esac; done
            [ -n "\$o" ] && cat "\$D/psq-\$o" 2>/dev/null ;;
       esac; exit 0 ;;
+  compose) # a slow pull: with \$D/slowup present, up waits for \$D/upgo (bounded at 10 s)
+    case "\$*" in *" up"*) if [ -f "\$D/slowup" ]; then i=0; while [ ! -f "\$D/upgo" ] && [ \$i -lt 200 ]; do sleep 0.05; i=\$((i+1)); done; fi ;; esac
+    exit 0 ;;
 esac
 exit 0
 EOF
@@ -172,6 +175,19 @@ reset; mkdir -p "$G/queue"; OP=$(deadpid); : > "$G/queue/0000000000.$OP"
 gate "$PJ" run --wait 0 -- sh -c 'echo after-orphan'; rc 0; has "after-orphan"; has "orphan queue ticket (0000000000.$OP)"
 yes_ '[ ! -e "$G/queue/0000000000.$OP" ]' "the orphan ticket is gone"
 
+hd "run: a ticket that missed its heartbeat is an orphan, even with a live (reused) pid"
+HBCASE() { reset; mkdir -p "$G/queue"; : > "$G/queue/0000000000.$$"; touch -t 200001010000 "$G/queue/0000000000.$$"; }
+HBCASE; gate "$PJ" run --wait 0 -- sh -c 'echo after-silent'; rc 0; has "after-silent"; has "orphan queue ticket (0000000000.$$): it missed its heartbeat"
+yes_ '[ ! -e "$G/queue/0000000000.$$" ]' "the silent ticket is gone"
+reset; mkdir -p "$G/queue"; : > "$G/queue/0000000000.$$"   # a live pid with a fresh heartbeat still queues first
+gate "$PJ" run --wait 0 -- sh -c "touch '$WORK/ran'"; rc 75; has "QUEUED: position 2"; yes_ '[ ! -e "$WORK/ran" ]' "the command waited"
+reset; hold   # a waiting run keeps its own ticket fresh
+bg "$WT" "$WORK/hb.log" run --wait 20 -- true; W=$BG
+upto '[ -n "$(ls "$G/queue")" ]' || bad "the waiter never queued"
+for t in "$G"/queue/*; do touch -t 200001010000 "$t"; done; : > "$WORK/hbmark"; sleep 1
+upto '[ -n "$(find "$G/queue" -type f -newer "$WORK/hbmark")" ]' && ok "the waiter refreshed its ticket" || bad "no heartbeat"
+release; wait "$W" 2>/dev/null; RC=$?; rc 0
+
 hd "run: nested run with the holder token passes through"
 reset; gate "$PJ" run -- bash "$SCRIPT" run --wait 0 -- sh -c 'echo nested-ran; exit 4'; rc 4; has "nested-ran"
 
@@ -197,11 +213,40 @@ yes_ '[ ! -e "$G/stacks/1" ]' "slot released by the worktree's down"
 gate "$PJ" run --wait 0 -- docker run -d nginx; rc 0
 yes_ 'grep -qx "owner=main" "$G/stacks/1/holder"' "slot 1 now owned by main"
 
-hd "stack: no labelled container → stale, cleared"
+age_slot() {  # age_slot <n> — the slot's start= ten minutes back (past the grace period)
+  sed "s/^start=.*/start=$(( $(now) - 600 ))/" "$G/stacks/$1/holder" > "$WORK/slot.tmp" && mv "$WORK/slot.tmp" "$G/stacks/$1/holder"
+}
+hd "stack: no labelled container → stale, cleared (only once past the grace period)"
 reset; echo cid-wt1 > "$DK/psq-wt1"; gate "$WT" run -- docker compose up -d; rc 0
 rm -f "$DK/psq-wt1"
+gate "$PJ" run --wait 0 -- docker compose up --detach; rc 75; hasnt "cleared"
+yes_ 'grep -qx "owner=wt1" "$G/stacks/1/holder"' "a young slot is kept"
+age_slot 1
 gate "$PJ" run --wait 0 -- docker compose up --detach; rc 0; has "stack slot 1 (proj/wt1)"; has "cleared"
 yes_ 'grep -qx "owner=main" "$G/stacks/1/holder"' "slot 1 now owned by main"
+
+hd "stack: a slow up -d still running keeps its slot; a concurrent detached start waits"
+SLOWCASE() { reset; touch "$DK/slowup"   # no labelled container yet: the stub's up is still "pulling"
+  bg "$WT" "$WORK/up.log" run -- docker compose up -d; UP=$BG
+  upto '[ -f "$G/stacks/1/holder" ] && [ -f "$G/lock/holder" ]' || bad "the slow up never took its slots"; }
+SLOWCASE
+gate "$PJ" run --wait 0 -- docker run -d nginx; rc 75; line "QUEUED: position 1, holder proj/wt1/stack slot 1"; hasnt "cleared"
+age_slot 1   # past the grace period: only the live run-lock holder check keeps it now
+gate "$PJ" run --wait 0 -- docker run -d nginx; rc 75; hasnt "cleared"
+yes_ 'grep -qx "owner=wt1" "$G/stacks/1/holder"' "slot 1 still owned by wt1"
+yes_ '! grep -q "^run -d nginx" "$DK/log"' "the second start never ran"
+touch "$DK/upgo"; wait "$UP" 2>/dev/null; RC=$?; rc 0
+
+hd "meter: a container without a project label keeps its fields"
+reset; printf 'aaaaaaaaaaaa\t\twt1\t/x\n' > "$DK/ps-all"; printf 'aaaaaaaaaaaa\t2GiB / 7.7GiB\n' > "$DK/stats"
+gate "$PJ" status; rc 0; line "worktree: -/wt1 2048 MB 12% OVER"; hasnt "error"
+gate "$PJ" check; rc 0; line "OVER: -/wt1 at 12% of memory (budget 10%)"; hasnt "error"
+if command -v python3 >/dev/null 2>&1; then
+  V=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["worktrees"])' "$PJ/.git/marvin-resource.json" 2>&1)
+  yes_ '[ "$V" = "[{'"'"'project'"'"': '"'"'-'"'"', '"'"'owner'"'"': '"'"'wt1'"'"', '"'"'mb'"'"': 2048, '"'"'pct'"'"': 12, '"'"'over'"'"': True}]" ]' "snapshot parses, fields in place: $V"
+else
+  OUT=$(. "$LIB"; mh_get worktrees.0.mb < "$PJ/.git/marvin-resource.json"); line 2048
+fi
 
 hd "check: --new-worktree reserves the measured size"
 reset; gate "$PJ" check --new-worktree; rc 0
@@ -307,6 +352,21 @@ hd "mutation: the VM check dropped — 'docker vm below floor' must FAIL"
 if mutant vm '  if [ "$V_OK" = 1 ]; then vm_fits "$r" || return 1; fi' ':'; then
   VMCASE; GATE="$MUT" gate "$PJ" run --wait 0 -- sh -c "touch '$WORK/ran'"
   if [ "$RC" = 75 ]; then bad "mutation survived"; elif [ "$RC" = 0 ] && [ -e "$WORK/ran" ]; then ok "mutation caught (ran despite the VM)"; else bad "mutant crashed — harness is stale: $RC $OUT"; fi
+fi
+
+hd "mutation: the ticket heartbeat bound dropped — 'missed its heartbeat' must FAIL"
+if mutant heartbeat '      if ! alive "${b#*.}"; then why="its process is gone"; elif old "$f"; then why="it missed its heartbeat for over a minute"; fi' \
+  '      if ! alive "${b#*.}"; then why="its process is gone"; fi'; then
+  HBCASE; GATE="$MUT" gate "$PJ" run --wait 0 -- sh -c 'echo after-silent'
+  if [ "$RC" = 0 ]; then bad "mutation survived"; elif [ "$RC" = 75 ]; then ok "mutation caught (stuck behind the silent ticket)"; else bad "mutant crashed — harness is stale: $RC $OUT"; fi
+fi
+hd "mutation: the live-holder slot guard dropped — 'slow up -d keeps its slot' must FAIL"
+if mutant slotholder '  if holder_read && alive "$HP" && [ "$HPR" = "$SP" ] && [ "$HW" = "$SO" ]; then slot_read "$1"; return 1; fi' ':'; then
+  SLOWCASE; age_slot 1; GATE="$MUT" gate "$PJ" run --wait 0 -- docker run -d nginx
+  # the defect is the clear itself: the mutant then queues behind wt1's run lock and would take the slot after it
+  if printf '%s' "$OUT" | grep -q "stack slot 1 (proj/wt1) has no running labelled container: cleared"; then ok "mutation caught (the running stack's slot was cleared)"
+  elif [ "$RC" = 75 ]; then bad "mutation survived"; else bad "mutant crashed — harness is stale: $RC $OUT"; fi
+  touch "$DK/upgo"; wait "$UP" 2>/dev/null
 fi
 
 printf '\n----\ntest-resource-gate: %d passed, %d failed\n' "$PASSED" "$FAILED"

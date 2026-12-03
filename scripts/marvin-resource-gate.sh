@@ -45,6 +45,8 @@ old() { [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }            # o
 int_in() {  # int_in <value> <lo> <hi> <default>
   if printf '%s' "$1" | grep -Eq '^[0-9]{1,4}$' && [ "$((10#$1))" -ge "$2" ] && [ "$((10#$1))" -le "$3" ]; then echo "$((10#$1))"; else echo "$4"; fi
 }
+US=$(printf '\037')                                                         # the STACKS field separator
+digits() { case "${1:-}" in ''|*[!0-9]*) return 1 ;; esac; [ "${#1}" -le 12 ]; }   # a bounded unsigned integer
 key() { printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9._-' '_'; }             # a safe file-name part
 
 # ── settings, identity, seams ─────────────────────────────────────────────────────────────────────────────────
@@ -55,7 +57,8 @@ RUNMAX=$(int_in "$(mh_fm_value "$FM" resource_run_max_pct)" 1 50 10)
 HOLDMAX=$(int_in "$(mh_fm_value "$FM" resource_hold_max_min)" 10 600 120)
 SLOTS=$(int_in "$(mh_fm_value "$FM" resource_stack_slots)" 1 3 1)
 POLL=${MARVIN_GATE_POLL_S:-2}
-printf '%s' "$POLL" | grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3})?$' && ! printf '%s' "$POLL" | grep -Eq '^0+(\.0+)?$' || POLL=2
+printf '%s' "$POLL" | grep -Eq '^[0-9]{1,2}(\.[0-9]{1,3})?$' && ! printf '%s' "$POLL" | grep -Eq '^0+(\.0+)?$' || POLL=2
+[ "${POLL%%.*}" -lt 20 ] || POLL=20   # ≤ 20 s: a waiter's ticket heartbeat must beat queue_scan's one-minute bound
 OSN=${MARVIN_GATE_OS:-$(uname -s 2>/dev/null)}
 DK=${MARVIN_GATE_DOCKER:-docker}
 TMO=""; command -v timeout >/dev/null 2>&1 && TMO=8
@@ -121,16 +124,19 @@ mem_host() {
 }
 
 # docker_read — V_OK V_TOTAL V_FREE (the Docker VM: docker info's total minus every running container's usage)
-# and STACKS, one "project<TAB>owner<TAB>mb" line per labelled stack (marvin.owner present), sorted. Docker
-# missing or unreachable: no VM, no stacks (absent = 0). Measured stacks update meter/.
+# and STACKS, one "project<US>owner<US>mb" line per labelled stack (marvin.owner present; an empty project label
+# reads "-"), sorted. US is \037, never IFS whitespace, so an empty field cannot collapse as a tab's would; the
+# labels lose their control characters before the join. Docker missing or unreachable: no VM, no stacks
+# (absent = 0). Measured stacks update meter/.
 docker_read() {
-  local info os tot stats psl out
+  local info os tot stats psl out used
   V_OK=0; V_TOTAL=0; V_FREE=0; STACKS=""
   command -v "$DK" >/dev/null 2>&1 || return 0
   info=$(dk info --format '{{.OperatingSystem}}|{{.MemTotal}}') || return 0
   os=${info%|*}; tot=$(printf '%s' "${info##*|}" | tr -d '[:space:]')
   stats=$(dk stats --no-stream --format '{{.ID}}{{"\t"}}{{.MemUsage}}') || stats=""
-  psl=$(dk ps --filter label=marvin.owner --format '{{.ID}}{{"\t"}}{{.Label "marvin.project"}}{{"\t"}}{{.Label "marvin.owner"}}{{"\t"}}{{.Label "marvin.checkout"}}') || psl=""
+  psl=$(dk ps --filter label=marvin.owner --format '{{.ID}}{{"\t"}}{{.Label "marvin.project"}}{{"\t"}}{{.Label "marvin.owner"}}{{"\t"}}{{.Label "marvin.checkout"}}' \
+    | LC_ALL=C tr -d '\000-\010\013-\037\177') || psl=""
   out=$(printf '%s\n' "$stats" | PSL="$psl" LC_ALL=C awk -F'\t' '
     function mb(s,   v, u) { sub(/ *\/.*/, "", s); gsub(/ /, "", s); v = s + 0; u = s; sub(/^[0-9.]+/, "", u)
       if (u == "B") return v / 1048576;  if (u == "KiB") return v / 1024;   if (u == "kB") return v * 1000 / 1048576
@@ -139,16 +145,17 @@ docker_read() {
       if (u == "TiB") return v * 1048576; if (u == "TB") return v * 1e12 / 1048576
       return 0 }
     NF >= 2 && $1 != "" { m = mb($2); used += m; by[substr($1, 1, 12)] = m }
-    END { printf "USED\t%d\n", int(used)
+    END { printf "USED\037%d\n", int(used)
       n = split(ENVIRON["PSL"], L, "\n")
       for (i = 1; i <= n; i++) { if (split(L[i], f, "\t") < 3 || f[3] == "") continue
-        k = f[2] "\t" f[3]; g[k] += by[substr(f[1], 1, 12)] }
-      for (k in g) printf "%s\t%d\n", k, int(g[k]) }')
-  STACKS=$(printf '%s\n' "$out" | grep -v '^USED	' | LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sort)
+        k = (f[2] == "" ? "-" : f[2]) "\037" f[3]; g[k] += by[substr(f[1], 1, 12)] }
+      for (k in g) printf "%s\037%d\n", k, int(g[k]) }')
+  STACKS=$(printf '%s\n' "$out" | grep -v "^USED$US" | LC_ALL=C sort)
   if { [ "$OSN" = Darwin ] || case "$os" in *"Docker Desktop"*) true ;; *) false ;; esac; } \
      && printf '%s' "$tot" | grep -Eq '^[0-9]{6,20}$'; then
     V_TOTAL=$((tot / 1048576))
-    V_FREE=$((V_TOTAL - $(printf '%s\n' "$out" | sed -n 's/^USED	//p')))
+    used=$(printf '%s\n' "$out" | sed -n "s/^USED$US//p"); digits "$used" || used=0
+    V_FREE=$((V_TOTAL - used))
     [ "$V_FREE" -ge 0 ] || V_FREE=0
     [ "$V_TOTAL" -gt 0 ] && V_OK=1
   fi
@@ -157,8 +164,8 @@ docker_read() {
 meter_write() {
   local p o m t
   [ "$GATE_OK" = 1 ] && [ -n "$STACKS" ] || return 0
-  printf '%s\n' "$STACKS" | while IFS='	' read -r p o m; do
-    [ -n "$o" ] && [ "${m:-0}" -gt 0 ] 2>/dev/null || continue
+  printf '%s\n' "$STACKS" | while IFS="$US" read -r p o m; do
+    [ -n "$o" ] && digits "$m" && [ "$m" -gt 0 ] || continue
     t=$(mktemp "$G/meter/.m.XXXXXX" 2>/dev/null) || continue
     printf '%s\n' "$m" > "$t" && mv -f -- "$t" "$G/meter/$(key "$p")--$(key "$o")" || rm -f -- "$t"
   done
@@ -254,16 +261,21 @@ ticket_take() {
   ( set -C; printf 'project=%s\nworktree=%s\ncmd=%s\n' "$P" "$O" "$CMDS" > "$TICKET" ) 2>/dev/null || { TICKET=""; return 1; }
 }
 # queue_scan [prune] — QN live tickets, QPOS this run's 1-based place among them (0 without a ticket); with
-# prune, a ticket whose pid is gone is removed and reported
+# prune, an orphan ticket is removed and reported. Orphan: its pid is gone, OR it missed its heartbeat — every
+# waiter touches its ticket each poll (POLL is capped at 20 s), so a ticket untouched for over a minute belongs
+# to a waiter that was SIGKILLed, even when an unrelated process has since reused its pid.
 queue_scan() {
-  local f b LC_ALL=C LC_COLLATE=C
+  local f b why LC_ALL=C LC_COLLATE=C
   QN=0; QPOS=0
   [ "$GATE_OK" = 1 ] || return 0
   for f in "$G"/queue/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].[0-9]*; do
     [ -e "$f" ] || [ -L "$f" ] || continue
-    b=${f##*/}
-    if [ "$f" != "${TICKET:-}" ] && ! alive "${b#*.}"; then
-      [ -n "${1:-}" ] && { rm -f -- "$f"; say "removed an orphan queue ticket ($b): its process is gone"; }
+    b=${f##*/}; why=""
+    if [ "$f" != "${TICKET:-}" ]; then
+      if ! alive "${b#*.}"; then why="its process is gone"; elif old "$f"; then why="it missed its heartbeat for over a minute"; fi
+    fi
+    if [ -n "$why" ]; then
+      [ -n "${1:-}" ] && { rm -f -- "$f"; say "removed an orphan queue ticket ($b): $why"; }
       continue
     fi
     QN=$((QN + 1)); [ "$f" = "${TICKET:-}" ] && QPOS=$QN
@@ -296,19 +308,34 @@ slot_read() {  # slot_read <n> — SP SC SO SS; rc 1 no slot · 2 a slot without
   SS=$(printf '%s\n' "$body" | sed -n 's/^start=//p' | head -n 1)
 }
 # slot_stale <n> — rc 0 when no running container carries the slot's checkout + owner labels (docker must answer;
-# docker missing or unreachable = cannot tell = not stale), or the slot has had no record for a minute
+# docker missing or unreachable = cannot tell = not stale), or the slot has had no record for a minute. A YOUNG
+# slot is never stale: one claimed under SLOT_GRACE_S ago (its containers may still be starting), or one whose
+# project + owner is the live run-lock holder's (its own `up -d` is still running — a pull can take minutes).
+SLOT_GRACE_S=120
 slot_stale() {
   local r ids
   slot_read "$1"; r=$?
   [ "$r" = 1 ] && return 1
   [ "$r" = 2 ] && { old "$G/stacks/$1"; return; }
+  digits "$SS" && [ $(( $(date +%s) - 10#$SS )) -lt "$SLOT_GRACE_S" ] && return 1
+  if holder_read && alive "$HP" && [ "$HPR" = "$SP" ] && [ "$HW" = "$SO" ]; then slot_read "$1"; return 1; fi
+  slot_read "$1" || return 1   # holder_read is done: SP SC SO SS are re-read as judged
   command -v "$DK" >/dev/null 2>&1 || return 1
   ids=$(dk ps -q --filter "label=marvin.checkout=$SC" --filter "label=marvin.owner=$SO") || return 1
   [ -z "$ids" ]
 }
-slot_clear() {  # slot_clear <n> — renamed away first, then removed (its own record only)
-  local tmp="$G/stale.$$.s$1"
-  mv -- "$G/stacks/$1" "$tmp" 2>/dev/null && rm -rf -- "$tmp" || return 1
+# slot_clear <n> — the slot slot_stale just judged (SC SO SS): renamed away first, then its record compared with the
+# judged one; a slot re-claimed meanwhile is put back, never removed (as clear_lock does for the run lock)
+slot_clear() {
+  local tmp="$G/stale.$$.s$1" body
+  mv -- "$G/stacks/$1" "$tmp" 2>/dev/null || return 1
+  body=$( { [ -f "$tmp/holder" ] && [ ! -L "$tmp/holder" ] && head -c 4096 -- "$tmp/holder"; } 2>/dev/null)
+  if [ "$(printf '%s\n' "$body" | sed -n 's/^checkout=//p' | head -n 1)" != "$SC" ] \
+     || [ "$(printf '%s\n' "$body" | sed -n 's/^owner=//p' | head -n 1)" != "$SO" ] \
+     || [ "$(printf '%s\n' "$body" | sed -n 's/^start=//p' | head -n 1)" != "$SS" ]; then
+    [ -e "$G/stacks/$1" ] || mv -- "$tmp" "$G/stacks/$1" 2>/dev/null; [ -e "$tmp" ] && rm -rf -- "$tmp"; return 1
+  fi
+  rm -rf -- "$tmp"
   say "stack slot $1 ($(clean "$SP")/$(clean "$SO")) has no running labelled container: cleared"
 }
 # slot_find — MYSLOT (this worktree's slot) or FREESLOT (a free one, stale ones cleared) or SLOTHELD (the first
@@ -394,8 +421,8 @@ snapshot() {
   done
   j="$j],\"worktrees\":["; first=1
   if [ -n "$STACKS" ]; then
-    while IFS='	' read -r p o m; do
-      [ -n "$o" ] || continue
+    while IFS="$US" read -r p o m; do
+      [ -n "$o" ] && digits "$m" || continue
       [ "$first" = 1 ] || j="$j,"; first=0
       j="$j{\"project\":$(js "$p"),\"owner\":$(js "$o"),\"mb\":$m,\"pct\":$(pct "$m" "$H_TOTAL"),\"over\":$(over "$m")}"
     done <<EOF
@@ -469,6 +496,7 @@ cmd_run() {
       holder_read; say "queued — position $QPOS, holder $(holder_ident)"; lastpos=$QPOS
     fi
     if [ $((SECONDS - start)) -ge "$wait" ]; then holder_read; queued_out "$QPOS" "$(holder_ident)"; fi
+    touch -- "$TICKET" 2>/dev/null   # the heartbeat queue_scan judges orphans by
     sleep "$POLL"
   done
   # holding the run slot: wait for free memory (a new stack reserves its expected size first)
@@ -496,8 +524,8 @@ cmd_check() {
   while [ $# -gt 0 ]; do case "$1" in --new-worktree) nw=1; shift ;; *) die 2 "$USAGE" ;; esac; done
   measure
   if [ -n "$STACKS" ] && [ "$H_OK" = 1 ]; then
-    while IFS='	' read -r p o m; do
-      [ -n "$o" ] && [ "$(over "$m")" = true ] && printf 'OVER: %s/%s at %s%% of memory (budget %s%%)\n' "$p" "$o" "$(pct "$m" "$H_TOTAL")" "$RUNMAX"
+    while IFS="$US" read -r p o m; do
+      [ -n "$o" ] && digits "$m" && [ "$(over "$m")" = true ] && printf 'OVER: %s/%s at %s%% of memory (budget %s%%)\n' "$p" "$o" "$(pct "$m" "$H_TOTAL")" "$RUNMAX"
     done <<EOF
 $STACKS
 EOF
@@ -539,8 +567,8 @@ cmd_status() {
     printf 'stack: %s %s/%s since %ss\n' "$n" "$(clean "$SP")" "$(clean "$SO")" "$(( now - 10#$SS ))"
   done
   if [ -n "$STACKS" ]; then
-    while IFS='	' read -r p o m; do
-      [ -n "$o" ] || continue
+    while IFS="$US" read -r p o m; do
+      [ -n "$o" ] && digits "$m" || continue
       printf 'worktree: %s/%s %s MB %s%%%s\n' "$p" "$o" "$m" "$(pct "$m" "$H_TOTAL")" "$( [ "$(over "$m")" = true ] && echo ' OVER')"
     done <<EOF
 $STACKS
