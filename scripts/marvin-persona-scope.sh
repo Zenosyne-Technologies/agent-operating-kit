@@ -44,7 +44,8 @@
 # expanded, heredocs, $( ) and backticks recursed, cd followed, VAR=value substituted left to right — the
 # longest name, as the shell reads it — to a true fixed point, sh -c text, zip -TT text, a shell reading stdin
 # and the argv of this plugin's own resource gate recursed — `[bash|sh [opts]] marvin-resource-gate.sh run
-# [--wait <s>]… -- <argv>`, any other shape after run checked whole (fail closed), its path resolved physically to the gate beside this hook, its word not read (AOS-388); a look-alike gate keeps
+# [--wait <s>]… -- <argv>` (an o/O in an option group takes a word; a gate word anywhere before -c counts), any
+# other shape after run checked whole (fail closed), its path resolved physically to the gate beside this hook, its word not read (AOS-388); a look-alike gate keeps
 # today's verdict) and every write and read position checked as in tier A (a path through an existing symlink
 # resolved physically); a credential name in any position denies — here-strings and heredoc bodies too, unless
 # cat/tee/sponge only copy them, and a read/mapfile target takes their text as its value. A link (ln, cp -s/-l)
@@ -1054,6 +1055,7 @@ function wr(t) { if (t != "") { emit("W", t); if (CWT == "") CWT = t } }
 # rq <word> — the word double-quoted for the shell again: \ and " escaped, $ and ` left live (an expansion the
 # outer shell made is made again: the check over-approximates, never under)
 function rq(t,   o, i, n, c) { n = length(t); o = ""; for (i = 1; i <= n; i++) { c = substr(t, i, 1); if (c == "\\" || c == "\"") o = o "\\"; o = o c } return "\"" o "\"" }
+function rqt(a,   j, v) { v = ""; for (j = a; j <= nw; j++) v = v (v == "" ? "" : " ") rq(CW[j]); return v }   # words a.. re-quoted
 function rd(t,   k, v) {
   if (t == "") return
   if (t ~ /^-/) {
@@ -1153,7 +1155,7 @@ function asg(t, u) {
   if (t ~ /^[A-Za-z_][A-Za-z0-9_]*\+=/) { sub(/\+=/, "=", t); emit("U", t); return }
   if (t ~ /^[A-Za-z_][A-Za-z0-9_]*=/) emit((u || blk > 0 || par > 0) ? "U" : "S", t)
 }
-function sem(   gi, ro, lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, hc, cs, op, ext, cre, arch, dir, out, seen, nf, F, gw, wt, gdir, del, nr, FR) {
+function sem(   gi, gf, og, k0, ro, lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, hc, cs, op, ext, cre, arch, dir, out, seen, nf, F, gw, wt, gdir, del, nr, FR) {
   s = 1
   while (s <= nw) {
     t = CW[s]
@@ -1182,29 +1184,40 @@ function sem(   gi, ro, lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, h
   # -- <argv>` hands on, re-quoted (else nothing). The bash side checks that argv as a command when the word
   # resolves to this hook's own gate, else does what today's check does with the word (a look-alike keeps today's
   # verdict); every other word is a read, as before
-  gi = 0
+  gi = 0; gf = 0
   if (c == "marvin-resource-gate.sh") gi = s
   else if (c == "bash" || c == "sh") {   # the shell's options first, as the shell branch below reads them
     for (j = s + 1; j <= nw; j++) {
       t = CW[j]
-      if (t == "--") { j++; break }
-      if (t == "-o" || t == "+o" || t == "-O" || t == "+O" || t == "--rcfile" || t == "--init-file") { j++; continue }
+      if (t == "--" || t == "-") { j++; break }
+      if (t == "--rcfile" || t == "--init-file") { j++; continue }
       if (t ~ /^--/) continue
-      if (t ~ /^[-+][A-Za-z]+$/) { if (t ~ /^-[A-Za-z]*[cs]/) { j = nw + 1; break } continue }   # -c text, -s stdin: no script
+      if (t ~ /^[-+][A-Za-z]+$/) {   # a group: -c text, -s stdin mean no script; each o or O (-o, -euo, -xO) takes a word
+        if (t ~ /^-[A-Za-z]*[cs]/) { j = nw + 1; break }
+        og = t; j += gsub(/[oO]/, "", og); continue }
       break
     }
     if (j <= nw && base(CW[j]) == "marvin-resource-gate.sh") gi = j
+    else {   # fail closed: a gate word anywhere before a -c group is taken as the gate, whatever the parse said
+      for (j = s + 1; j <= nw && CW[j] !~ /^-[A-Za-z]*c/; j++) if (base(CW[j]) == "marvin-resource-gate.sh") { gi = j; gf = 1; break }
+    }
   }
   if (gi && index(CW[gi], "\037") == 0) {
     k = gi + 1; v = ""
     if (CW[k] == "run") {
-      # cmd_run's own parse: any number of `--wait <1-6 digits>`, then `--`. Any other shape fails closed: the
-      # words after the first `--` (else every word after the --wait pairs) are checked as the command
-      k++; while (CW[k] == "--wait" && CW[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/) k += 2
-      if (CW[k] != "--") { for (j = k; j <= nw && CW[j] != "--"; j++); k = (j <= nw) ? j : k - 1 }
-      for (j = k + 1; j <= nw; j++) v = v (v == "" ? "" : " ") rq(CW[j])
+      # cmd_run's parse, mirrored: any number of `--wait` + a whole word of 1-6 digits (awk's ^…$ spans the
+      # whole word, newlines too, as cmd_run's case pattern does), then `--`; that shape runs the words after
+      # `--`. Any other shape cmd_run refuses, and it fails closed here: the words after `run`, after the valid
+      # --wait pairs and after the first `--` are each checked as a command
+      k0 = k + 1; k = k0; while (CW[k] == "--wait" && CW[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/) k += 2
+      if (CW[k] == "--") v = rqt(k + 1)
+      else {
+        for (j = k; j <= nw && CW[j] != "--"; j++);
+        v = rqt(k0); if (k > k0) v = v "\n" rqt(k); if (j <= nw) v = v "\n" rqt(j + 1)
+      }
     }
     emit("R", (gi > s ? 1 : 0) CW[gi] "\037" v)
+    if (gf) for (i = s + 1; i < gi; i++) rd(CW[i])   # a forced gate: the words the parse took for the script are read too
     for (i = gi + 1; i <= nw; i++) rd(CW[i])
     return
   }
@@ -1504,9 +1517,11 @@ function sem(   gi, ro, lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, h
       t = AR[i]
       if (op) {
         if (t == "--" || t == "-") { op = 0; if (t == "-") inpl = 1; continue }
-        if (t == "-o" || t == "+o" || t == "-O" || t == "+O" || t == "--rcfile" || t == "--init-file") { i++; continue }
+        if (t == "--rcfile" || t == "--init-file") { i++; continue }
         if (t ~ /^--/) continue
-        if (t ~ /^[-+][A-Za-z]+$/) { if (t ~ /^-[A-Za-z]*c/) hc = 1; if (t ~ /^-[A-Za-z]*s/) inpl = 1; continue }
+        if (t ~ /^[-+][A-Za-z]+$/) {   # each o or O in the group (-o, -euo, -xO) takes the next word
+          if (t ~ /^-[A-Za-z]*c/) hc = 1; if (t ~ /^-[A-Za-z]*s/) inpl = 1
+          og = t; i += gsub(/[oO]/, "", og); continue }
         op = 0
       }
       if (hc && !cs) { cs = 1; emit("C", t); if (t ~ /[$`]/) emit("O", ""); continue }

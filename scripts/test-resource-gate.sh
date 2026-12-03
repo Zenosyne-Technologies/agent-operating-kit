@@ -335,6 +335,14 @@ yes_ '! grep -Eqw "stop|kill|down|rm|rmi|prune|pause" "$DK/log"' "the gate's own
 
 hd "usage"
 reset; gate "$PJ" run npm test; rc 2; gate "$PJ" bogus; rc 2; gate "$PJ" run --wait x -- true; rc 2
+gate "$PJ" run --wait 1234567 -- true; rc 2; gate "$PJ" run --wait '' -- true; rc 2
+
+hd "numbers are whole words of digits: nothing in them is ever evaluated"
+INJ=$(printf '1\n+wait[$(touch PWNED)]'); rm -f "$PJ/PWNED"
+reset; gate "$PJ" run --wait "$INJ" -- true; rc 2; yes_ '[ ! -e "$PJ/PWNED" ]' "a --wait value's substitution never runs"
+reset; fake_lock $$ "$(printf '1+HOLDMAX[$(touch PWNED)]')"; gate "$PJ" status; rc 0
+yes_ '[ ! -e "$PJ/PWNED" ]' "a holder record's start= substitution never runs"; rm -f "$G/lock/holder"; rmdir "$G/lock" 2>/dev/null
+reset; MARVIN_GATE_POLL_S=$(printf '1\nx') gate "$PJ" run --wait 0 -- sh -c 'echo poll-ok'; rc 0; has "poll-ok"
 
 # --- the hook (AOS-388): PreToolUse Bash. Never touches docker, vm_stat or sysctl: those seams point at stubs
 # that log, and the logs must stay empty. HP is a Marvin project (a .marvin/PROJECT-INFO.md), NOGIT is not.
@@ -542,6 +550,18 @@ hd "mutation: the stale-pid check dropped — 'dead holder cleared' must FAIL"
 if mutant pid '  alive "$HP" || { STALE_WHY="its process $HP is gone"; return 2; }' ':'; then
   DEADCASE; GATE="$MUT" gate "$PJ" run --wait 0 -- sh -c 'echo after-dead'
   if [ "$RC" = 0 ]; then bad "mutation survived"; elif [ "$RC" = 75 ]; then ok "mutation caught (queued behind the dead holder)"; else bad "mutant crashed — harness is stale: $RC $OUT"; fi
+fi
+hd "mutation: --wait checked line by line again — 'a --wait value's substitution never runs' must FAIL"
+if mutant waitgrep '      --wait) [ $# -ge 2 ] && uint "$2" 6 || die 2 "$USAGE"; wait=$((10#$2)); shift 2 ;;' \
+  '      --wait) [ $# -ge 2 ] && printf '"'%s'"' "$2" | grep -Eq '"'^[0-9]{1,6}\$'"' || die 2 "$USAGE"; wait=$((10#$2)); shift 2 ;;'; then
+  reset; rm -f "$PJ/PWNED"; GATE="$MUT" gate "$PJ" run --wait "$INJ" -- true
+  if [ -e "$PJ/PWNED" ]; then ok "mutation caught (the substitution ran)"; rm -f "$PJ/PWNED"; elif [ "$RC" = 2 ]; then bad "mutation survived"; else bad "mutant crashed — harness is stale: $RC $OUT"; fi
+fi
+hd "mutation: holder start= not checked for digits — 'a holder record's start= substitution never runs' must FAIL"
+if mutant hsdigits '  case "$HS" in '"''"'|*[!0-9]*) STALE_WHY="its holder record is unreadable"; return 2 ;; esac' ':'; then
+  reset; rm -f "$PJ/PWNED"; fake_lock $$ "$(printf '1+HOLDMAX[$(touch PWNED)]')"; GATE="$MUT" gate "$PJ" status
+  if [ -e "$PJ/PWNED" ]; then ok "mutation caught (the substitution ran)"; rm -f "$PJ/PWNED"; else bad "mutation survived ($RC) $(printf "%s" "$OUT" | tr "\n" "|")"; fi
+  rm -f "$G/lock/holder"; rmdir "$G/lock" 2>/dev/null
 fi
 hd "mutation: the VM check dropped — 'docker vm below floor' must FAIL"
 if mutant vm '  if [ "$V_OK" = 1 ]; then vm_fits "$r" || return 1; fi' ':'; then

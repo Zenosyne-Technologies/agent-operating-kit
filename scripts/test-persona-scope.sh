@@ -1089,6 +1089,21 @@ HOOKX="$PSX" deny 2 Bash "bash -e $GT run -- tee .claude/settings.json" "$DV"
 HOOKX="$PSX" deny 2 Bash "bash -- $GT run -- tee .claude/settings.json" "$DV"
 HOOKX="$PSX" deny 2 Bash "bash -x -o pipefail --norc $GT run -- rm -rf .marvin" "$DV"
 HOOKX="$PSX" allow Bash "bash -e $GT run --wait 5 --wait 9 -- npm test" "$VC"
+# an o or O inside an option group takes a word; - ends the options; a gate word the parse misses still counts
+HOOKX="$PSX" deny 2 Bash "bash -euo pipefail $GT run -- tee .claude/settings.json" "$DV"
+HOOKX="$PSX" deny 1 Bash "bash -euo pipefail $GT run -- tee .claude/settings.json" "$VS"
+HOOKX="$PSX" deny 2 Bash "bash -eo pipefail $GT run -- rm -rf .marvin" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash -xO extglob $GT run -- tee .claude/settings.json" "$DV"
+HOOKX="$PSX" deny 2 Bash "sh -euo pipefail $GT run --wait 5 -- tee .claude/settings.json" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash -e - $GT run -- tee .claude/settings.json" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash --unknown-opt x $GT run -- tee .claude/settings.json" "$DV"
+HOOKX="$PSX" allow Bash "bash -euo pipefail $GT run -- npm test" "$DV"
+HOOKX="$PSX" allow Bash "bash -euo pipefail $GT run --wait 60 -- npm test" "$VC"
+# a --wait value cmd_run refuses: every tail after run is checked, the value's own substitution too
+HOOKX="$PSX" deny 2 Bash "bash $GT run --wait \$'1\\n+wait[\$(tee .claude/settings.json)]' -- true" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash $GT run --wait '1+wait[\$(tee .claude/settings.json)]' -- true" "$DV"
+# the general shell branch: an option group's o takes its word, so stdin is still the script
+HOOKX="$PSX" deny 2 Bash "bash -euo pipefail <<< 'tee .claude/settings.json'" "$DV"
 # any other shape after run fails closed: the words after the first -- (else after the --wait pairs) are checked
 HOOKX="$PSX" deny 2 Bash "bash $GT run --wait x -- tee .claude/settings.json" "$DV"
 HOOKX="$PSX" deny 2 Bash "bash $GT run --wait 1234567 -- tee .claude/settings.json" "$DV"
@@ -1113,12 +1128,14 @@ gmut() {  # gmut <name> <exact line> <replacement> <verdict: deny|allow> <comman
 }
 gmut gaterecurse '           if [ -z "$v" ]; then :; elif [ "$depth" -lt 3 ]; then ps_bash "$v" "$b" $((depth + 1)) || return 1; else opq=1; fi' \
   '           :' deny "bash @G@ run -- rm -rf .marvin" "$DV"
-gmut gatewait '      k++; while (CW[k] == "--wait" && CW[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/) k += 2' \
-  '      k++; if (CW[k] == "--wait" && CW[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/) k += 2' deny "bash @G@ run --wait 5 --wait 5 tee .claude/settings.json" "$DV"
-gmut gateclosed '      if (CW[k] != "--") { for (j = k; j <= nw && CW[j] != "--"; j++); k = (j <= nw) ? j : k - 1 }' '' \
-  deny "bash @G@ run --wait x -- tee .claude/settings.json" "$DV"
-gmut gateshopts '    if (j <= nw && base(CW[j]) == "marvin-resource-gate.sh") gi = j' \
-  '    if (s < nw && base(CW[s + 1]) == "marvin-resource-gate.sh") gi = s + 1' deny "bash -e @G@ run -- tee .claude/settings.json" "$DV"
+gmut gatewait '      k0 = k + 1; k = k0; while (CW[k] == "--wait" && CW[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/) k += 2' \
+  '      k0 = k + 1; k = k0; if (CW[k] == "--wait" && CW[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/) k += 2' deny "bash @G@ run --wait 5 --wait 5 tee .claude/settings.json" "$DV"
+gmut gateforce '      for (j = s + 1; j <= nw && CW[j] !~ /^-[A-Za-z]*c/; j++) if (base(CW[j]) == "marvin-resource-gate.sh") { gi = j; gf = 1; break }' '' \
+  deny "bash --unknown-opt x @G@ run -- tee .claude/settings.json" "$DV"
+gmut gatetail '        v = rqt(k0); if (k > k0) v = v "\n" rqt(k); if (j <= nw) v = v "\n" rqt(j + 1)' \
+  '        v = ""; if (j <= nw) v = rqt(j + 1); else v = rqt(k)' deny "bash @G@ run --wait '1+wait[\$(tee .claude/settings.json)]' -- true" "$DV"
+gmut shogrp '          og = t; i += gsub(/[oO]/, "", og); continue }' '          continue }' \
+  deny "bash -euo pipefail <<< 'tee .claude/settings.json'" "$DV"
 gmut gatephys '  ps_abs "${PS_C[0]}" "$2" && ps_phys "$PS_A" && [ "$PS_P" = "$PS_GATE" ]' '  ps_abs "${PS_C[0]}" "$2" && [ "$PS_A" = "$PS_GATE" ]' \
   deny "bash @L@ run -- rm -rf .marvin" "$DV"
 gmut gatelook '         elif [ "${t%"${t#?}"}" = 1 ]; then ps_r "${t#?}" "$b" || return 1; fi ;;' '         fi ;;' deny "bash ~/.ssh/marvin-resource-gate.sh status" "$DV"
@@ -1209,7 +1226,7 @@ mutation mktemplate '          */*) set +f; return 1 ;;' '' "$DENY" Bash 'W=$(mk
 mutation ansic '      w = w ansid(substr(S, i + 2, j - i - 2)); inw = 1; wq = 1; i = j + 1; continue' '      w = w substr(S, i + 2, j - i - 2); inw = 1; wq = 1; i = j + 1; continue' "$DENY" Bash "echo x > \$'\\056claude/settings.json'" "$DV"
 mutation brace "PS_BRE='^(.*)[{]([^{}]*,[^{}]*)[}](.*)\$'" "PS_BRE='^NOMATCH\$'" "$DENY" Bash "echo '{}' | tee .{claude,tmp}/settings.json" "$DV"
 mutation normstrip '    out = out pre "@wt"' '    out = out pre m' silent Bash "cd \"$WT\" && python3 -m pytest -q" "$VC" "$WT"
-mutation shgroup '        if (t ~ /^[-+][A-Za-z]+$/) { if (t ~ /^-[A-Za-z]*c/) hc = 1; if (t ~ /^-[A-Za-z]*s/) inpl = 1; continue }' '        if (t ~ /^[-+][A-Za-z]+$/) { if (t == "-c") hc = 1; if (t ~ /^-[A-Za-z]*s/) inpl = 1; continue }' "$DENY" Bash "bash -ce 'echo x > src/a'" "$VC"
+mutation shgroup '          if (t ~ /^-[A-Za-z]*c/) hc = 1; if (t ~ /^-[A-Za-z]*s/) inpl = 1' '          if (t == "-c") hc = 1; if (t ~ /^-[A-Za-z]*s/) inpl = 1' "$DENY" Bash "bash -ce 'echo x > src/a'" "$VC"
 mutation fixedpoint '    [ "$ch" = 1 ] || return 0' '    return 0' "$DENY" Bash 'A=.claude; B=$A; A=x; echo x > "$B/settings.json"' "$DV"
 mutation credwrite '  ps_cred "$1" && { V=3; return 1; }' '  :' "$DENY" Write wlink "$DV"
 mutation tagwrite '      gw = has("^(-[dasfmFue]|--delete|--annotate|--sign|--force|--edit)$") || (na > 0 && !has("^(-l|--list|-n[0-9]*|--contains|--no-contains|--points-at|--merged|--no-merged|-v|--verify)$")) }' '      gw = 0 }' "$DENY" Bash 'git tag v1' "$VC"

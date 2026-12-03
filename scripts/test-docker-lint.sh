@@ -124,7 +124,8 @@ hd "D15 a command the resource gate runs is linted as the command (AOS-388)"
 G=/x/plugins/marvin/scripts/marvin-resource-gate.sh
 for c in "bash $G run -- docker run -d nginx" "$G run -- docker run -d nginx" "sh $G run --wait 60 -- docker build ." \
   "bash -e $G run --wait 5 --wait 9 -- docker run -d nginx" "bash -- $G run -- sudo docker run nginx" \
-  "bash -x -o pipefail $G run -- FOO=1 docker volume create v" "cd x && bash $G run -- docker run -d nginx"; do
+  "bash -x -o pipefail $G run -- FOO=1 docker volume create v" "cd x && bash $G run -- docker run -d nginx" \
+  "bash -euo pipefail $G run -- docker run -d nginx" "bash -xO extglob $G run -- docker build ." "bash -e - $G run -- docker run nginx"; do
   fires "$LBL" "$c"; done
 for c in "bash $G run -- docker compose up -d" "bash $G run --wait 60 -- docker-compose up" "$G run -- docker compose -f c.yml up"; do
   fires "$CMP" "$c"; done
@@ -251,7 +252,10 @@ mutation gaterun '      if (k <= e && tok[k] == "--") { k++; continue }' '' "has
 hd "M18 --wait pairs not skipped — D15 must catch it"
 mutation gatewait '      for (k += 2; k < e && tok[k] == "--wait" && tok[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/; k += 2);' '      k += 2' "has:$LBL" "bash $G run --wait 60 -- docker run -d nginx"
 hd "M19 the shell's options not skipped — D15 bash -e must catch it"
-mutation gatesh '        if (t ~ /^[-+][A-Za-z]+$/) { if (t ~ /^-[A-Za-z]*[cs]/) return; continue }' '        break' "has:$LBL" "bash -e $G run -- docker run -d nginx"
+mutation gatesh '        if (t ~ /^[-+][A-Za-z]+$/) {   # -c text, -s stdin: no script; each o or O (-o, -euo, -xO) takes a word' '        if (0) {' "has:$LBL" "bash -e $G run -- docker run -d nginx"
+
+hd "M20 an option group's o/O no longer takes a word — D15 bash -euo pipefail must catch it"
+mutation gateogrp '          og = t; j += gsub(/[oO]/, "", og); continue }' '          continue }' "has:$LBL" "bash -euo pipefail $G run -- docker run -d nginx"
 
 hd "M16 docker_lint: off ignored — D14 must catch it"
 dl_proj "$WORK/dloff" 'docker_lint: off'

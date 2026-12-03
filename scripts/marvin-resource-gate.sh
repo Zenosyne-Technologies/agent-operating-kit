@@ -43,8 +43,11 @@ clean() { printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177'; }            # cont
 js() { printf '"%s"' "$(clean "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }   # a JSON string literal
 alive() { case "${1:-}" in ''|*[!0-9]*) return 1 ;; esac; kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1; }
 old() { [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }            # older than a minute
+# uint <value> <max digits> — the whole value is 1..max digits. A case pattern, never a line-based grep: a value
+# with a newline (`1<NL>+x[$(cmd)]`) passes grep's first line, and $(( 10#… )) would run its substitution
+uint() { case "${1:-}" in ''|*[!0-9]*) return 1 ;; esac; [ "${#1}" -le "$2" ]; }
 int_in() {  # int_in <value> <lo> <hi> <default>
-  if printf '%s' "$1" | grep -Eq '^[0-9]{1,4}$' && [ "$((10#$1))" -ge "$2" ] && [ "$((10#$1))" -le "$3" ]; then echo "$((10#$1))"; else echo "$4"; fi
+  if uint "$1" 4 && [ "$((10#$1))" -ge "$2" ] && [ "$((10#$1))" -le "$3" ]; then echo "$((10#$1))"; else echo "$4"; fi
 }
 US=$(printf '\037')                                                         # the STACKS field separator
 digits() { case "${1:-}" in ''|*[!0-9]*) return 1 ;; esac; [ "${#1}" -le 12 ]; }   # a bounded unsigned integer
@@ -316,7 +319,13 @@ RUNMAX=$(int_in "$(mh_fm_value "$FM" resource_run_max_pct)" 1 50 10)
 HOLDMAX=$(int_in "$(mh_fm_value "$FM" resource_hold_max_min)" 10 600 120)
 SLOTS=$(int_in "$(mh_fm_value "$FM" resource_stack_slots)" 1 3 1)
 POLL=${MARVIN_GATE_POLL_S:-2}
-printf '%s' "$POLL" | grep -Eq '^[0-9]{1,2}(\.[0-9]{1,3})?$' && ! printf '%s' "$POLL" | grep -Eq '^0+(\.0+)?$' || POLL=2
+poll_ok() {  # 1-2 digits, an optional .1-3 digits, not zero
+  local i=${1%%.*} f=""
+  case "$1" in *.*) f=${1#*.}; [ -n "$f" ] || return 1 ;; esac
+  uint "$i" 2 || return 1; [ -z "$f" ] || uint "$f" 3 || return 1
+  case "$i$f" in *[!0]*) return 0 ;; esac; return 1
+}
+poll_ok "$POLL" || POLL=2
 [ "${POLL%%.*}" -lt 20 ] || POLL=20   # ≤ 20 s: a waiter's ticket heartbeat must beat queue_scan's one-minute bound
 OSN=${MARVIN_GATE_OS:-$(uname -s 2>/dev/null)}
 DK=${MARVIN_GATE_DOCKER:-docker}
@@ -348,7 +357,7 @@ mem_host() {
   case "$OSN" in
     Darwin)
       b=$("${MARVIN_GATE_SYSCTL:-sysctl}" -n hw.memsize 2>/dev/null) || return 1
-      printf '%s' "$b" | grep -Eq '^[0-9]{6,20}$' || return 1
+      uint "$b" 20 && [ "${#b}" -ge 6 ] || return 1
       out=$("${MARVIN_GATE_VMSTAT:-vm_stat}" 2>/dev/null | head -c 65536 | awk '
         /page size of/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) ps = $i }
         /^Pages (free|inactive|speculative|purgeable):/ { v = $NF; gsub(/[^0-9]/, "", v); n += v; if ($2 ~ /^(free|inactive):$/) seen++ }
@@ -397,7 +406,7 @@ docker_read() {
       for (k in g) printf "%s\037%d\n", k, int(g[k]) }')
   STACKS=$(printf '%s\n' "$out" | grep -v "^USED$US" | LC_ALL=C sort)
   if { [ "$OSN" = Darwin ] || case "$os" in *"Docker Desktop"*) true ;; *) false ;; esac; } \
-     && printf '%s' "$tot" | grep -Eq '^[0-9]{6,20}$'; then
+     && uint "$tot" 20 && [ "${#tot}" -ge 6 ]; then
     V_TOTAL=$((tot / 1048576))
     used=$(printf '%s\n' "$out" | sed -n "s/^USED$US//p"); digits "$used" || used=0
     V_FREE=$((V_TOTAL - used))
@@ -696,7 +705,7 @@ cmd_run() {
   local wait=540 kind rc lastpos="" note="" start=$SECONDS r reserve=0
   while [ $# -gt 0 ]; do
     case "$1" in
-      --wait) [ $# -ge 2 ] && printf '%s' "$2" | grep -Eq '^[0-9]{1,6}$' || die 2 "$USAGE"; wait=$((10#$2)); shift 2 ;;
+      --wait) [ $# -ge 2 ] && uint "$2" 6 || die 2 "$USAGE"; wait=$((10#$2)); shift 2 ;;
       --) shift; break ;;
       *) die 2 "$USAGE" ;;
     esac

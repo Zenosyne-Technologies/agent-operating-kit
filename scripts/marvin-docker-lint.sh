@@ -98,7 +98,7 @@ function compose(s, e, cpn,   k, t, hasp) {
     if (t ~ /^-/) { if (t ~ /^(-f|--file|--profile|--env-file|--project-directory|--ansi|--progress|--parallel)$/) k++; continue }
     break }
   if (k <= e && (tok[k] == "up" || tok[k] == "create" || tok[k] == "run") && !hasp) cmp = 1 }
-function segment(s, e,   k, t, b, wr, s1, s2, cpn, j) {
+function segment(s, e,   k, t, b, wr, s1, s2, cpn, j, og) {
   k = s; cpn = 0
   while (k <= e) {
     t = tok[k]
@@ -112,10 +112,12 @@ function segment(s, e,   k, t, b, wr, s1, s2, cpn, j) {
     if (b == "bash" || b == "sh") {   # the shell's options, then the resource gate as its script (AOS-388)
       for (j = k + 1; j <= e; j++) {
         t = tok[j]
-        if (t == "--") { j++; break }
-        if (t == "-o" || t == "+o" || t == "-O" || t == "+O" || t == "--rcfile" || t == "--init-file") { j++; continue }
+        if (t == "--" || t == "-") { j++; break }
+        if (t == "--rcfile" || t == "--init-file") { j++; continue }
         if (t ~ /^--/) continue
-        if (t ~ /^[-+][A-Za-z]+$/) { if (t ~ /^-[A-Za-z]*[cs]/) return; continue }
+        if (t ~ /^[-+][A-Za-z]+$/) {   # -c text, -s stdin: no script; each o or O (-o, -euo, -xO) takes a word
+          if (t ~ /^-[A-Za-z]*[cs]/) return
+          og = t; j += gsub(/[oO]/, "", og); continue }
         break }
       if (j <= e && base(tok[j]) == "marvin-resource-gate.sh") { k = j; b = "marvin-resource-gate.sh" } }
     if (b == "marvin-resource-gate.sh" && k < e && tok[k + 1] == "run") {   # its run's own parse: --wait N pairs, then --
