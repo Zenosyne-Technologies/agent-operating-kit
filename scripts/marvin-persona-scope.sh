@@ -42,11 +42,15 @@
 # PROJECT-INFO.md that is not a readable regular file is block).
 # Tier B (Bash) is best-effort: words are split (quotes and escapes removed, $'..' decoded, {a,b} and {a..b}
 # expanded, heredocs, $( ) and backticks recursed, cd followed, VAR=value substituted left to right — the
-# longest name, as the shell reads it — to a true fixed point, sh -c text, zip -TT text, a shell reading stdin
-# and the argv of this plugin's own resource gate recursed — `[bash|sh [opts]] marvin-resource-gate.sh run
-# [--wait <s>]… -- <argv>` (an o/O in an option group takes a word; a gate word anywhere before -c counts), any
-# other shape after run checked whole (fail closed), its path resolved physically to the gate beside this hook, its word not read (AOS-388); a look-alike gate keeps
-# today's verdict) and every write and read position checked as in tier A (a path through an existing symlink
+# longest name, as the shell reads it — to a true fixed point, sh -c / +c text (it inherits the shell's stdin:
+# an opaque part makes the whole command text-checked), zip -TT text, a shell reading stdin (its here-strings
+# and heredocs are commands) recursed; the resource gate (AOS-388) only ADDS checks: every word named
+# marvin-resource-gate.sh followed by `run` (any position, no option parse) has its run's tail checked as a
+# command — cmd_run's parse mirrored, `--wait <1-6 digits>` pairs then `--`, any other shape every tail (fail
+# closed) — with the command's here-strings and heredocs as commands too; an opaque tail makes the caller
+# text-checked (the gate's stdin is in that text), where the one waiver applies: a gate word that resolves
+# physically to the gate beside this hook is masked as a whole word, in that text check only; a look-alike
+# gets no waiver) and every write and read position checked as in tier A (a path through an existing symlink
 # resolved physically); a credential name in any position denies — here-strings and heredoc bodies too, unless
 # cat/tee/sponge only copy them, and a read/mapfile target takes their text as its value. A link (ln, cp -s/-l)
 # never points at a guarded path, $HOME or above, or the project or above: its source is resolved against the
@@ -609,6 +613,16 @@ END {
   S = out S
   gsub(/\036/, "\n", S)   # a splitter record's newlines (N bodies arrive as records)
   gsub(/['"\\]/, "", S); S = tolower(S)
+  # PSN_G (AOS-388): the plugin's own gate words ps_bash confirmed, one per line, case-folded — each occurrence
+  # that is a whole word (start or end of text, or one of  \t\n;|&()<> on both sides) is masked as @gate
+  ng = split(ENVIRON["PSN_G"], GM, "\n")
+  for (g = 1; g <= ng; g++) { m = GM[g]; if (m == "") continue; out = ""
+    while ((k = index(S, m)) > 0) {
+      pc = (k > 1) ? substr(S, k - 1, 1) : " "; nc = substr(S, k + length(m), 1)
+      if (index(" \t\n;|&()<>", pc) && (nc == "" || index(" \t\n;|&()<>", nc))) out = out substr(S, 1, k - 1) "@gate"
+      else out = out substr(S, 1, k - 1 + length(m))
+      S = substr(S, k + length(m)) }
+    S = out S }
   nt = split(S, T, /[ \t\n;|&()<>]+/); x = ""; y = ""
   for (k = 1; k <= nt; k++) if (T[k] ~ /[{][^{}]*,[^{}]*[}]/ || T[k] ~ /[{]([a-z]|-?[0-9]+)[.][.]([a-z]|-?[0-9]+)([.][.]-?[0-9]+)?[}]/) x = x bexp(T[k])
   S = S x
@@ -617,12 +631,13 @@ END {
   printf "%s\n%s", wtr(S), wtr(y)
 }
 AWK
-PS_NIN=""; PS_N=""
-# ps_norm <text> → PS_N, the normalised text (cached for a repeated text)
+PS_NIN=""; PS_N=""; PS_GM=""; PS_TAINT=0; PS_TGM=""
+# ps_norm <text> → PS_N, the normalised text (cached for a repeated text and the same PS_GM, the gate words
+# masked — set only around ps_bash's own text check)
 ps_norm() {
-  [ -n "$PS_NIN" ] && [ "$1" = "$PS_NIN" ] && return 0
-  PS_NIN=$1; ps_fold "$1"
-  PS_N=$(printf '%s' "$PS_F" | PSN_P="$PS_PROJL" PSN_R="$PS_RXL" LC_ALL=C awk "$PS_ALIB$PS_NAWK" 2>/dev/null) || { ps_lc "$1"; PS_N=$PS_LC; }
+  [ -n "$PS_NIN" ] && [ "$PS_GM|$1" = "$PS_NIN" ] && return 0
+  PS_NIN="$PS_GM|$1"; ps_fold "$1"
+  PS_N=$(printf '%s' "$PS_F" | PSN_G="$PS_GM" PSN_P="$PS_PROJL" PSN_R="$PS_RXL" LC_ALL=C awk "$PS_ALIB$PS_NAWK" 2>/dev/null) || { ps_lc "$1"; PS_N=$PS_LC; }
 }
 
 # Text checks for what cannot be resolved: does it NAME a credential (3) or agent-config (2) path?
@@ -1148,14 +1163,14 @@ function endcmd(pip,   k, sink) {
 }
 # rvset <variable names> <value> — each name (read, mapfile) takes the value: U records
 function rvset(l, val,   m, k, VN) { m = split(l, VN, " "); for (k = 1; k <= m; k++) emit("U", VN[k] "=" val) }
-# stdin <> — this command is a shell reading its script from stdin: its heredocs are command text
-function stdin(   k) { emit("O", ""); for (k = CMDH + 1; k <= hdn; k++) HX[k] = 1 }
+# stdin <> — this command is a shell reading its script from stdin: its here-strings and heredocs are command text
+function stdin(   k) { emit("O", ""); for (k = 1; k <= nhs; k++) emit("C", HS[k]); for (k = CMDH + 1; k <= hdn; k++) HX[k] = 1 }
 # asg <word> [u] — a VAR=value word: S plain, U when inside a block or subshell, a += or u (local, for)
 function asg(t, u) {
   if (t ~ /^[A-Za-z_][A-Za-z0-9_]*\+=/) { sub(/\+=/, "=", t); emit("U", t); return }
   if (t ~ /^[A-Za-z_][A-Za-z0-9_]*=/) emit((u || blk > 0 || par > 0) ? "U" : "S", t)
 }
-function sem(   gi, gf, og, k0, ro, lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, hc, cs, op, ext, cre, arch, dir, out, seen, nf, F, gw, wt, gdir, del, nr, FR) {
+function sem(   gi, og, k0, ro, lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, hc, cs, op, ext, cre, arch, dir, out, seen, nf, F, gw, wt, gdir, del, nr, FR) {
   s = 1
   while (s <= nw) {
     t = CW[s]
@@ -1179,47 +1194,22 @@ function sem(   gi, gf, og, k0, ro, lk, s, b, c, n, i, j, k, t, v, tgt, inpl, sc
   if (s > nw) { for (i = 1; i <= nw; i++) asg(CW[i]); return }
   c = base(CW[s]); n = 0; split("", AR); CONS = c
   for (i = s + 1; i <= nw; i++) AR[++n] = CW[i]
-  # the resource gate (AOS-388): its path word (the command word, or bash/sh's script word) goes out as an R record:
-  # 1 when today's check reads that word (bash/sh's script word) else 0, the word, then the argv a `run [--wait <s>]
-  # -- <argv>` hands on, re-quoted (else nothing). The bash side checks that argv as a command when the word
-  # resolves to this hook's own gate, else does what today's check does with the word (a look-alike keeps today's
-  # verdict); every other word is a read, as before
-  gi = 0; gf = 0
-  if (c == "marvin-resource-gate.sh") gi = s
-  else if (c == "bash" || c == "sh") {   # the shell's options first, as the shell branch below reads them
-    for (j = s + 1; j <= nw; j++) {
-      t = CW[j]
-      if (t == "--" || t == "-") { j++; break }
-      if (t == "--rcfile" || t == "--init-file") { j++; continue }
-      if (t ~ /^--/) continue
-      if (t ~ /^[-+][A-Za-z]+$/) {   # a group: -c text, -s stdin mean no script; each o or O (-o, -euo, -xO) takes a word
-        if (t ~ /^-[A-Za-z]*[cs]/) { j = nw + 1; break }
-        og = t; j += gsub(/[oO]/, "", og); continue }
-      break
-    }
-    if (j <= nw && base(CW[j]) == "marvin-resource-gate.sh") gi = j
-    else {   # fail closed: a gate word anywhere before a -c group is taken as the gate, whatever the parse said
-      for (j = s + 1; j <= nw && CW[j] !~ /^-[A-Za-z]*c/; j++) if (base(CW[j]) == "marvin-resource-gate.sh") { gi = j; gf = 1; break }
-    }
-  }
-  if (gi && index(CW[gi], "\037") == 0) {
-    k = gi + 1; v = ""
-    if (CW[k] == "run") {
-      # cmd_run's parse, mirrored: any number of `--wait` + a whole word of 1-6 digits (awk's ^…$ spans the
-      # whole word, newlines too, as cmd_run's case pattern does), then `--`; that shape runs the words after
-      # `--`. Any other shape cmd_run refuses, and it fails closed here: the words after `run`, after the valid
-      # --wait pairs and after the first `--` are each checked as a command
-      k0 = k + 1; k = k0; while (CW[k] == "--wait" && CW[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/) k += 2
-      if (CW[k] == "--") v = rqt(k + 1)
-      else {
-        for (j = k; j <= nw && CW[j] != "--"; j++);
-        v = rqt(k0); if (k > k0) v = v "\n" rqt(k); if (j <= nw) v = v "\n" rqt(j + 1)
-      }
-    }
-    emit("R", (gi > s ? 1 : 0) CW[gi] "\037" v)
-    if (!gf) { for (i = gi + 1; i <= nw; i++) rd(CW[i]); return }
-    # a forced gate (gf): both readings are checked, so the shell branch below reads the same command too: its
-    # script word, its -c text, its stdin (-s, --rcfile/--init-file, no script word) and every word as a read
+  # the resource gate (AOS-388) only adds checks: every word named marvin-resource-gate.sh and followed by `run`,
+  # in any position (no option parse: whatever the shell, wrapper or option before it), goes out as an R record —
+  # the word, then the run's tail re-quoted — and this command's here-strings and heredocs are command text too
+  # (they may be the gate's stdin, which the tail can run). Nothing returns: the branch for c below runs as ever
+  for (gi = s; gi < nw; gi++) {
+    if (base(CW[gi]) != "marvin-resource-gate.sh" || index(CW[gi], "\037") || CW[gi + 1] != "run") continue
+    # cmd_run's parse, mirrored: any number of `--wait` + a whole word of 1-6 digits (awk's ^…$ spans the whole
+    # word, newlines too, as cmd_run's case pattern does), then `--`; that shape runs the words after `--`. Any
+    # other shape cmd_run refuses, and it fails closed here: the words after `run`, after the valid --wait pairs
+    # and after the first `--` are each checked as a command
+    k0 = gi + 2; k = k0; while (CW[k] == "--wait" && CW[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/) k += 2
+    if (CW[k] == "--") v = rqt(k + 1)
+    else { for (j = k; j <= nw && CW[j] != "--"; j++); v = rqt(k0); if (k > k0) v = v "\n" rqt(k); if (j <= nw) v = v "\n" rqt(j + 1) }
+    emit("R", CW[gi] "\037" v)
+    for (k = 1; k <= nhs; k++) emit("C", HS[k])
+    for (k = CMDH + 1; k <= hdn; k++) HX[k] = 1
   }
   if (c == "read") {
     for (i = 1; i <= n; i++) {
@@ -1519,12 +1509,14 @@ function sem(   gi, gf, og, k0, ro, lk, s, b, c, n, i, j, k, t, v, tgt, inpl, sc
         if (t == "--" || t == "-") { op = 0; if (t == "-") inpl = 1; continue }
         if (t == "--rcfile" || t == "--init-file") { i++; continue }
         if (t ~ /^--/) continue
-        if (t ~ /^[-+][A-Za-z]+$/) {   # each o or O in the group (-o, -euo, -xO) takes the next word
-          if (t ~ /^-[A-Za-z]*c/) hc = 1; if (t ~ /^-[A-Za-z]*s/) inpl = 1
+        if (t ~ /^[-+][A-Za-z]+$/) {   # c or s in a - or + group (-c, +c, -es, +s); each o or O (-o, -euo, -xO) takes a word
+          if (t ~ /^[-+][A-Za-z]*c/) hc = 1; if (t ~ /^[-+][A-Za-z]*s/) inpl = 1
           og = t; i += gsub(/[oO]/, "", og); continue }
         op = 0
       }
-      if (hc && !cs) { cs = 1; emit("C", t); if (t ~ /[$`]/) emit("O", ""); continue }
+      # the -c text inherits this shell's stdin (bash -c bash <<< …): an R record with no gate word, so an opaque
+      # part of it makes this command text-checked, stdin included
+      if (hc && !cs) { cs = 1; emit("R", "\037" t); if (t ~ /[$`]/) emit("O", ""); continue }
       if (!hc && !inpl) scr = 1
       rd(t)
     }
@@ -1645,9 +1637,11 @@ ps_isgate() {
   ps_cands "$1"; [ "$PS_U" = 0 ] && [ "$PS_NC" = 1 ] || return 1
   ps_abs "${PS_C[0]}" "$2" && ps_phys "$PS_A" && [ "$PS_P" = "$PS_GATE" ]
 }
-# ps_bash <command> <base> <depth> — walks the splitter's records in order; sets V on a breach
+# ps_bash <command> <base> <depth> — walks the splitter's records in order; sets V on a breach. On success it
+# sets PS_TAINT=1 when this text, or a text nested in it, could not be fully checked (opaque, parse error), and
+# PS_TGM to the plugin's own gate words it waived (AOS-388): an R record's tail hands both to its caller
 ps_bash() {
-  local text=$1 b=$2 depth=$3 recs line t v opq=0 err=0 gx=0 NL='
+  local text=$1 b=$2 depth=$3 recs line t v opq=0 err=0 gx=0 sub=0 gm="" NL='
 '
   recs=$(printf '%s' "$text" | LC_ALL=C awk "$PS_ALIB$PS_AWK" 2>/dev/null) || err=1
   while IFS= read -r line; do
@@ -1662,12 +1656,17 @@ ps_bash() {
          fi ;;
       W) ps_w "$v" "$b" || return 1 ;;
       A) ps_r "$v" "$b" || return 1 ;;
-      R) t=${v%%"$PS_US"*}; v=${v#*"$PS_US"}   # the resource gate's read flag and word, then its run's argv (AOS-388)
-         ps_tick || return 1
-         if ps_isgate "${t#?}" "$b"; then
-           case "$v" in *"$PS_RS"*) v=$(printf '%s' "$v" | LC_ALL=C tr '\036' '\n') ;; esac
-           if [ -z "$v" ]; then :; elif [ "$depth" -lt 3 ]; then ps_bash "$v" "$b" $((depth + 1)) || return 1; else opq=1; fi
-         elif [ "${t%"${t#?}"}" = 1 ]; then ps_r "${t#?}" "$b" || return 1; fi ;;
+      R) t=${v%%"$PS_US"*}; v=${v#*"$PS_US"}   # a gate word (or none: a -c text), then the text it runs (AOS-388)
+         # added checks only: the text runs with this command's stdin, so its taint is ours. A gate word costs a
+         # path resolution (ps_isgate below); a -c text costs what its C record did
+         if [ -n "$t" ]; then ps_tick || return 1; fi
+         case "$v" in *"$PS_RS"*) v=$(printf '%s' "$v" | LC_ALL=C tr '\036' '\n') ;; esac
+         if [ -z "$v" ]; then :
+         elif [ "$depth" -lt 3 ]; then
+           PS_TAINT=0; PS_TGM=""; ps_bash "$v" "$b" $((depth + 1)) || return 1
+           [ "$PS_TAINT" = 1 ] && { opq=1; gm="$gm$NL$PS_TGM"; }
+         else opq=1; fi
+         [ -n "$t" ] && ps_isgate "$t" "$b" && { ps_lc "$t"; gm="$gm$NL$PS_LC"; } ;;
       L) t=${v#*"$PS_US"}; ps_lnsrc "${v%%"$PS_US"*}" "${t%"$PS_US"*}" "${t##*"$PS_US"}" "$b" || return 1 ;;
       G) [ "$ro" = 1 ] || continue
          # a repo-location or config override (de-quoted, PS_GITX; any -c/--config-env, X) can point the repo
@@ -1677,7 +1676,7 @@ ps_bash() {
       S) if [ "$depth" = 0 ]; then ps_setvar "${v%%=*}" "${v#*=}" 0; else ps_setvar "${v%%=*}" "${v#*=}" 1; fi ;;
       U) ps_setvar "${v%%=*}" "${v#*=}" 1 ;;
       C) case "$v" in *"$PS_RS"*) v=$(printf '%s' "$v" | LC_ALL=C tr '\036' '\n') ;; esac   # tr: a bash ${//} is quadratic
-         if [ "$depth" -lt 3 ]; then ps_bash "$v" "$b" $((depth + 1)) || return 1; else opq=1; fi ;;
+         if [ "$depth" -lt 3 ]; then PS_TAINT=0; ps_bash "$v" "$b" $((depth + 1)) || return 1; [ "$PS_TAINT" = 1 ] && sub=1; else opq=1; fi ;;
       N) ps_tick $((1 + ${#v} / 1024)) || return 1   # a body's scan is charged by size (C-D16; ps_norm reads \036 as a newline)
          ps_names_cred "$v" && { V=3; return 1; } ;;   # a here-string or heredoc body fed to a non-copying command
       M) t=${v%%"$PS_US"*}; ps_cands "$t"   # copied verbatim into a file: exempt only when that file resolves
@@ -1696,9 +1695,12 @@ $recs
 EOF
   if [ "$opq" = 1 ] || [ "$err" = 1 ]; then
     ps_tick $((1 + ${#text} / 1024)) || return 1
-    ps_names_cred "$text" && { V=3; return 1; }
-    ps_names_cfg "$text" && { V=2; return 1; }
+    PS_GM=$gm   # the one waiver (AOS-388): the plugin's own gate words are masked in this text check, nowhere else
+    ps_names_cred "$text" && { V=3; PS_GM=""; return 1; }
+    ps_names_cfg "$text" && { V=2; PS_GM=""; return 1; }
+    PS_GM=""
   fi
+  PS_TAINT=0; PS_TGM=$gm; [ "$opq" = 1 ] || [ "$err" = 1 ] || [ "$sub" = 1 ] && PS_TAINT=1
   return 0
 }
 

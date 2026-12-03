@@ -133,8 +133,8 @@ fires "$BIN" "bash $G run -- docker run --label marvin.project=p --label marvin.
 for c in "bash $G run -- docker run -d --label marvin.project=p --label marvin.checkout=/x nginx" \
   "bash $G run --wait 60 -- docker compose -p p up -d" "bash $G run -- docker ps" "bash $G status" "bash $G check --new-worktree" \
   "bash $G run --wait x -- docker run nginx" "bash $G run docker run nginx" "bash -c 'docker run nginx'" "bash ./other.sh run -- docker run nginx" \
-  "echo $G run -- docker run nginx"; do
-  silent "$c"; done
+  "echo $G run -- docker run nginx" "bash +s $G run -- docker run -d nginx" "bash +c $G run -- docker run -d nginx"; do
+  silent "$c"; done   # +s / +c: the shell reads stdin or runs its text, never the gate script (AOS-388 fix round 4)
 
 hd "D8 sub-agent calls fire too; other tools, non-Marvin projects, malformed stdin are silent"
 run "$P" "$(pre_in 'docker run nginx' ',"agent_id":"a1","agent_type":"marvin:developer"')"; assert_rc0; assert_out "$LBL"
@@ -252,10 +252,12 @@ mutation gaterun '      if (k <= e && tok[k] == "--") { k++; continue }' '' "has
 hd "M18 --wait pairs not skipped — D15 must catch it"
 mutation gatewait '      for (k += 2; k < e && tok[k] == "--wait" && tok[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/; k += 2);' '      k += 2' "has:$LBL" "bash $G run --wait 60 -- docker run -d nginx"
 hd "M19 the shell's options not skipped — D15 bash -e must catch it"
-mutation gatesh '        if (t ~ /^[-+][A-Za-z]+$/) {   # -c text, -s stdin: no script; each o or O (-o, -euo, -xO) takes a word' '        if (0) {' "has:$LBL" "bash -e $G run -- docker run -d nginx"
+mutation gatesh '        if (t ~ /^[-+][A-Za-z]+$/) {   # -c/+c text, -s/+s stdin: no script; each o or O (-o, -euo, -xO) takes a word' '        if (0) {' "has:$LBL" "bash -e $G run -- docker run -d nginx"
 
 hd "M20 an option group's o/O no longer takes a word — D15 bash -euo pipefail must catch it"
 mutation gateogrp '          og = t; j += gsub(/[oO]/, "", og); continue }' '          continue }' "has:$LBL" "bash -euo pipefail $G run -- docker run -d nginx"
+hd "M21 a + group (+s, +c) read as an ordinary option — D15 bash +s must catch it"
+mutation gateplus '          if (t ~ /^[-+][A-Za-z]*[cs]/) return' '          if (t ~ /^-[A-Za-z]*[cs]/) return' silent "bash +s $G run -- docker run -d nginx"
 
 hd "M16 docker_lint: off ignored — D14 must catch it"
 dl_proj "$WORK/dloff" 'docker_lint: off'

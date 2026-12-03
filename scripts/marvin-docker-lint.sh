@@ -115,8 +115,8 @@ function segment(s, e,   k, t, b, wr, s1, s2, cpn, j, og) {
         if (t == "--" || t == "-") { j++; break }
         if (t == "--rcfile" || t == "--init-file") { j++; continue }
         if (t ~ /^--/) continue
-        if (t ~ /^[-+][A-Za-z]+$/) {   # -c text, -s stdin: no script; each o or O (-o, -euo, -xO) takes a word
-          if (t ~ /^-[A-Za-z]*[cs]/) return
+        if (t ~ /^[-+][A-Za-z]+$/) {   # -c/+c text, -s/+s stdin: no script; each o or O (-o, -euo, -xO) takes a word
+          if (t ~ /^[-+][A-Za-z]*[cs]/) return
           og = t; j += gsub(/[oO]/, "", og); continue }
         break }
       if (j <= e && base(tok[j]) == "marvin-resource-gate.sh") { k = j; b = "marvin-resource-gate.sh" } }

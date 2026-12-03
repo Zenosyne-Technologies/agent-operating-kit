@@ -466,6 +466,11 @@ unterminated, so read on
 npm test'; do
   held "$c"; done
 untouched
+# a + option group runs its text too (bash +c, sh +ec), and an o or O inside a group takes its word, so the -c
+# text after `-euo pipefail` is still the shell's command (AOS-388 fix round 4)
+for c in "bash +c 'npm test'" "sh +ec 'pytest -q'" "bash -euo pipefail -c 'npm test'" "bash -xo pipefail -c 'go test ./...'" \
+  "bash -co pipefail 'cargo test'" "bash -O extglob -c 'npm test'"; do held "$c"; done
+silent "bash -euo pipefail -c 'npm install'"; silent "bash +c 'echo npm test'"
 
 hd "hook: many nested texts stay inside the time-out"
 c='echo'; i=0; while [ $i -lt 300 ]; do c="$c \"\$(bash -c 'echo x')\""; i=$((i+1)); done
@@ -603,6 +608,8 @@ hmut gated '  if (b == "marvin-resource-gate.sh") return   # run: gated · statu
 hmut lightwins '  if (pmatch(k, e, LIGHT)) return' '' silent 'npm test' 'resource_light_cmds: ["npm test"]'
 hmut subs '  for (k = s; k <= e; k++) if (index(tok[k], "$(") || index(tok[k], "`")) subs(tok[k])' '' held 'echo "$(npm test)"'
 hmut shellc '    if (hc && j <= e) rec(tok[j])' '' held "bash -c 'npm test'"
+hmut shplus '        if (t ~ /^[-+][A-Za-z]*c/) hc = 1' '        if (t ~ /^-[A-Za-z]*c/) hc = 1' held "bash +c 'npm test'"
+hmut shogrp '        og = t; j += gsub(/[oO]/, "", og); continue }' '        continue }' held "bash -euo pipefail -c 'npm test'"
 hmut hdocrun '    if (X[i] ~ /(^|[^A-Za-z0-9_.\/-])(bash|sh|zsh|dash|ksh|eval|xargs|source)([^A-Za-z0-9_.-]|$)/) continue' '' held 'bash <<EOF
 npm test
 EOF'

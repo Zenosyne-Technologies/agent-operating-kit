@@ -78,7 +78,7 @@ state_init() {
 # command, the leading word after VAR=value assignments, redirections, the keywords { } ! if then else elif do
 # while until and the wrappers sudo doas env command builtin exec time nohup nice timeout stdbuf xargs (with
 # their options). A heredoc body is data (skipped) unless the line that opens it runs a shell, eval, xargs or
-# source; a shell's -c text or here-string, eval's words and every $( … ) or ` … ` inside a quoted word are
+# source; a shell's -c or +c text or here-string, eval's words and every $( … ) or ` … ` inside a quoted word are
 # parsed again as commands, three levels deep (32 texts at most). Heavy: a default form (dflt below — docker
 # compose|docker-compose … up|run|build, docker run|build, docker container run, docker image|buildx|builder build,
 # npm|pnpm|yarn|bun test (and run test), pytest, python -m pytest, phpunit, pest, go|cargo test, mvn|gradle(w)
@@ -207,7 +207,7 @@ function dflt(k, e,   b, j, w) {   # the default heavy forms; a recognised tool 
   j = nonopt(j + 1, e); if (j > e) return 0
   if (w == "container" && tok[j] == "run") return 1
   return (w == "image" || w == "buildx" || w == "builder") && tok[j] == "build" }
-function segment(s, e,   k, t, b, wr, j, hc) {
+function segment(s, e,   k, t, b, wr, j, hc, og) {
   for (k = s; k <= e; k++) if (index(tok[k], "$(") || index(tok[k], "`")) subs(tok[k])
   k = s
   while (k <= e) {
@@ -231,9 +231,11 @@ function segment(s, e,   k, t, b, wr, j, hc) {
     for (j = k + 1; j <= e; j++) {
       t = tok[j]
       if (t == "--") { j++; break }
-      if (t ~ /^([-+][oO]|--rcfile|--init-file)$/) { j++; continue }
+      if (t ~ /^(--rcfile|--init-file)$/) { j++; continue }
       if (t ~ /^--/) continue
-      if (t ~ /^[-+][A-Za-z]+$/) { if (t ~ /^-[A-Za-z]*c/) hc = 1; continue }
+      if (t ~ /^[-+][A-Za-z]+$/) {   # c in a - or + group (-c, +c, -ec) means -c text; each o or O (-o, -euo) takes a word
+        if (t ~ /^[-+][A-Za-z]*c/) hc = 1
+        og = t; j += gsub(/[oO]/, "", og); continue }
       break }
     if (hc && j <= e) rec(tok[j])
     for (j = k + 1; j <= e; j++)   # a here-string a shell reads as its script
