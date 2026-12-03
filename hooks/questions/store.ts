@@ -32,6 +32,9 @@ export type Question = Origin & {
   suggested: number
   answered?: string
   answeredAt?: string
+  /** On an answered file only: `worktreeTag` of the worktree it was answered in, and the answer's time in ms. */
+  answeredIn?: string
+  answeredMs?: number
   fp: string
   context: string
   worktree: string
@@ -409,6 +412,8 @@ const frontmatter = (f: Fields, fp?: string): string => {
   lines.push(`suggested: ${f.suggested}`)
   if (f.answered !== undefined) lines.push(`answered: ${quote(f.answered)}`)
   if (f.answeredAt !== undefined) lines.push(`answered_at: ${quote(f.answeredAt)}`)
+  if (f.answeredIn !== undefined) lines.push(`answered_in: ${quote(f.answeredIn)}`)
+  if (f.answeredMs !== undefined) lines.push(`answered_ms: ${f.answeredMs}`)
   if (fp !== undefined) lines.push(`fp: ${quote(fp)}`)
   return `---\n${lines.join('\n')}\n---\n`
 }
@@ -478,6 +483,8 @@ const parse = (text: string): Parsed => {
     else if (key === 'suggested') fields.suggested = int()
     else if (key === 'answered') fields.answered = str()
     else if (key === 'answered_at') fields.answeredAt = str()
+    else if (key === 'answered_in') fields.answeredIn = str()
+    else if (key === 'answered_ms') fields.answeredMs = int()
     else if (key === 'fp') {
       fp = str() ?? ''
       unsigned = [...lines.slice(0, i), ...lines.slice(i + 1)].join('\n')
@@ -555,7 +562,20 @@ async function toQuestion($: Host, text: string, worktree: string, n: number): P
   if (f.sessionTitle !== undefined) question.sessionTitle = f.sessionTitle
   if (f.answered !== undefined) question.answered = f.answered
   if (f.answeredAt !== undefined) question.answeredAt = f.answeredAt
+  if (f.answeredIn !== undefined) question.answeredIn = f.answeredIn
+  if (f.answeredMs !== undefined) question.answeredMs = f.answeredMs
   return question
+}
+
+const tagOf = async (realRoot: string) => hex(await sha256(new TextEncoder().encode(norm(realRoot))))
+
+/**
+ * A worktree's tag: sha256 of where its root really is (links resolved), as
+ * `markAnswered` signs it into an answer (`answered_in`); null when it cannot be resolved.
+ */
+export async function worktreeTag($: Host, worktree: string): Promise<string | null> {
+  const s = await $.fs.stat(worktree, { resolve: true }).catch(() => undefined)
+  return s?.realPath === undefined || s.kind !== 'dir' ? null : tagOf(s.realPath)
 }
 
 async function minute($: Host): Promise<string> {
@@ -700,7 +720,16 @@ export async function markAnswered(
   if (!question.trusted) return 'untrusted'
   if (secretHit(text) !== null) return 'refused'
   const { fp: _fp, context, worktree: _w, trusted: _t, ...fields } = question
-  const next = { ...fields, status: 'answered' as const, answered: text, answeredAt: await minute($) }
+  // Signed with the answer: the worktree it belongs to (a copy elsewhere is never picked up) and its exact time.
+  const realRoot = at!.real.slice(0, -`/${QUESTIONS_DIR}/Q${q}.md`.length)
+  const next = {
+    ...fields,
+    status: 'answered' as const,
+    answered: text,
+    answeredAt: await minute($),
+    answeredIn: await tagOf(realRoot),
+    answeredMs: await $.clock.now(),
+  }
   await $.fs.write(at!.path, await signed($, next, context))
   return 'ok'
 }

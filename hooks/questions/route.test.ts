@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { answer } from './pane'
 import { deliverAnswer, pickUpAnswers } from './route'
-import { fingerprint, markAnswered, openQuestion, readQuestion, readQuestionFile, type Question } from './store'
+import { fingerprint, markAnswered, openQuestion, readQuestion, readQuestionFile, resolveQuestion, type Question } from './store'
 import { World } from './test-world'
 
 const MAIN = '/repo/main'
@@ -291,19 +291,103 @@ test('pickup: only in role=child + mode=sub', async () => {
   }
 })
 
-test('pickup: a submit that fails is tried again, and the delivered record is capped at 200', async () => {
+type Record = { floor: number; sent: { e: string; ms: number }[] }
+
+test('pickup: a submit that fails or is dropped is tried again, and the delivered record is capped at 200', async () => {
   const { orch, sub } = subWorld()
   const key = await deliveredKey(CHILD)
-  sub.storeData.set(key, Array.from({ length: 200 }, (_, i) => `${1000 + i}:old`))
+  sub.storeData.set(key, { floor: 0, sent: Array.from({ length: 200 }, (_, i) => ({ e: `${1000 + i}:old`, ms: 1000 + i })) })
   const q = await asked(sub)
   await answer(orch.host(), q, 'Yes')
   sub.submitFails = true
   expect(await pickUpAnswers(sub.host())).toEqual([])
   sub.submitFails = false
+  // A prompt that did not enter resolves `{ drop }`: not delivered, its record taken back.
+  sub.submitResult = { drop: 'the session is closing' }
+  expect(await pickUpAnswers(sub.host())).toEqual([])
+  expect((sub.storeData.get(key) as Record).sent.some(s => s.e.startsWith(`${q}:`))).toBe(false)
+  sub.submitResult = { turnId: 't2' }
   expect(await pickUpAnswers(sub.host())).toEqual([q])
-  const kept = sub.storeData.get(key) as string[]
-  expect(kept).toHaveLength(200)
-  expect(kept[kept.length - 1]).toMatch(new RegExp(`^${q}:[0-9a-f]{64}$`))
-  expect(kept[0]).toBe('1001:old')
-  expect(sub.submits).toEqual([{ text: `Q${q} answer: Yes`, asUser: true }])
+  expect(await pickUpAnswers(sub.host())).toEqual([])
+  const kept = sub.storeData.get(key) as Record
+  expect(kept.sent).toHaveLength(200)
+  expect(kept.sent[kept.sent.length - 1]!.e).toMatch(new RegExp(`^${q}:[0-9a-f]{64}$`))
+  expect(kept.sent[0]!.e).toBe('1001:old')
+  expect(kept.floor).toBe(1000)
+  expect(sub.submits.map(s => s.text)).toEqual([`Q${q} answer: Yes`, `Q${q} answer: Yes`])
+})
+
+test('pickup: a copy of an answered file in another worktree is never submitted', async () => {
+  const OTHER = '/repo/other'
+  const orch = new World([MAIN, CHILD, OTHER], MAIN)
+  orch.sessionId = 'session-O'
+  orch.marker(MAIN, SUB_MASTER)
+  orch.marker(CHILD, SUB_CHILD)
+  orch.marker(OTHER, 'role=child\nepic=AOS-10\nmode=sub\n')
+  const sub = orch.session(CHILD, 'session-B')
+  const q = await asked(sub)
+  expect(await answer(orch.host(), q, 'Yes')).toBe('sub')
+
+  // The answered file arrives in a fresh sub-session's worktree (a merge, a base it was cut from, a copy).
+  orch.files.set(orch.q(OTHER, q), orch.files.get(orch.q(CHILD, q))!)
+  const other = orch.session(OTHER, 'session-C')
+  // The fingerprint holds there (one key per machine): only the signed worktree keeps it out.
+  expect((await readQuestion(other.host(), q))?.trusted).toBe(true)
+  expect(await pickUpAnswers(other.host())).toEqual([])
+  expect(other.submits).toEqual([])
+  // A file answered before the binding (no answered_in) is never picked up either.
+  const legacy = orch.session(CHILD, 'session-B')
+  const path = legacy.q(CHILD, q)
+  const body = legacy.files.get(path)!.replace(/^fp: .*\n/m, '').replace(/^answered_in: .*\n/m, '')
+  const end = body.indexOf('\n---\n', 3)
+  legacy.files.set(path, `${body.slice(0, end)}\nfp: "${await fingerprint(legacy.host(), body)}"${body.slice(end)}`)
+  expect((await readQuestion(legacy.host(), q))?.trusted).toBe(true)
+  expect(await pickUpAnswers(legacy.host())).toEqual([])
+  // Where it was answered, it is picked up.
+  legacy.files.set(path, orch.files.get(orch.q(OTHER, q))!)
+  expect(await pickUpAnswers(legacy.host())).toEqual([q])
+})
+
+test('pickup: an answer whose entry left the full record is not sent again', async () => {
+  const { orch, sub } = subWorld()
+  const first = await asked(sub)
+  await answer(orch.host(), first, 'Yes')
+  expect(await pickUpAnswers(sub.host())).toEqual([first])
+  // 200 later answers, each picked up and resolved: the first one's entry is pushed out of the record.
+  for (let i = 0; i < 200; i++) {
+    orch.now += 1000
+    const q = await asked(sub)
+    await answer(orch.host(), q, 'No')
+    expect(await pickUpAnswers(sub.host())).toEqual([q])
+    expect(await resolveQuestion(sub.host(), q)).toBe('ok')
+  }
+  const kept = sub.storeData.get(await deliveredKey(CHILD)) as Record
+  expect(kept.sent.some(s => s.e.startsWith(`${first}:`))).toBe(false)
+  // Its file is still there, answered and trusted, and it is still not sent again.
+  expect((await readQuestion(sub.host(), first))?.trusted).toBe(true)
+  expect(await pickUpAnswers(sub.host())).toEqual([])
+  expect(sub.submits.filter(s => s.text.startsWith(`Q${first} `))).toHaveLength(1)
+  // A new answer still goes.
+  orch.now += 1000
+  const late = await asked(sub)
+  await answer(orch.host(), late, 'Yes')
+  expect(await pickUpAnswers(sub.host())).toEqual([late])
+})
+
+test('route: a dropped prompt is not delivered', async () => {
+  const w = new World([MAIN])
+  w.submitResult = { drop: 'not entered' }
+  await expect(deliverAnswer(w.host(), question(), 'yes')).rejects.toThrow('dropped')
+  // The engine's result for a prompt that entered may carry `drop: undefined`: that is delivered.
+  for (const entered of [{ text: 'Q7 answer: yes' }, { text: 'Q7 answer: yes', drop: undefined }, undefined]) {
+    w.submitResult = entered
+    expect(await deliverAnswer(w.host(), question(), 'yes')).toBe('current')
+  }
+})
+
+test('pane: a dropped answer says it was saved but not delivered', async () => {
+  const w = new World([MAIN])
+  const q = await asked(w)
+  w.submitResult = { drop: 'not entered' }
+  expect(await answer(w.host(), q, 'Yes')).toBe('failed')
 })

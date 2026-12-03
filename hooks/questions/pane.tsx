@@ -145,16 +145,18 @@ async function save($: RouteHost, q: number, text: string): Promise<Question | '
 
 /**
  * Re-reads the questions into the list atom; a failure keeps the last list and
- * never throws. In a sub-session (`role=child` + `mode=sub`) it first submits
- * the answers the orchestrator's pane saved here (each once), so every refresh,
- * at session start, at a turn's end and on either poll, picks them up.
+ * never throws. In a sub-session (`role=child` + `mode=sub`) it also starts a
+ * pickup of the answers the orchestrator's pane saved here (each sent once), so
+ * every refresh, at session start, at a turn's end and on either poll, picks
+ * them up. The pickup is never awaited: a submit settles only when its prompt
+ * enters, and a session.start or turn.complete hook that waited on it could hang.
  */
 export async function refresh($: $): Promise<void> {
   try {
     // Both throw when the listing fails (no work tree, the worktree list, the store), so the last list stays.
     const marker = await fleetMarker($)
     const isSub = marker.role === 'child' && marker.mode === 'sub'
-    if (isSub) await pickUpAnswers($)
+    if (isSub) void pickUpAnswers($)
     const isMaster = marker.role === 'master'
     const rows: QuestionsRow[] = (await listQuestionsStrict($)).map(r => ({
       q: r.q,
@@ -248,8 +250,8 @@ let picking: Timer | undefined
 
 /**
  * Keeps a sub-session's pickup poll running exactly while one of its questions
- * waits: every POLL_MS a refresh, which first submits what the orchestrator's
- * pane saved here (route.ts `pickUpAnswers`). No text is sent to wake it.
+ * waits: every POLL_MS a refresh, which starts a pickup of what the
+ * orchestrator's pane saved here (route.ts `pickUpAnswers`). No text is sent to wake it.
  */
 function syncPickup($: $, isWanted: boolean): void {
   if (!isWanted) {

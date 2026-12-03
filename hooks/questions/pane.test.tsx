@@ -69,7 +69,7 @@ type Engine = {
   commands: string[]
   /** The hint each command was registered with: what the typeahead shows dim after its name. */
   hints: (string | undefined)[]
-  submitFails: boolean
+  submitFails: boolean; submitHangs?: boolean
 }
 
 /**
@@ -107,7 +107,7 @@ const harness = (on: any, skip: string[] = []) => {
   on('prompt.submit', (_: unknown, e: { text: string }) => {
     if (h.submitFails) throw new Error('the session is gone')
     h.submits.push(e.text)
-    return { text: e.text }
+    return h.submitHangs === true ? new Promise(() => undefined) : { text: e.text }
   })
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('turn.complete', () => ({ text: '' }))
@@ -827,9 +827,34 @@ test('pickup: a reload at session start submits an answer that came while it was
   await seed(sub, ASK('Ship behind a flag?'))
   expect(await answer(orch.host() as never, 1, 'Change it')).toBe('sub')
   let h = await boot($, sub)
+  await eventually(() => h.submits.length > 0)
   expect(h.submits).toEqual(['Q1 answer: Change it'])
-  h = await boot($, sub.session(SUB, 'session-B2'))
+  const again = sub.session(SUB, 'session-B2')
+  h = await boot($, again)
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
+  await eventually(() => h.submits.length > 0, 200)
   expect(h.submits).toEqual([])
+})
+
+test('pickup: session.start and turn.complete never wait on a submit that has not settled', async ($, on) => {
+  const boot = harness(on)
+  // A prompt that enters only once the session is idle: its submit has not settled while a hook runs.
+  const h = await boot($, new World([MAIN]))
+  h.submitHangs = true
+  const { orch, sub } = subWorlds()
+  await seed(sub, ASK('Ship behind a flag?'), ASK('Rename the module?'))
+  expect(await answer(orch.host() as never, 1, 'Keep it')).toBe('sub')
+  const { setTimeout: later } = globalThis as unknown as { setTimeout: (run: () => void, ms: number) => unknown }
+  const within = (p: Promise<unknown>) => Promise.race([p.then(() => 'returned'), new Promise(done => later(() => done('hung'), 1_000))])
+
+  expect(await within(boot($, sub))).toBe('returned')
+  await eventually(() => h.submits.length === 1)
+  expect(h.submits).toEqual(['Q1 answer: Keep it'])
+
+  expect(await answer(orch.host() as never, 2, 'Change it')).toBe('sub')
+  expect(await within($.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never))).toBe('returned')
+  await eventually(() => h.submits.length === 2)
+  expect(h.submits).toEqual(['Q1 answer: Keep it', 'Q2 answer: Change it'])
 })
 
 test('pickup: a session that is not a sub-session never polls', async ($, on) => {

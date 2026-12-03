@@ -5,6 +5,7 @@
 // The hooks module never imports this file.
 import type { On } from 'claude-code'
 
+import type { SubmitResult } from './route'
 import type { Host } from './store'
 
 type Ran = { exitCode: number; stdout: string; stderr: string; isStdoutTruncated: boolean; isStderrTruncated: boolean }
@@ -39,6 +40,8 @@ export class World {
   sendResult: unknown = { isDelivered: true }
   /** Makes `$.prompt.submit` reject, as a final delivery failure would. */
   submitFails = false
+  /** What `$.prompt.submit` resolves to: `{ drop: '…' }` is a prompt that did not enter. */
+  submitResult: unknown = { turnId: 't1' }
   /** Runs just before `ln` claims a target: a second writer winning the race. */
   onLink?: (target: string) => void
 
@@ -217,7 +220,7 @@ export class World {
   }
 
   /** The same world as the `$` the store's functions take. */
-  host(): Host & { prompt: { submit: (input: { text: string; asUser?: true }) => Promise<unknown> } } {
+  host(): Host & { prompt: { submit: (input: { text: string; asUser?: true }) => Promise<SubmitResult> } } {
     const host = {
       fs: {
         read: async (path: string) => this.read(path),
@@ -243,7 +246,7 @@ export class World {
         submit: async (input: { text: string; asUser?: true }) => {
           if (this.submitFails) throw new Error('submit failed')
           this.submits.push(input)
-          return { turnId: 't1' }
+          return this.submitResult
         },
       },
       clock: { now: async () => this.now },
