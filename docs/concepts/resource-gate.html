@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="generator" content="marvin build-docs">
+<title>Resource gate - Marvin</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="../index.html">Marvin</a>
+<a class="gh-link" href="https://github.com/Zenosyne-Technologies/agent-operating-kit">GitHub</a>
+</header>
+<div class="layout">
+<aside class="sidebar">
+<details class="toc">
+<summary>Contents</summary>
+<nav aria-label="Contents">
+<ul class="tree">
+<li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/sub-sessions.html">Sub-sessions</a></li><li><a href="../concepts/resource-gate.html" aria-current="page">Resource gate</a><ul class="tree__headings"><li><a href="#shape">How it holds</a></li><li><a href="#heavy">What counts as heavy</a></li><li><a href="#run">Running one</a></li><li><a href="#memory">Memory: the floor decides</a></li><li><a href="#settings">Settings</a></li></ul></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li><li><a href="../concepts/agentic-security.html">Agentic security</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li><li><a href="../mods/token-telemetry.html">Token telemetry</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.49.0.html">v0.49.0</a></li><li><a href="../releases/v0.48.0.html">v0.48.0</a></li><li><a href="../releases/v0.47.0.html">v0.47.0</a></li><li><a href="../releases/v0.46.1.html">v0.46.1</a></li><li><a href="../releases/v0.46.0.html">v0.46.0</a></li></ul></li>
+</ul>
+</nav>
+</details>
+</aside>
+<main id="main">
+<h1>Resource gate</h1>
+<p class="lede">Every Marvin project on this machine shares one queue for heavy runs. Parallel sessions never start several test suites or Docker stacks at once and take the machine down.</p>
+
+<h2 id="shape">How it holds</h2>
+<div class="diagram diagram--mid">
+<svg viewBox="0 0 900 340" role="img" aria-label="The resource gate: a heavy command from any session passes the hook, which holds it when it skips the gate; it waits in one machine-wide first-in first-out queue; it starts only while free memory is at or above the floor on the host and in the Docker VM; it runs and releases the next in line. A wait past the limit exits 75, which is a wait to re-run, never a failure. A detached Docker stack keeps a stack slot until it is taken down, and a worktree over its memory budget is only flagged.">
+<defs>
+  <marker id="rgI" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah-ink"/></marker>
+  <marker id="rgM" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah-mut"/></marker>
+</defs>
+<rect class="static" x="10" y="16" width="156" height="104" rx="8"/>
+<text class="ttl" x="24" y="40">Any session</text>
+<text class="ds" x="24" y="62">Tests, a Docker</text>
+<text class="ds" x="24" y="79">build or a stack,</text>
+<text class="ds" x="24" y="96">in any project.</text>
+<rect class="static" x="190" y="16" width="156" height="104" rx="8"/>
+<text class="ttl" x="204" y="40">Hook</text>
+<text class="ds" x="204" y="62">Skipped the gate?</text>
+<text class="ds" x="204" y="79">Held: run it again</text>
+<text class="ds" x="204" y="96">through the gate.</text>
+<rect class="static" x="370" y="16" width="156" height="104" rx="8"/>
+<text class="ttl" x="384" y="40">Queue</text>
+<text class="ds" x="384" y="62">One at a time,</text>
+<text class="ds" x="384" y="79">machine-wide, first</text>
+<text class="ds" x="384" y="96">in, first out.</text>
+<rect class="static" x="550" y="16" width="156" height="104" rx="8"/>
+<text class="ttl" x="564" y="40">Floor</text>
+<text class="ds" x="564" y="62">Free memory ≥ 15 %</text>
+<text class="ds" x="564" y="79">on the host and in</text>
+<text class="ds" x="564" y="96">the Docker VM.</text>
+<rect class="done" x="730" y="16" width="156" height="104" rx="8"/>
+<text class="ttl" x="744" y="40">Run</text>
+<text class="ds" x="744" y="62">The command runs,</text>
+<text class="ds" x="744" y="79">then the next in</text>
+<text class="ds" x="744" y="96">line goes.</text>
+<path class="gate" d="M166 68H186" marker-end="url(#rgI)"/>
+<path class="gate" d="M346 68H366" marker-end="url(#rgI)"/>
+<path class="gate" d="M526 68H546" marker-end="url(#rgI)"/>
+<path class="gate" d="M706 68H726" marker-end="url(#rgI)"/>
+<!-- exit 75: back to the session -->
+<path class="relay" d="M448 120V150"/><path class="relay" d="M628 120V150H88V124" marker-end="url(#rgM)"/>
+<text class="pn" x="110" y="174">exit 75 · QUEUED or HELD: a wait. Re-run it, never a failed round.</text>
+<rect class="static" x="10" y="200" width="430" height="124" rx="8"/>
+<text class="ttl" x="24" y="224">Stack slots · default 1</text>
+<text class="ds" x="24" y="246">A detached start (up -d, run -d) keeps its slot until</text>
+<text class="ds" x="24" y="263">that worktree's down. Its own tests never wait on it.</text>
+<rect class="lease" x="24" y="282" width="236" height="24" rx="12"/>
+<text class="mdl" x="38" y="298">slot 1 · worktree B · up -d</text>
+<rect class="static" x="460" y="200" width="426" height="124" rx="8"/>
+<text class="ttl" x="474" y="224">Meter · flags at 10 %</text>
+<text class="ds" x="474" y="246">Each worktree's labelled containers are measured.</text>
+<text class="ds" x="474" y="263">Over budget: flagged OVER on the board.</text>
+<text class="ds" x="474" y="280">Never held for that alone, never stopped.</text>
+</svg>
+</div>
+<p class="hint">On a narrow screen, scroll the diagram sideways.</p>
+<ul>
+<li>It protects every mode: a solo session, <a href="sub-sessions.html">sub-sessions</a> and a <a href="fleet.html">fleet</a>.</li>
+<li>It holds, queues and reports. It never kills, stops, takes down or removes anything.</li>
+</ul>
+
+<h2 id="heavy">What counts as heavy</h2>
+<ul>
+<li>Docker: <code>docker compose … up|run|build</code>, <code>docker run</code>, <code>docker build</code>.</li>
+<li>Test runners: <code>npm|pnpm|yarn|bun test</code>, <code>pytest</code>, <code>phpunit</code>, <code>pest</code>, <code>go test</code>, <code>cargo test</code>, <code>mvn|gradle test</code>, <code>php artisan test</code>.</li>
+<li>Your own additions in <code>resource_heavy_cmds</code>, minus <code>resource_light_cmds</code>.</li>
+<li>Each <code>&amp;&amp;</code>, <code>;</code> or <code>|</code> segment is judged on its leading command, never as a substring.</li>
+</ul>
+
+<h2 id="run">Running one</h2>
+<pre><code>bash '&lt;gate path&gt;' run -- npm test</code></pre>
+<ul>
+<li>The gate path is the plugin's own script. Each session start prints it: <code>Resource gate: bash '…'</code>. The hook's hold message names it too.</li>
+<li>Every heavy segment gets its own <code>run</code>. A second heavy segment after a gated one is held too.</li>
+<li>Waiting prints one line each time the place in line moves.</li>
+<li>Past <code>--wait</code> (default 540 s) it exits 75: <code>QUEUED: position &lt;n&gt;, holder …</code> or <code>HELD: free memory … below the floor</code>. Another project sees only the holder's leading command words.</li>
+<li>Give that Bash call a 10-minute timeout (<code>timeout: 600000</code>) or run it in the background. The 2-minute default would kill a queued run.</li>
+<li>Exit 75 is a wait, never a failed round and never a reason to change code. Re-run, or start a long run in the background.</li>
+<li><code>check</code> and <code>status</code> start nothing. <code>status</code> lists the queue, free memory, the stack slots and each worktree's Docker memory.</li>
+</ul>
+
+<h2 id="memory">Memory: the floor decides</h2>
+<ul>
+<li><strong>The floor</strong> is the hard gate: free memory at least 15 % of the total, on the host and, with Docker Desktop, inside its VM.</li>
+<li><strong>The 10 % flag</strong>: a worktree whose containers use more is marked <code>OVER</code>. Only its creator or you stop it.</li>
+<li>Before a new worktree, <code>check --new-worktree</code> reserves that worktree's last measured stack size first.</li>
+<li>No Docker, or a Docker that does not answer in time: host only. The host floor still holds.</li>
+<li>Where memory cannot be read (no <code>vm_stat</code>, no <code>/proc/meminfo</code>) or the state is not writable, each <code>run</code> and <code>check</code> prints <code>ADVISE:</code> and does not hold.</li>
+<li>A stack without the <code>marvin.*</code> labels frees its slot after 120 s. Only the floor protects it then.</li>
+</ul>
+
+<h2 id="settings">Settings</h2>
+<table class="stack-table tight-table" aria-label="Resource gate settings">
+<thead><tr><th>Key</th><th>Default</th><th>Sets</th></tr></thead>
+<tbody>
+<tr><td><a href="../settings.html#resource_gate"><code>resource_gate</code></a></td><td><code>block</code></td><td>The hook: block, advise or off.</td></tr>
+<tr><td><code>resource_free_min_pct</code></td><td>15</td><td>The floor, % free.</td></tr>
+<tr><td><code>resource_run_max_pct</code></td><td>10</td><td>The flag, % per worktree.</td></tr>
+<tr><td><code>resource_stack_slots</code></td><td>1</td><td>Detached stacks at once.</td></tr>
+<tr><td><code>resource_hold_max_min</code></td><td>120</td><td>Minutes until a holder is stale.</td></tr>
+</tbody>
+</table>
+<p class="hint">All optional, in <code>.marvin/PROJECT-INFO.md</code>. Details: <a href="../reference.html#resource-gate"><code>resource-gate.md</code></a>, <a href="../start/hooks.html#resource-gate">the hook</a>.</p>
+
+</main>
+</div>
+<footer class="site-footer"><p>Marvin, the Agentic Operating System.</p></footer>
+<script src="../assets/site.js" defer></script>
+</body>
+</html>

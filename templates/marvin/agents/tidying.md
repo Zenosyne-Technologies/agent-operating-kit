@@ -28,6 +28,7 @@ The ONE owner of what agents leave on the host outside git. Worktrees themselves
 - A sub-agent does it before its final message, unless its brief hands them over: then it names them in its run report and on one `DOCKER:` line (`briefing.md` item 11).
 - The orchestrator removes the handed-over and the main-owned throwaway ones when their task closes.
 - Prefer `docker run --rm`; take a compose stack down with `down -v --rmi local`.
+- Heavy runs — tests, Docker builds and stacks — go through the machine-wide gate (`resource-gate.md`): a detached stack holds its slot until `down`, and the gate never stops one for you.
 
 ## Never touch what is not ours
 

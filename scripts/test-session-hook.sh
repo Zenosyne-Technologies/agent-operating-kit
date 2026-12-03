@@ -189,7 +189,8 @@ mk_project "$WORK/proj-size" "0.30.0"
 mk_plugin "$WORK/plugin-size" "0.32.0"
 run_hook "$HOOK" "$WORK/proj-size" "$WORK/plugin-size"
 words=$(printf '%s' "$OUT" | wc -w | tr -d ' ')
-if [ "$words" -le 170 ]; then ok "word count $words (~200 token budget, worst case: drift line + rules)"
+# 175: the 170 of drift line + rules, plus the resource gate's four-word path line (AOS-386)
+if [ "$words" -le 175 ]; then ok "word count $words (~200 token budget, worst case: drift line + gate line + rules)"
 else bad "word count $words exceeds the ~200 token budget"; fi
 
 hd "T12 never writes a file"
@@ -264,9 +265,9 @@ run_hook "$HOOK" "$WORK/proj-noclose-huge" "$WORK/plugin-noclose-huge"
 t1=$(date +%s)
 elapsed=$((t1 - t0))
 assert_rc 0
-assert_out "couldn't read this project's kit_version" "no closing --- within 40 lines, so no trustworthy frontmatter"
+assert_out "couldn't read this project's kit_version" "no closing --- within the 200-line bound, so no trustworthy frontmatter"
 if [ "$elapsed" -le 2 ]; then ok "finished in ${elapsed}s"
-else bad "took ${elapsed}s — a 50 MB body with no closing --- must not be read past the 40-line bound"; fi
+else bad "took ${elapsed}s — a 50 MB body with no closing --- must not be read past the 200-line bound"; fi
 
 hd "T19 PROJECT-INFO.md is a FIFO — refused without reading, no hang, returns within 3s"
 rm -rf "$WORK/proj-fifo-info"; mkdir -p "$WORK/proj-fifo-info/.marvin"
@@ -294,7 +295,9 @@ rm -f "$WORK/os1/.claude/settings.local.json"
 
 hd "OS3 user-level outputStyle is read from CLAUDE_CONFIG_DIR, and the project's beats it"
 mk_project "$WORK/os3" 0.38.0; printf '{"outputStyle":"marvin:marvin"}\n' > "$WORK/cfg/settings.json"
-run_hook "$HOOK" "$WORK/os3" "$WORK/plug38"; assert_empty "user style is Marvin's, versions match"
+run_hook "$HOOK" "$WORK/os3" "$WORK/plug38"; assert_no_out "$RULES_MARK"
+if [ "$OUT" = "Resource gate: bash '$SCRIPT_DIR/marvin-resource-gate.sh'" ]; then ok "only the gate line — user style is Marvin's, versions match"
+else bad "want only the gate line, got: $(printf '%s' "$OUT" | head -c 200)"; fi
 mkdir -p "$WORK/os3/.claude"; printf '{"outputStyle":"default"}\n' > "$WORK/os3/.claude/settings.json"
 run_hook "$HOOK" "$WORK/os3" "$WORK/plug38"; assert_out "$RULES_MARK"
 rm -f "$WORK/cfg/settings.json"
@@ -506,7 +509,7 @@ else
   fi
 fi
 
-hd "M7 mutation: the frontmatter read's 40-line/time bound is dropped, reverting to the pre-fix unbounded awk (guards T18, DoD item 2)"
+hd "M7 mutation: the frontmatter read's 200-line/time bound is dropped, reverting to the pre-fix unbounded awk (guards T18, DoD item 2)"
 M7="$WORK/mutant-m7.sh"
 OLD_FRONTMATTER_BLOCK=$(cat <<'EOF'
   frontmatter=$(awk '{ sub(/\r$/, "") } NR==1 && $0=="---" { f=1; next } f && $0=="---" { exit } f' \
@@ -533,13 +536,13 @@ if cmp -s "$M7" "$HOOK"; then
 else
   chmod +x "$M7"
   # Deterministic, not timed: with the bound dropped the frontmatter read is a single unbounded
-  # awk again, which finds a closing --- at ANY depth. The real hook reads only the first 40 lines,
-  # so a frontmatter that closes at line 63 has no trustworthy frontmatter for it ("couldn't read"),
+  # awk again, which finds a closing --- at ANY depth. The real hook reads only the first 200 lines,
+  # so a frontmatter that closes at line 253 has no trustworthy frontmatter for it ("couldn't read"),
   # while the unbounded mutant happily reads kit_version from it and stays silent. The observable
   # difference is the output, never the runner's speed (a 150 MB timing fixture flaked on fast CI
   # runners: the mutant finished in exactly the 2s threshold).
   rm -rf "$WORK/proj-m7"; mkdir -p "$WORK/proj-m7/.marvin"
-  { printf -- '---\n'; i=0; while [ "$i" -lt 60 ]; do printf 'padding_%s: x\n' "$i"; i=$((i+1)); done
+  { printf -- '---\n'; i=0; while [ "$i" -lt 250 ]; do printf 'padding_%s: x\n' "$i"; i=$((i+1)); done
     printf 'kit_version: 0.32.0\n---\nProject facts.\n'; } > "$WORK/proj-m7/.marvin/PROJECT-INFO.md"
   mk_plugin "$WORK/plugin-m7" "0.32.0"
   run_hook "$HOOK" "$WORK/proj-m7" "$WORK/plugin-m7"
@@ -548,11 +551,38 @@ else
   mut_m7_out="$OUT"
   if printf '%s\n' "$real_m7_out" | grep -Fq "couldn't read this project's kit_version" \
      && ! printf '%s\n' "$mut_m7_out" | grep -Fq "couldn't read this project's kit_version"; then
-    ok "mutation M7-frontmatter-bound caught — real hook refuses a frontmatter closing past line 40, the unbounded mutant reads it"
+    ok "mutation M7-frontmatter-bound caught — real hook refuses a frontmatter closing past line 200, the unbounded mutant reads it"
   else
     bad "mutation M7-frontmatter-bound NOT caught — real/mutant outputs: [$real_m7_out] / [$mut_m7_out] (want real=couldn't-read, mutant=silent)"
   fi
 fi
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════
+hd "T-FM45 a kit_version past line 40 (a frontmatter grown by optional keys) is still read"
+rm -rf "$WORK/proj-fm45"; mkdir -p "$WORK/proj-fm45/.marvin"
+{ printf -- '---\n'; i=0; while [ "$i" -lt 43 ]; do printf 'key_%s: x\n' "$i"; i=$((i+1)); done
+  printf 'kit_version: 0.32.0\n---\nProject facts.\n'; } > "$WORK/proj-fm45/.marvin/PROJECT-INFO.md"
+run_hook "$HOOK" "$WORK/proj-fm45" "$WORK/plugin-current"
+assert_rc 0
+assert_no_out "couldn't read this project's kit_version"
+assert_no_out "upgrade-agent-os"
+
+hd "T-GATE the resource gate's path: one constant-shape line, quoted, in Marvin projects only"
+mk_project "$WORK/proj-gate" "0.32.0"
+run_hook "$HOOK" "$WORK/proj-gate" "$WORK/plugin-current"
+assert_rc 0
+assert_out "Resource gate: bash '$SCRIPT_DIR/marvin-resource-gate.sh'"
+n=$(printf '%s\n' "$OUT" | grep -c '^Resource gate: ')
+if [ "$n" = 1 ]; then ok "exactly one gate line"; else bad "$n gate lines"; fi
+run_hook "$HOOK" "$WORK/proj-none" "$WORK/plugin-current"
+assert_empty "a non-Marvin project gets no gate line"
+rm -rf "$WORK/nogate"; mkdir -p "$WORK/nogate"; cp "$HOOK" "$WORK/nogate/"
+run_hook "$WORK/nogate/marvin-session-start.sh" "$WORK/proj-gate" "$WORK/plugin-current"
+assert_no_out "Resource gate:"
+rm -rf "$WORK/q'gate"; mkdir -p "$WORK/q'gate"; cp "$HOOK" "$SCRIPT_DIR/marvin-resource-gate.sh" "$WORK/q'gate/"
+run_hook "$WORK/q'gate/marvin-session-start.sh" "$WORK/proj-gate" "$WORK/plugin-current"
+assert_no_out "Resource gate:"
+assert_out "$RULES_MARK"
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════
 hd "T-RO read-only stale PROJECT-INFO (chmod 444) — still the drift line, nothing on stderr"

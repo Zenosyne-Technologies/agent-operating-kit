@@ -62,14 +62,20 @@ st() {  # st <k> <level> — the fleet state: the level, or 4 at the rest point 
   if [ "$2" -ge 3 ] && [ -z "$off" ] && [ "$(mh_fleet_rest "$1")" = 1 ]; then echo 4; else echo "$2"; fi
 }
 fsay() {  # fsay <state> — the fleet role's advisory: successor, rest, level 3 winds down, else the solo text
+  local tag=FLEET unit="the epic issue" cdoor="cross-epic" master="the master" ch=.marvin/agents/fleet-child.md fl=.marvin/agents/fleet.md
+  local hand="never hand off while a child runs (a fresh master only at a fleet edge)"
+  if [ "${MH_FLEET_MODE:-}" = sub ]; then
+    tag=SUB unit="the unit issue" cdoor="cross" master="the orchestrator" ch=.marvin/agents/sub-session.md fl=.marvin/agents/sub-sessions.md
+    hand="never hand off while a sub-session runs (a fresh orchestrator only when none runs)"
+  fi
   if [ -n "$reason" ]; then
-    say "$lc" "successor due: $reason — write the handoff to the epic issue, reach a clean logical break, and end your turn with \"FLEET ${MH_FLEET_EPIC:-<EPIC-KEY>} successor: $reason\"." .marvin/agents/fleet-child.md
+    say "$lc" "successor due: $reason — write the handoff to $unit, reach a clean logical break, and end your turn with \"$tag ${MH_FLEET_EPIC:-<EPIC-KEY>} successor: $reason\"." "$ch"
   elif [ "$1" = 4 ] && [ "$MH_FLEET_ROLE" = child ]; then
-    say 3 "rest point: dispatch nothing new, write the handoff to the epic issue and reach a clean logical break (all work committed, tracker current, no sub-agent running); then keep to small steps and do NOT end your turn to wait — the host's auto-compact fires shortly (compaction $((c + 1)) of $MH_FLEET_MAX_COMPACTIONS); after it, resume from the handoff." .marvin/agents/fleet-child.md
+    say 3 "rest point: dispatch nothing new, write the handoff to $unit and reach a clean logical break (all work committed, tracker current, no sub-agent running); then keep to small steps and do NOT end your turn to wait — the host's auto-compact fires shortly (compaction $((c + 1)) of $MH_FLEET_MAX_COMPACTIONS); after it, resume from the handoff." "$ch"
   elif [ "$1" = 4 ]; then
-    say 3 "rest point: write the handoff, then keep to small steps — the host's auto-compact fires shortly; never hand off while a child runs (a fresh master only at a fleet edge)." .marvin/agents/fleet.md
+    say 3 "rest point: write the handoff, then keep to small steps — the host's auto-compact fires shortly; $hand." "$fl"
   elif [ "$1" = 3 ] && [ -z "$off" ] && [ "$MH_FLEET_ROLE" = child ]; then
-    say 3 "wind down to the rest point: dispatch only work that can finish before it ($((MH_FLEET_REST_PCT * MH_SCALE / 100))% of the window), nothing size:l or larger; end your turn below it only to wait on the architect or the master (a question, cross-epic or blocked doorbell)." .marvin/agents/fleet-child.md
+    say 3 "wind down to the rest point: dispatch only work that can finish before it ($((MH_FLEET_REST_PCT * MH_SCALE / 100))% of the window), nothing size:l or larger; end your turn below it only to wait on the architect or $master (a question, $cdoor or blocked doorbell)." "$ch"
   elif [ "$1" = 3 ] && [ -z "$off" ]; then say 3 "$S2"
   else say "$1"; fi
 }

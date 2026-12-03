@@ -2,7 +2,7 @@
 doc: Progress panel contract
 type: reference
 status: active
-summary: The seam with the optional marvin-progress mod — run-path grammar, persona and gate table, when to call progress, step text, avatars, the shared band and the fleet status file.
+summary: The seam with the optional marvin-progress mod — run-path grammar, persona and gate table, when to call progress, step text, avatars, the shared band, the fleet marker mode and sub-session pane.
 updated: {{INSTALL_DATE}}
 ---
 
@@ -38,7 +38,7 @@ A validator's verdict is its `VERDICT:` line, owned by `validation-agent.md` and
 
 ## The orchestrator's calls
 
-Call `progress` only when the tool is in your tool list: at milestone or epic start, on a re-plan, at task close and at epic end. Never per gate; the mod derives gates from the runs. Pane costs are live estimates, never report figures (`token-economics.md`).
+Call `progress` only when the tool is in your tool list: at milestone or epic start, on a re-plan, at task close and at epic end; under `mode=sub` its tasks are the units (a merged unit is `closed`) and its own small tasks. Never per gate; the mod derives gates from the runs. Pane costs are live estimates, never report figures (`token-economics.md`).
 
 ## Step text
 
@@ -54,6 +54,6 @@ At session start and on every reload the marvin plugin publishes `marvin.persona
 
 Every mod drawing above the prompt in a Marvin session draws its own segment, progress before the open-questions sidebar. Where Claude Code hands every mod one shared row, a segment is drawn with `await next(e)` beside it: progress first (`[mine][next]`), the sidebar last (`[next][mine]`). Where it gives each mod a band row of its own, stacked by `AbovePromptList`, the progress mod hooks that list to keep its row above the sidebar's. A mod with nothing to show returns `next(e)`. Claude Code's own placeholder (a `next(e)` of `{ type: 'engine' }`) is dropped, never nested. The questions segment is never cut.
 
-## Fleet seam
+## Fleet and sub-session seam
 
-The fleet role marker is `fleet.md`'s (`marvin-fleet`, in the git dir). The mod's own status file, `<git-dir>/marvin-progress.json`, is written and read only by the mod.
+The role marker is `fleet.md`'s (`marvin-fleet`, in the git dir); its `mode` line (`MARKER_MODES` in `contract.ts`) reads `sub` only as an exact `mode=sub`, absent or other is fleet. Under `mode=sub` the pane is titled `Sub-sessions · <milestone>` (`SUB_PANE_TITLE`), a row per unit; the mod reads RAM from `<main git-dir>/marvin-resource.json`, never running the gate script, and writes only its own `<git-dir>/marvin-progress.json`.

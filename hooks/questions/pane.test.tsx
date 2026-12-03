@@ -69,7 +69,7 @@ type Engine = {
   commands: string[]
   /** The hint each command was registered with: what the typeahead shows dim after its name. */
   hints: (string | undefined)[]
-  submitFails: boolean
+  submitFails: boolean; submitHangs?: boolean
 }
 
 /**
@@ -107,7 +107,7 @@ const harness = (on: any, skip: string[] = []) => {
   on('prompt.submit', (_: unknown, e: { text: string }) => {
     if (h.submitFails) throw new Error('the session is gone')
     h.submits.push(e.text)
-    return { text: e.text }
+    return h.submitHangs === true ? new Promise(() => undefined) : { text: e.text }
   })
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('turn.complete', () => ({ text: '' }))
@@ -766,6 +766,106 @@ test('pane: an answer saved but not delivered says how to send it', async ($, on
     expect(await ui.find({ text: /answer saved but not delivered — tell Marvin `Q1 answer: …` in the prompt/ })).toBeDefined()
     await ui.unmount()
   }
+})
+
+const SUB = '/repo/sub-a'
+/** An orchestrator over one sub-session's worktree (`mode=sub` in both markers), and that sub-session, sharing one repo and one store. */
+const subWorlds = () => {
+  const orch = new World([MAIN, SUB], MAIN)
+  orch.sessionId = 'session-O'
+  orch.marker(MAIN, 'role=master\nmode=sub\n')
+  orch.marker(SUB, 'role=child\nepic=AOS-9\nmode=sub\n')
+  return { orch, sub: orch.session(SUB, 'session-B') }
+}
+
+test('pane: sub answer says "saved for its sub-session"', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const { orch, sub } = subWorlds()
+    await seed(sub, ASK('Ship behind a flag?', { epic: 'AOS-9' }))
+    const h = await boot($, orch)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'q:1' })
+    await ui.press({ key: 'opt:1:1' })
+
+    expect(await ui.find({ text: 'Q1: answer saved for its sub-session, which picks it up.' })).toBeDefined()
+    expect(sub.files.get(sub.q(SUB, 1))).toContain('answered: "Keep it"')
+    expect(h.submits).toEqual([])
+    expect(orch.sends).toEqual([])
+    await ui.unmount()
+  }
+})
+
+test('pickup: the sub-session polls while a question waits, submits the answer once, then stops', async ($, on) => {
+  const boot = harness(on, ['clock.now'])
+  const clock = mock.clock(on, { now: Date.UTC(2026, 10, 26, 14, 3, 27) })
+  const { orch, sub } = subWorlds()
+  await seed(sub, ASK('Ship behind a flag?'))
+  const h = await boot($, sub)
+  expect(h.submits).toEqual([])
+  const pickups = () => sub.runs.filter(r => r.argv.join(' ') === 'git rev-parse --show-toplevel').length
+
+  // The orchestrator's pane answers it; the sub-session's next tick submits it, once.
+  orch.now = clock.now()
+  expect(await answer(orch.host() as never, 1, 'Keep it')).toBe('sub')
+  await clock.advance(15_000)
+  await eventually(() => h.submits.length > 0)
+  expect(h.submits).toEqual(['Q1 answer: Keep it'])
+  await clock.advance(15_000)
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
+  expect(h.submits).toEqual(['Q1 answer: Keep it'])
+
+  // Nothing waits any more: the poll has stopped.
+  const before = pickups()
+  await clock.advance(60_000)
+  expect(pickups()).toBe(before)
+})
+
+test('pickup: a reload at session start submits an answer that came while it was away, once', async ($, on) => {
+  const boot = harness(on)
+  const { orch, sub } = subWorlds()
+  await seed(sub, ASK('Ship behind a flag?'))
+  expect(await answer(orch.host() as never, 1, 'Change it')).toBe('sub')
+  let h = await boot($, sub)
+  await eventually(() => h.submits.length > 0)
+  expect(h.submits).toEqual(['Q1 answer: Change it'])
+  const again = sub.session(SUB, 'session-B2')
+  h = await boot($, again)
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
+  await eventually(() => h.submits.length > 0, 200)
+  expect(h.submits).toEqual([])
+})
+
+test('pickup: session.start and turn.complete never wait on a submit that has not settled', async ($, on) => {
+  const boot = harness(on)
+  // A prompt that enters only once the session is idle: its submit has not settled while a hook runs.
+  const h = await boot($, new World([MAIN]))
+  h.submitHangs = true
+  const { orch, sub } = subWorlds()
+  await seed(sub, ASK('Ship behind a flag?'), ASK('Rename the module?'))
+  expect(await answer(orch.host() as never, 1, 'Keep it')).toBe('sub')
+  const { setTimeout: later } = globalThis as unknown as { setTimeout: (run: () => void, ms: number) => unknown }
+  const within = (p: Promise<unknown>) => Promise.race([p.then(() => 'returned'), new Promise(done => later(() => done('hung'), 1_000))])
+
+  expect(await within(boot($, sub))).toBe('returned')
+  await eventually(() => h.submits.length === 1)
+  expect(h.submits).toEqual(['Q1 answer: Keep it'])
+
+  expect(await answer(orch.host() as never, 2, 'Change it')).toBe('sub')
+  expect(await within($.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never))).toBe('returned')
+  await eventually(() => h.submits.length === 2)
+  expect(h.submits).toEqual(['Q1 answer: Keep it', 'Q2 answer: Change it'])
+})
+
+test('pickup: a session that is not a sub-session never polls', async ($, on) => {
+  const boot = harness(on, ['clock.now'])
+  const clock = mock.clock(on, { now: Date.UTC(2026, 10, 26, 14, 3, 27) })
+  const w = new World([MAIN])
+  await seed(w, ASK('Ship behind a flag?'))
+  await boot($, w)
+  const before = w.runs.length
+  await clock.advance(60_000)
+  expect(w.runs.length).toBe(before)
 })
 
 test('pane: fleet groups', async ($, on) => {

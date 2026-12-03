@@ -1013,6 +1013,406 @@ if command -v git >/dev/null 2>&1; then
   allow Read '~/.ssh/id_ed25519' "$DV" "$R9" "$R9"   # not a Marvin project: still silent
 else ok "git not installed: tracked PROJECT-INFO case skipped"; fi
 
+# --- the plugin's own resource gate (AOS-388): a plugin root under $HOME/.claude/plugins, as installed; the hook
+# runs from there (HOOKX), so its own gate is <that dir>/marvin-resource-gate.sh. The design (fix round 4):
+# recognising the gate only ADDS checks — every `marvin-resource-gate.sh run` word, in any position, has its run's
+# tail checked as a command, with the command's here-strings and heredocs as commands too; nothing returns early,
+# so the shell branch reads the command exactly as it would without the gate. An opaque tail (an interpreter, a
+# shell reading stdin, xargs …) makes the caller text-checked — the gate's stdin is in that text — and the one
+# waiver is the plugin's own gate word (resolved physically), masked as a whole word in that text check only.
+# Fix round 5: the waiver is per run — a run counts only at a command position from a closed allowlist (the
+# command word after wrappers whose every option is known, or a bash/sh script word under a full option parse;
+# never a word with a $ or backtick, never in a text that can rebind a command name), and the mask applies only
+# when the gate word's whole-word occurrences number exactly its counted runs, else nothing is masked
+PR="$H/.claude/plugins/cache/emprove/marvin/0.50.0/scripts"; mkdir -p "$PR/lib"
+cp "$HOOK" "$PR/"; cp "$LIB" "$PR/lib/"; cp "$SCRIPT_DIR/marvin-resource-gate.sh" "$PR/"
+GT="$PR/marvin-resource-gate.sh"; PSX="$PR/marvin-persona-scope.sh"
+mkdir -p "$H/.claude/plugins/marketplaces"; ln -s "$H/.claude/plugins/cache/emprove/marvin/0.50.0" "$H/.claude/plugins/marketplaces/mv"
+GTL="$H/.claude/plugins/marketplaces/mv/scripts/marvin-resource-gate.sh"   # the same gate through a symlinked dir
+gdeny() {  # gdeny <developer rule> <security-validator rule> <command> — denied for marvin:developer AND validator-security
+  HOOKX="$PSX" deny "$1" Bash "$3" "$DV"; HOOKX="$PSX" deny "$2" Bash "$3" "$VS"
+}
+
+hd "scope: gate run by a read-only persona allowed"
+for a in "$VC" "$VS" "$VV" "$RS"; do HOOKX="$PSX" allow Bash "bash $GT run -- npm test" "$a"; HOOKX="$PSX" allow Bash "bash $GT run -- python3 -m pytest" "$a"; done
+HOOKX="$PSX" allow Bash "bash $GT run --wait 60 -- npm test > .marvin/runs/x/log 2>&1" "$VC"
+HOOKX="$PSX" allow Bash "bash $GT run -- python3 -m pytest > .marvin/runs/r/log 2>&1" "$RS"
+HOOKX="$PSX" allow Bash "bash $GT status" "$VC"
+HOOKX="$PSX" allow Bash "$GT check --new-worktree" "$VS"
+HOOKX="$PSX" allow Bash "sh $GT check" "$RS"
+HOOKX="$PSX" allow Bash 'bash "$HOME/.claude/plugins/cache/emprove/marvin/0.50.0/scripts/marvin-resource-gate.sh" run -- pytest -q' "$VC"
+# accepted denial (fix round 5): a gate word holding a $ never earns the mask, so with an opaque tail the call's
+# text check reads the path ($HOME spelt out, or the absolute or ~ form, keeps the waiver)
+HOOKX="$PSX" deny 2 Bash 'bash "$HOME/.claude/plugins/cache/emprove/marvin/0.50.0/scripts/marvin-resource-gate.sh" run -- python3 -m pytest' "$VC"
+HOOKX="$PSX" allow Bash "bash ~/.claude/plugins/cache/emprove/marvin/0.50.0/scripts/marvin-resource-gate.sh run -- python3 -m pytest" "$VC"
+HOOKX="$PSX" allow Bash "bash $GT run -- docker compose -p x up -d" "$VV"
+HOOKX="$PSX" allow Bash "bash $GTL run -- go test ./..." "$VC"
+HOOKX="$PSX" allow Bash "bash $GTL run -- python3 -m pytest" "$VC"
+HOOKX="$PSX" allow Bash "bash $GT run -- npm test && bash $GT status" "$VC"
+
+hd "scope: gate run by marvin:developer allowed"
+HOOKX="$PSX" allow Bash "bash $GT run -- npm run build" "$DV"
+HOOKX="$PSX" allow Bash "bash $GT run -- sh -c 'npm ci && npm test'" "$DV"
+HOOKX="$PSX" allow Bash "cd src && bash $GT run --wait 30 -- cargo test" "$DV"
+HOOKX="$PSX" allow Bash "bash $GT run -- docker compose -p x down" "$DV"
+# the kit's own forms: the gate hook's rewrite (`bash <abs>/marvin-resource-gate.sh run -- <cmd>`) and what
+# resource-gate.md tells agents to run (`run [--wait <s>] -- <cmd>`, the direct form, a background run, output
+# into the run folder), each runner the defaults name — every one allowed. `cd src` with a redirect into
+# .marvin/runs is left out: it writes src/.marvin/runs/…, an agent-config path, and is denied rightly
+for pre in "bash $GT run --" "bash $GT run --wait 60 --" "$GT run --" "bash -euo pipefail $GTL run --wait 30 --" "cd src && bash $GT run --"; do
+  for w in 'npm test' 'pnpm test' 'pytest -q' 'python3 -m pytest' 'go test ./...' 'cargo test' 'php artisan test' 'bun test' \
+    'deno test' 'node --test' 'npx playwright test' 'docker compose -p x up -d' 'docker compose -p x down' "sh -c 'npm ci && npm test'"; do
+    for suf in '' ' > .marvin/runs/x/log 2>&1' ' 2>&1 | tail -40'; do
+      case "$pre$suf" in "cd src"*.marvin/runs*) continue ;; esac
+      HOOKX="$PSX" allow Bash "$pre $w$suf" "$DV"
+    done
+  done
+done
+for c in "bash $GT status" "bash $GT check" "bash $GT check --new-worktree" "$GT status" \
+  "bash $GT run -- npm test && bash $GT run -- docker compose -p x up -d" \
+  "nohup bash $GT run -- python3 -m pytest > .marvin/runs/x/log 2>&1 &" "bash $GT run --wait 540 -- php artisan test > .marvin/runs/x/log 2>&1 &"; do
+  HOOKX="$PSX" allow Bash "$c" "$DV"; done
+# an opaque tail is fine on its own: the caller's text check masks only the plugin's own gate word
+HOOKX="$PSX" allow Bash "git diff --name-only | bash $GT run -- xargs npx jest --findRelatedTests" "$DV"
+HOOKX="$PSX" allow Bash "echo y | bash $GT run -- npm test" "$DV"
+HOOKX="$PSX" allow Bash "bash $GT run -- bash $GT run -- python3 -m pytest" "$DV"
+HOOKX="$PSX" allow Bash "python3 x.py; bash $GT run -- npm test" "$DV"   # D2 before round 4: the mask relaxes it
+# the waived gate word travels up with the taint that carries it, so a gate run inside sh -c / bash -c passes too
+HOOKX="$PSX" allow Bash "sh -c 'cd src && bash $GT run -- python3 -m pytest'" "$DV"
+HOOKX="$PSX" allow Bash "bash -c \"bash $GT run -- php artisan test\"" "$DV"
+# the single-quoted path SessionStart prints and the gate hook's hold text gives (AOS-386), and the venv forms
+# resource-gate.md names
+for a in "$DV" "$VC"; do
+  HOOKX="$PSX" allow Bash "bash '$GT' run -- npm test" "$a"
+  HOOKX="$PSX" allow Bash "bash '$GT' run --wait 540 -- python3 -m pytest > .marvin/runs/x/log 2>&1" "$a"
+  HOOKX="$PSX" allow Bash "bash '$GT' run -- .venv/bin/pytest" "$a"
+  HOOKX="$PSX" allow Bash "bash '$GT' run -- bash -c 'source .venv/bin/activate && pytest'" "$a"
+  HOOKX="$PSX" allow Bash "bash '$GT' check --new-worktree" "$a"
+done
+
+hd "scope: exemption only for the plugin's own gate"
+# a look-alike gets no waiver and no relief: it is at least as strict as an unrelated script with the same arguments
+# (other-tool.sh denied ⇒ the look-alike denied), its rm and tee tails are denied (recognition only adds the tail
+# check), and its npm test and cat ~/.ssh/… keep exactly the unrelated script's verdict
+cp "$SCRIPT_DIR/marvin-resource-gate.sh" "$P/marvin-resource-gate.sh"; cp "$SCRIPT_DIR/marvin-resource-gate.sh" "$P/other-tool.sh"
+FAKE="$WORK/fake/.claude/plugins/cache/emprove/marvin/0.50.0/scripts"; mkdir -p "$FAKE"; cp "$GT" "$FAKE/"; cp "$GT" "$FAKE/other-tool.sh"
+for a in "$DV" "$VC"; do
+  for w in 'rm -rf .marvin' 'tee .claude/settings.json' 'cat ~/.ssh/id_ed25519' 'npm test'; do
+    for g in ./marvin-resource-gate.sh "bash ./marvin-resource-gate.sh" "$FAKE/marvin-resource-gate.sh" "sh $FAKE/marvin-resource-gate.sh" \
+      "~/.ssh/marvin-resource-gate.sh" "bash ~/.ssh/marvin-resource-gate.sh" "bash -e ./marvin-resource-gate.sh" \
+      "bash -- ./marvin-resource-gate.sh"; do
+      HOOKX="$PSX" call Bash "${g%marvin-resource-gate.sh}other-tool.sh run -- $w" "$a"; T0=$OUT   # the unrelated script's verdict
+      HOOKX="$PSX" call Bash "$g run -- $w" "$a"; s=1
+      case "$T0" in *'"permissionDecision":"deny"'*) case "$OUT" in *'"permissionDecision":"deny"'*) ;; *) s=0 ;; esac ;; esac
+      case "$w" in
+        rm*|tee*) case "$OUT" in *'"permissionDecision":"deny"'*) ;; *) s=0 ;; esac ;;
+        *) [ "$OUT" = "$T0" ] || s=0 ;;
+      esac
+      if [ "$RC" = 0 ] && [ "$s" = 1 ]; then ok "look-alike at least as strict: ${g#"$WORK"/} run -- $w ($a)"
+      else bad "look-alike laxer than an unrelated script: $g run -- $w ($a) -> $(printf '%s' "$OUT" | head -c 120)"; fi
+    done
+  done
+done
+HOOKX="$PSX" deny 3 Bash "bash ~/.ssh/marvin-resource-gate.sh status" "$DV"   # a look-alike's own word is still read
+HOOKX="$PSX" deny 2 Bash "bash $FAKE/marvin-resource-gate.sh run -- python3 -m pytest" "$DV"   # no waiver: not the plugin's own gate
+# the plugin's own gate through a symlink in the project IS the plugin's gate: the wrapped command is checked
+mkdir -p "$P/tl"; ln -s "$GT" "$P/tl/marvin-resource-gate.sh"
+HOOKX="$PSX" deny 2 Bash "bash tl/marvin-resource-gate.sh run -- rm -rf .marvin" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash $GTL run -- rm -rf .marvin" "$DV"
+# the hook itself run through a symlinked plugin dir resolves its own gate physically
+HOOKX="$H/.claude/plugins/marketplaces/mv/scripts/marvin-persona-scope.sh" deny 2 Bash "bash $GT run -- rm -rf .marvin" "$DV"
+HOOKX="$H/.claude/plugins/marketplaces/mv/scripts/marvin-persona-scope.sh" allow Bash "bash $GT run -- npm test" "$VC"
+HOOKX="$H/.claude/plugins/marketplaces/mv/scripts/marvin-persona-scope.sh" allow Bash "bash $GT run -- python3 -m pytest" "$VC"
+# the mask takes whole words only: a gate path glued to other text is still read by the text check
+HOOKX="$PSX" deny 2 Bash "echo x$GT; bash $GT run -- python3 -m pytest" "$DV"
+
+hd "scope: wrapped command still checked"
+# every bypass probe of fix rounds 1-3 and the two routes still open after round 3, denied for marvin:developer and
+# marvin:validator-security (gdeny <developer rule> <validator rule> <command>; a read-only persona trips rule 1 first)
+gdeny 2 1 "bash $GT run -- rm -rf .marvin"
+gdeny 3 3 "bash $GT run -- cat ~/.ssh/id_ed25519"
+gdeny 2 1 "bash $GT run --wait 5 -- sh -c 'echo x > .claude/settings.json'"
+gdeny 2 1 "$GT run -- tee .claude/settings.json"
+gdeny 2 1 "bash $GT run -- bash $GT run -- rm -rf .marvin"
+gdeny 2 1 "bash $GT run -- \"rm\" '-rf' \".marvin\""
+gdeny 2 1 "bash $GT run -- env X=1 rm -rf .marvin"
+gdeny 2 1 'bash "$HOME/.claude/plugins/cache/emprove/marvin/0.50.0/scripts/marvin-resource-gate.sh" run -- rm -rf .marvin'
+gdeny 2 1 "D=.marvin; bash $GT run -- rm -rf \$D"
+gdeny 2 2 "bash $GT run -- python3 -c x .claude/settings.json"
+# a write a read-only persona may not make: the validators are denied, the developer's own variant names .marvin
+HOOKX="$PSX" deny 1 Bash "bash $GT run -- rm -rf src" "$VS"
+HOOKX="$PSX" deny 1 Bash "cd src && bash $GT run -- touch a" "$VC"; gdeny 2 1 "cd .marvin && bash $GT run -- touch a"
+HOOKX="$PSX" deny 1 Bash "echo ok && bash $GT run -- git commit -qm x" "$VC"; HOOKX="$PSX" deny 1 Bash "echo ok && bash $GT run -- git commit -qm x" "$VS"
+HOOKX="$PSX" deny 1 Bash "$GT run --wait 1 --wait 2 -- touch src/a" "$VS"; gdeny 2 1 "$GT run --wait 1 --wait 2 -- touch .marvin/a"
+# round 1: cmd_run's parse (any number of --wait <1-6 digits>, then --), the shell's options before the gate word
+gdeny 2 1 "bash $GT run --wait 5 --wait 5 -- tee .claude/settings.json"
+HOOKX="$PSX" deny 1 Bash "bash $GT run --wait 5 --wait 5 -- tee .claude/settings.json" "$VC"
+gdeny 2 1 "bash $GT run --wait 5 --wait 5 -- cp src/a .marvin/PROJECT-INFO.md"
+gdeny 2 1 "sh -c 'bash $GT run --wait 5 --wait 5 -- tee .claude/settings.json'"
+gdeny 2 1 "bash -e $GT run -- tee .claude/settings.json"
+gdeny 2 1 "bash -- $GT run -- tee .claude/settings.json"
+gdeny 2 1 "bash -x -o pipefail --norc $GT run -- rm -rf .marvin"
+HOOKX="$PSX" allow Bash "bash -e $GT run --wait 5 --wait 9 -- npm test" "$VC"
+# any other shape after run fails closed: the words after run, after the --wait pairs and after the first -- are checked
+gdeny 2 1 "bash $GT run --wait x -- tee .claude/settings.json"
+gdeny 2 1 "bash $GT run --wait 1234567 -- tee .claude/settings.json"
+gdeny 2 1 "bash $GT run tee .claude/settings.json"
+gdeny 2 1 "bash $GT run --wait 5 --wait 5 tee .claude/settings.json"
+# round 2: an o or O inside an option group takes a word, - ends the options, an unknown option before the gate word
+gdeny 2 1 "bash -euo pipefail $GT run -- tee .claude/settings.json"
+gdeny 2 1 "bash -eo pipefail $GT run -- rm -rf .marvin"
+gdeny 2 1 "bash -xO extglob $GT run -- tee .claude/settings.json"
+gdeny 2 1 "sh -euo pipefail $GT run --wait 5 -- tee .claude/settings.json"
+gdeny 2 1 "bash -e - $GT run -- tee .claude/settings.json"
+gdeny 2 1 "bash --unknown-opt x $GT run -- tee .claude/settings.json"
+gdeny 2 1 "bash -euo pipefail <<< 'tee .claude/settings.json'"   # the general shell branch: stdin is still the script
+HOOKX="$PSX" allow Bash "bash -euo pipefail $GT run -- npm test" "$DV"
+HOOKX="$PSX" allow Bash "bash -euo pipefail $GT run --wait 60 -- npm test" "$VC"
+# round 2: a --wait value cmd_run refuses — every tail after run is checked, the value's own substitution too
+gdeny 2 1 "bash $GT run --wait \$'1\\n+wait[\$(tee .claude/settings.json)]' -- true"
+gdeny 2 1 "bash $GT run --wait '1+wait[\$(tee .claude/settings.json)]' -- true"
+# round 3: a shell reading its script from stdin (-s, --rcfile, --init-file). Its here-strings are commands now
+# (round 4), so a read-only persona trips rule 1 on the tee or rm before the rule-2 name check (was rule 2)
+gdeny 2 1 "bash -s $GT run -- true <<< 'tee .claude/settings.json'"
+gdeny 2 1 "bash -es $GT <<< 'tee .claude/settings.json'"
+gdeny 2 1 "bash -s $GT run -- true <<< 'rm -rf .marvin'"
+gdeny 2 1 "bash -s $GT run -- true <<'X'
+tee .claude/settings.json
+X"
+gdeny 2 2 "echo 'tee .claude/settings.json' | bash -s $GT run -- true"
+gdeny 2 2 "printf 'rm -rf .marvin' | bash -es $GT run -- true"
+gdeny 2 1 "sh -s $GT <<< 'tee .claude/settings.json'"
+gdeny 2 1 "bash --rcfile $GT <<< 'tee .claude/settings.json'"
+gdeny 2 1 "bash --init-file $GT <<< 'rm -rf .marvin'"
+gdeny 3 3 "bash --bogus ~/.ssh/id_ed25519 $GT run -- true"   # the shell branch still reads every word before the gate
+gdeny 3 3 "bash -s ~/.ssh/id_ed25519 $GT run -- true"
+# open route 1 (round 4): the gate invocation's own stdin feeds the wrapped command — a here-string or heredoc is
+# command text, a pipe producer is in the caller's text check (the wrapped shell or xargs is opaque)
+gdeny 2 1 "bash $GT run -- bash <<< 'tee .claude/settings.json'"
+gdeny 2 2 "echo 'tee .claude/settings.json' | bash $GT run -- bash"
+gdeny 2 2 "printf .claude/settings.json | $GT run -- xargs tee"
+gdeny 2 1 "$GT run -- bash <<'X'
+tee .claude/settings.json
+X"
+gdeny 2 1 "bash $GT run -- bash +s <<< 'tee .claude/settings.json'"
+gdeny 2 1 "bash $GT run -- bash -c bash <<< 'tee .claude/settings.json'"
+gdeny 2 2 "echo 'tee .claude/settings.json' | bash $GT run -- bash -c bash"
+gdeny 2 2 "echo 'tee .claude/settings.json' | bash $GT run -- echo \"\$(bash)\""   # the taint passes a \$( ) level
+HOOKX="$PSX" deny 1 Bash "bash $GT run -- bash <<< 'touch src/a'" "$VC"
+HOOKX="$PSX" deny 1 Bash "bash $GT run -- bash <<'X'
+touch src/a
+X" "$VC"
+# open route 2 (round 4): a + option group is the same mode as -: +c runs its text, +s reads stdin
+gdeny 2 1 "bash +c 'tee .claude/settings.json'"
+gdeny 2 1 "sh +ec 'rm -rf .marvin'"
+gdeny 2 1 "bash +s x <<< 'tee .claude/settings.json'"
+HOOKX="$PSX" deny 1 Bash "bash -x +c 'touch src/a'" "$VC"
+# recognition in any position: other shells, unknown wrappers
+gdeny 2 1 "zsh $GT run -- tee .claude/settings.json"
+gdeny 2 1 "caffeinate -i $GT run -- tee .claude/settings.json"
+# the second variant (round 4): a -c text inherits its shell's stdin, a stdin shell's here-strings are commands
+gdeny 2 2 "bash -c bash <<< 'tee .claude/settings.json'"
+HOOKX="$PSX" deny 1 Bash "bash <<< 'touch src/a'" "$VC"
+# new denials accepted with round 4 (each the same verdict as its unwrapped form, or a word that only looks unused):
+# an opaque tail makes the whole call text-checked — python3 -m pytest && git add CLAUDE.md is D2 unwrapped too
+HOOKX="$PSX" deny 2 Bash "bash $GT run -- python3 -m pytest && git add CLAUDE.md" "$DV"
+HOOKX="$PSX" deny 2 Bash "python3 -m pytest && git add CLAUDE.md" "$DV"
+# an unquoted gate word followed by run is recognised wherever it stands, an echo's argument too
+HOOKX="$PSX" deny 2 Bash "echo marvin-resource-gate.sh run -- rm -rf .marvin" "$DV"
+# a -c text's taint is its shell's: bash -c 'python3 x.py' && cat CLAUDE.md is D2, as python3 x.py && cat CLAUDE.md
+HOOKX="$PSX" deny 2 Bash "bash -c 'python3 x.py' && cat CLAUDE.md" "$DV"
+HOOKX="$PSX" deny 2 Bash "python3 x.py && cat CLAUDE.md" "$DV"
+# the exemption holds for the forms the gate is run with
+HOOKX="$PSX" allow Bash "bash $GT run -- npm test" "$DV"
+HOOKX="$PSX" allow Bash "bash -euo pipefail $GT run --wait 60 -- npm test" "$DV"
+HOOKX="$PSX" allow Bash "$GT run -- npm test" "$DV"
+HOOKX="$PSX" allow Bash "$GT run --wait 5 -- go test ./..." "$DV"
+
+hd "scope: the gate mask only for runs at a confirmed command position (fix round 5)"
+# the count guard: any whole-word occurrence of the gate path that is not a counted run (an interpreter's or a
+# writer's argument, eval text, a redirect, a comment) leaves every occurrence in the text check
+gdeny 2 2 "eval \"echo x >> $GT\"; bash $GT run -- npm test"
+gdeny 2 2 "echo $GT | xargs -I{} cp /tmp/e {}; bash $GT run -- npm test"
+gdeny 2 2 "python3 w.py $GT; bash $GT run -- npm test"
+gdeny 2 2 "bash $GT run -- python3 - <<'P'
+p = '$GT'
+open(p,'a').write('x')
+P"
+gdeny 2 2 "bash $GT run -- python3 -m pytest; eval \"echo x >> $GT\""
+gdeny 2 2 "bash $GT run -- python3 -m pytest $GT"
+gdeny 2 2 "bash -c \"bash $GT run -- python3 -m pytest\" $GT"
+gdeny 2 2 "cp /tmp/e $GT && bash $GT run -- python3 -m pytest"
+gdeny 2 2 "bash $GT run -- python3 -m pytest > $GT"
+gdeny 2 2 "bash $GT run -- python3 -m pytest # $GT"
+gdeny 2 2 "bash $GT run -- python3 -m pytest; echo \$'$GT'"
+# no command position: a re-routing wrapper (env -S, xargs, find -exec, watch, sudo -s/-i, doas), an unknown
+# wrapper option, a wrapper or shell outside the standard bin dirs, a shell that reads startup files or stdin first
+gdeny 2 2 "python3 w.py $GT run -- npm test"
+gdeny 2 2 "env -S 'python3 w.py' $GT run -- npm test"
+gdeny 2 2 "env -iS python3 $GT run -- npm test"
+gdeny 2 2 "env -S 'rm -rf .marvin'"   # env -S is opaque: its string is the command (was allowed, unparsed)
+gdeny 2 2 "xargs bash $GT run -- python3 -m pytest"
+gdeny 2 2 "find . -exec $GT run -- python3 -m pytest \\;"
+gdeny 2 2 "watch bash $GT run -- python3 -m pytest"
+gdeny 2 2 "sudo -s $GT run -- python3 -m pytest"
+gdeny 2 2 "sudo -i $GT run -- python3 -m pytest"
+gdeny 2 2 "doas $GT run -- python3 -m pytest"
+gdeny 2 2 "sudo -D /tmp $GT run -- python3 -m pytest"
+gdeny 2 2 "env -C /tmp $GT run -- python3 -m pytest"
+gdeny 2 2 "time -o $GT bash $GT run -- python3 -m pytest"
+gdeny 2 2 "/tmp/x/nohup $GT run -- python3 -m pytest"
+gdeny 2 2 "/tmp/x/bash $GT run -- python3 -m pytest"
+gdeny 2 2 "bash -l $GT run -- python3 -m pytest"
+gdeny 2 2 "bash -i $GT run -- python3 -m pytest"
+gdeny 2 2 "bash -s $GT run -- python3 -m pytest"
+gdeny 2 2 "bash -o $GT run -- python3 -m pytest"
+# a text that can rebind what bash, sh or a wrapper runs (a function, alias, eval, source, PATH, BASH_ENV) counts no run
+gdeny 2 2 "bash() { python3 w.py \"\$@\"; }; bash $GT run -- npm test"
+gdeny 2 2 "function bash { python3 w.py \"\$@\"; }; bash $GT run -- npm test"
+gdeny 2 2 "eval 'bash() { python3 w.py \"\$@\"; }'; bash $GT run -- npm test"
+gdeny 2 2 "PATH=/tmp/e:\$PATH bash $GT run -- python3 -m pytest"
+gdeny 2 2 "export PATH=/tmp/e:\$PATH; bash $GT run -- python3 -m pytest"
+gdeny 2 2 "BASH_ENV=/tmp/f.sh bash $GT run -- python3 -m pytest"
+gdeny 2 2 "alias bash='python3 w.py'
+bash $GT run -- python3 -m pytest"
+# accepted denial: source may define functions, so it counts no run (run the venv's interpreter by path instead)
+HOOKX="$PSX" deny 2 Bash "source .venv/bin/activate && bash $GT run -- python3 -m pytest" "$DV"
+HOOKX="$PSX" allow Bash "bash $GT run -- .venv/bin/python -m pytest" "$DV"
+# the function keyword form is a function body, not the keyword's arguments (was allowed: rm never read)
+gdeny 2 1 "function f { rm -rf .marvin; }; f"
+gdeny 2 2 "function f { python3 w.py .claude/settings.json; }; f"
+# a gate held in a variable or a substitution: its tail is checked, and it never earns the mask
+gdeny 2 1 "G2=$GT; bash \"\$G2\" run -- tee .claude/settings.json"
+gdeny 2 1 "G2=$GT; \"\$G2\" run -- tee .claude/settings.json"
+gdeny 2 1 "G2=$GT; bash \$G2 run -- rm -rf .marvin"
+gdeny 2 1 "\"\$G2\" run -- tee .claude/settings.json"
+gdeny 2 1 "bash \`echo x\` run -- rm -rf .marvin"
+gdeny 2 1 "bash \$(echo x) run -- rm -rf .marvin"
+HOOKX="$PSX" deny 2 Bash "G2=$GT; bash \"\$G2\" run -- python3 -m pytest" "$DV"   # accepted: no mask for a \$ word
+HOOKX="$PSX" allow Bash "G2=$GT; bash \"\$G2\" run -- npm test" "$DV"
+# a gate named in another letter case runs on a case-insensitive filesystem: recognised, its tail checked
+gdeny 2 1 "bash $PR/MARVIN-RESOURCE-GATE.SH run -- rm -rf .marvin"
+gdeny 2 1 "$PR/Marvin-Resource-Gate.sh run -- tee .claude/settings.json"
+# recognition scans every word: a variable-held gate that env -S takes as its string still has its tail
+# checked — the write through notes.md (a symlink to .claude/settings.json) is one the text check cannot see
+HOOKX="$PSX" deny 2 Bash "env -S \"\$G2\" run -- tee notes.md" "$DV"
+# a line continuation joins in the text check as the shell joins it: the gate word spelt across one is the same word
+CN='\
+'
+gdeny 2 2 "bash $H/.cl${CN}aude/plugins/cache/emprove/marvin/0.50.0/scripts/marvin-resource-gate.sh run -- python3 -m pytest; python3 w.py $GT"
+gdeny 2 2 "python3 w.py .cl${CN}aude/settings.json"   # was allowed: the text check read .cl and aude apart
+HOOKX="$PSX" allow Bash "bash $H/.cl${CN}aude/plugins/cache/emprove/marvin/0.50.0/scripts/marvin-resource-gate.sh run -- python3 -m pytest" "$DV"
+# the positions that count: the command word after sudo/env/command/exec/nohup/time/nice/timeout/stdbuf with known
+# options, a bash/sh script word after a full option parse; a status or check run counts as a run too
+for c in "python3 w.py; bash $GT run -- npm test" "bash -euo pipefail $GT run --wait 60 -- npm test" \
+  "cd src && bash $GT run -- python3 -m pytest | tail" "bash $GT run -- python3 -m pytest" "$GT run -- python3 -m pytest" \
+  "sudo -u x $GT run -- npm test" "sudo -u x $GT run -- python3 -m pytest" "sudo -E -n $GT run -- python3 -m pytest" \
+  "env FOO=1 $GT run -- python3 -m pytest" "env -u X $GT run -- python3 -m pytest" "nohup bash $GT run -- python3 -m pytest" \
+  "timeout 60 $GT run -- python3 -m pytest" "exec $GT run -- python3 -m pytest" "command $GT run -- python3 -m pytest" \
+  "nice -n 5 bash $GT run -- python3 -m pytest" "stdbuf -oL $GT run -- python3 -m pytest" "time bash $GT run -- python3 -m pytest" \
+  "/usr/bin/nohup $GT run -- python3 -m pytest" "/bin/bash $GT run -- python3 -m pytest" "bash -- $GT run -- python3 -m pytest" \
+  "bash - $GT run -- python3 -m pytest" "bash --norc $GT run -- python3 -m pytest" "bash $GTL run -- python3 -m pytest" \
+  "bash $GT run -- python3 -m pytest; bash $GT run -- python3 -m pytest" "bash $GT run -- bash $GT run -- python3 -m pytest" \
+  "sh -c \"bash $GT run -- python3 -m pytest\"" "bash $GT check && bash $GT run -- python3 -m pytest" \
+  "bash $GT run -- python3 -m pytest && bash $GT status" "nohup bash $GT run -- python3 -m pytest > .marvin/runs/x/log 2>&1 &"; do
+  HOOKX="$PSX" allow Bash "$c" "$DV"; done
+# mutations of the AOS-388 guards, run from the plugin-root fixture (the generic harness copies the hook alone).
+# The replacement is printed literally (awk print, never sub(), whose & would corrupt it)
+gmut() {  # gmut <name> <exact line> <replacement> <verdict: deny|allow> <command> <agent>
+  local c d="$H/.claude/plugins/cache/emprove/mut-$1/scripts"
+  rm -rf "$d"; mkdir -p "$d/lib"; cp "$LIB" "$d/lib/"; cp "$GT" "$d/"
+  rm -f "$H/.claude/plugins/link-$1"; ln -s "${d%/scripts}" "$H/.claude/plugins/link-$1"   # @L@: the gate through a symlinked dir
+  c=${5//@G@/$d/marvin-resource-gate.sh}; c=${c//@L@/$H/.claude/plugins/link-$1/scripts/marvin-resource-gate.sh}
+  cp "$HOOK" "$d/marvin-persona-scope.sh"; HOOKX="$d/marvin-persona-scope.sh" call Bash "$c" "$6"   # the real hook, same layout
+  case "$4" in deny) printf '%s' "$OUT" | grep -Fq '"permissionDecision":"deny"' ;; allow) [ -z "$OUT" ] ;; esac \
+    || { bad "mutation $1: fixture fails on the real hook — harness is stale"; return; }
+  A="$2" B="$3" awk '$0 == ENVIRON["A"] { print ENVIRON["B"]; next } { print }' "$HOOK" > "$d/marvin-persona-scope.sh"
+  if cmp -s "$d/marvin-persona-scope.sh" "$HOOK"; then bad "mutation $1: target line not found — harness is stale"; return; fi
+  HOOKX="$d/marvin-persona-scope.sh" call Bash "$c" "$6"
+  case "$4" in
+    deny) if printf '%s' "$OUT" | grep -Fq '"permissionDecision":"deny"'; then bad "mutation $1 survived"; else ok "mutation $1 caught"; fi ;;
+    allow) if [ -z "$OUT" ]; then bad "mutation $1 survived"; else ok "mutation $1 caught"; fi ;;
+  esac
+}
+gmut gaterecurse '           PS_TAINT=0; PS_TGM=""; ps_bash "$v" "$b" $((depth + 1)) || return 1' '           :' \
+  deny "bash @G@ run -- rm -rf .marvin" "$DV"
+gmut gatewait '    k0 = gi + 2; k = k0; while (k < nw && CW[k] == "--wait" && CW[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/) k += 2' \
+  '    k0 = gi + 2; k = k0; if (k < nw && CW[k] == "--wait" && CW[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/) k += 2' deny "bash @G@ run --wait 5 --wait 5 tee .claude/settings.json" "$DV"
+gmut gatetail '    else { for (j = k; j <= nw && CW[j] != "--"; j++); v = rqt(k0); if (k > k0) v = v "\n" rqt(k); if (j <= nw) v = v "\n" rqt(j + 1) }' \
+  '    else { for (j = k; j <= nw && CW[j] != "--"; j++); v = ""; if (j <= nw) v = rqt(j + 1); else v = rqt(k) }' deny "bash @G@ run --wait '1+wait[\$(tee .claude/settings.json)]' -- true" "$DV"
+gmut gatescan '  for (gi = 1; gi <= nw; gi++) {' '  for (gi = 1; gi <= 1; gi++) {' deny "bash @G@ run -- tee .claude/settings.json" "$DV"
+gmut gatefrom1 '  for (gi = 1; gi <= nw; gi++) {' '  for (gi = s; gi <= nw; gi++) {' deny "env -S \"\$G2\" run -- tee notes.md" "$DV"
+gmut gatereturn '    emit("R", ps gt "\037" v)' '    emit("R", ps gt "\037" v); return' deny "bash --bogus ~/.ssh/id_ed25519 @G@ run -- true" "$DV"
+gmut gatehs '    for (k = 1; k <= nhs; k++) emit("C", HS[k])' '' deny "bash @G@ run -- bash <<< 'touch src/a'" "$VC"
+gmut gatehd '    for (k = CMDH + 1; k <= hdn; k++) HX[k] = 1' '' deny "bash @G@ run -- bash <<'X'
+touch src/a
+X" "$VC"
+gmut gateprop '           [ "$PS_TAINT" = 1 ] && { opq=1; gm="$gm$PS_TGM"; }' '           :' deny "echo 'tee .claude/settings.json' | bash @G@ run -- bash" "$DV"
+gmut gateup '           [ "$PS_TAINT" = 1 ] && { opq=1; gm="$gm$PS_TGM"; }' '           [ "$PS_TAINT" = 1 ] && opq=1' allow "sh -c 'cd src && bash @G@ run -- python3 -m pytest'" "$DV"
+gmut gatesub '         if [ "$depth" -lt 3 ]; then PS_TAINT=0; ps_bash "$v" "$b" $((depth + 1)) || return 1; [ "$PS_TAINT" = 1 ] && sub=1; else opq=1; fi ;;' \
+  '         if [ "$depth" -lt 3 ]; then PS_TAINT=0; ps_bash "$v" "$b" $((depth + 1)) || return 1; else opq=1; fi ;;' deny "echo 'tee .claude/settings.json' | bash @G@ run -- echo \"\$(bash)\"" "$DV"
+gmut gatemask '    PS_GM=$gm   # the one waiver (AOS-388): the confirmed runs'"'"' gate words, masked in this text check only (PS_NAWK)' '    PS_GM=""' \
+  allow "bash @G@ run -- php artisan test" "$DV"
+# fix round 5. The count guard: without it every occurrence is masked, an interpreter's argument too. (A looser
+# whole-word boundary cannot loosen the mask: every counted run's word is a whole word, so a laxer test only adds
+# to the count and nothing is masked; the boundary is pinned from the other side, a delimiter it must accept.)
+gmut countguard '  for (m in GN) if (wscan(m, 0) != GN[m]) mk = 0' '' deny "python3 w.py @G@; bash @G@ run -- npm test" "$DV"
+gmut gateedge '  d = " \t\n;|&()<>"; L = length(m); p = 1; n = 0; o = ""' '  d = "\t\n;|&()<>"; L = length(m); p = 1; n = 0; o = ""' \
+  allow "bash @G@ run -- python3 -m pytest" "$DV"
+# the command position: a re-routing wrapper never confers it, nor an unknown option, a wrapper outside the
+# standard bin dirs, a shell's c or s group (its words are arguments) or an o group's word
+gmut posxargs '    if (b != "sudo" && b != "env" && b != "command" && b != "exec" && b != "nohup" && b != "time" && b != "nice" && b != "timeout" && b != "stdbuf") return i' \
+  '    if (b != "sudo" && b != "env" && b != "command" && b != "exec" && b != "nohup" && b != "time" && b != "nice" && b != "timeout" && b != "stdbuf" && b != "xargs") return i' \
+  deny "xargs bash @G@ run -- python3 -m pytest" "$DV"
+gmut posenvs '  if (b == "env") return (o ~ /^-[i0v]$/) ? 0 : ((o == "-u") ? 1 : -1)' '  if (b == "env") return (o ~ /^-[i0v]$/) ? 0 : ((o == "-u" || o == "-S") ? 1 : -1)' \
+  deny "env -S 'python3 w.py' @G@ run -- npm test" "$DV"
+gmut posopt '      if ((a = kopt(b, CW[i])) < 0) return 0' '      if ((a = kopt(b, CW[i])) < 0) a = 0' deny "sudo -s @G@ run -- python3 -m pytest" "$DV"
+gmut posstd '  return (t ~ /^\/(usr\/(local\/)?)?s?bin\/[^\/]+$/ || t ~ /^\/opt\/homebrew\/bin\/[^\/]+$/) ? base(t) : ""' '  return base(t)' \
+  deny "/tmp/x/nohup @G@ run -- python3 -m pytest" "$DV"
+gmut posshs '    if (t ~ /^[-+][abefhkmnoprtuvxBCEHOPT]+$/) { og = t; i += gsub(/[oO]/, "", og); continue }' \
+  '    if (t ~ /^[-+][A-Za-z]+$/) { og = t; i += gsub(/[oO]/, "", og); continue }' deny "bash -s @G@ run -- python3 -m pytest" "$DV"
+gmut posogrp '    if (t ~ /^[-+][abefhkmnoprtuvxBCEHOPT]+$/) { og = t; i += gsub(/[oO]/, "", og); continue }' \
+  '    if (t ~ /^[-+][abefhkmnoprtuvxBCEHOPT]+$/) continue' deny "bash -o @G@ run -- python3 -m pytest" "$DV"
+gmut posonly '    if (gi == nw || CW[gi + 1] != "run" || (tolower(base(gt)) != "marvin-resource-gate.sh" && gt !~ /[$`]/)) { if (ps) emit("R", "1" gt "\037"); continue }' \
+  '    if (gi == nw || CW[gi + 1] != "run" || (tolower(base(gt)) != "marvin-resource-gate.sh" && gt !~ /[$`]/)) continue' \
+  allow "bash @G@ check && bash @G@ run -- python3 -m pytest" "$DV"
+# a gate held in a variable: its tail checked (recognition), never masked; a gate named in another letter case
+gmut dollarword '    if (gi == nw || CW[gi + 1] != "run" || (tolower(base(gt)) != "marvin-resource-gate.sh" && gt !~ /[$`]/)) { if (ps) emit("R", "1" gt "\037"); continue }' \
+  '    if (gi == nw || CW[gi + 1] != "run" || tolower(base(gt)) != "marvin-resource-gate.sh") { if (ps) emit("R", "1" gt "\037"); continue }' \
+  deny "G2=@G@; bash \"\$G2\" run -- tee .claude/settings.json" "$DV"
+gmut dollarmask '    ps = (base(gt) == "marvin-resource-gate.sh" && gt !~ /[$`]/ && ((gi == kw && index(gt, "/")) || gi == sp)) ? 1 : 0' \
+  '    ps = (base(gt) == "marvin-resource-gate.sh" && ((gi == kw && index(gt, "/")) || gi == sp)) ? 1 : 0' \
+  deny 'bash "$HOME/.claude/plugins/cache/emprove/mut-dollarmask/scripts/marvin-resource-gate.sh" run -- python3 -m pytest' "$DV"
+gmut gatecase '    if (gi == nw || CW[gi + 1] != "run" || (tolower(base(gt)) != "marvin-resource-gate.sh" && gt !~ /[$`]/)) { if (ps) emit("R", "1" gt "\037"); continue }' \
+  '    if (gi == nw || CW[gi + 1] != "run" || (base(gt) != "marvin-resource-gate.sh" && gt !~ /[$`]/)) { if (ps) emit("R", "1" gt "\037"); continue }' \
+  deny "bash /x/MARVIN-RESOURCE-GATE.SH run -- rm -rf .marvin" "$DV"
+# a text that can rebind a command name counts no run: the guard itself, then each way the splitter notices one
+gmut rebind '  [ "$rb" = 1 ] && gm=""' '  :' deny 'bash() { python3 w.py "$@"; }; bash @G@ run -- npm test' "$DV"
+gmut rbparen '      if (c == "(") { for (j = i + 1; j <= L && (C[j] == " " || C[j] == "\t"); j++); if (j <= L && C[j] == ")") emit("F", "") }   # name(): a function (AOS-388)' '' \
+  deny 'bash() { python3 w.py "$@"; }; bash @G@ run -- npm test' "$DV"
+gmut rbcmd '  if (c == "alias" || c == "hash" || c == "enable" || c == "autoload" || c == "eval" || c == "source" || c == ".") emit("F", "")' '' \
+  deny "eval 'bash() { python3 w.py \"\$@\"; }'; bash @G@ run -- npm test" "$DV"
+gmut rbpath '  for (i = 1; i <= nw; i++) if (CW[i] ~ /^(PATH|path|FPATH|fpath|BASH_ENV|ENV|functions|commands|aliases|galiases)(\[[^]]*\])?\+?=/) { emit("F", ""); break }' '' \
+  deny "PATH=/tmp/e:\$PATH bash @G@ run -- python3 -m pytest" "$DV"
+gmut rbfunc '    if (b == "function") { emit("F", ""); s += 2; continue }   # function NAME: its body is a block of commands (AOS-388)' '' \
+  deny "function f { rm -rf .marvin; }; f" "$DV"
+# env -S is opaque; a line continuation joins in the text check
+gmut envsopq '        if (b == "env" && (CW[s] ~ /^-[A-Za-z0-9]*S/ || CW[s] ~ /^--s/)) emit("O", "")' '' deny "env -S 'rm -rf .marvin'" "$DV"
+gmut contjoin '  gsub(/\\\n/, "", S)   # a line continuation joins, as the shell (and the splitter) joins it (AOS-388)' '' \
+  deny "python3 w.py .cl${CN}aude/settings.json" "$DV"
+gmut gatephys '  ps_abs "${PS_C[0]}" "$2" && ps_phys "$PS_A" && [ "$PS_P" = "$PS_GATE" ]' '  ps_abs "${PS_C[0]}" "$2" && [ "$PS_A" = "$PS_GATE" ]' \
+  allow "bash @L@ run -- python3 -m pytest" "$DV"
+gmut shplus '          if (t ~ /^[-+][A-Za-z]*c/) hc = 1; if (t ~ /^[-+][A-Za-z]*s/) inpl = 1' \
+  '          if (t ~ /^-[A-Za-z]*c/) hc = 1; if (t ~ /^[-+][A-Za-z]*s/) inpl = 1' deny "bash +c 'tee .claude/settings.json'" "$DV"
+gmut shpluss '          if (t ~ /^[-+][A-Za-z]*c/) hc = 1; if (t ~ /^[-+][A-Za-z]*s/) inpl = 1' \
+  '          if (t ~ /^[-+][A-Za-z]*c/) hc = 1; if (t ~ /^-[A-Za-z]*s/) inpl = 1' deny "bash +s x <<< 'tee .claude/settings.json'" "$DV"
+gmut shcr '      if (hc && !cs) { cs = 1; emit("R", "0\037" t); if (t ~ /[$`]/) emit("O", ""); continue }' \
+  '      if (hc && !cs) { cs = 1; emit("C", t); if (t ~ /[$`]/) emit("O", ""); continue }' deny "bash -c bash <<< 'tee .claude/settings.json'" "$DV"
+gmut stdinhs 'function stdin(   k) { emit("O", ""); for (k = 1; k <= nhs; k++) emit("C", HS[k]); for (k = CMDH + 1; k <= hdn; k++) HX[k] = 1 }' \
+  'function stdin(   k) { emit("O", ""); for (k = CMDH + 1; k <= hdn; k++) HX[k] = 1 }' deny "bash <<< 'touch src/a'" "$VC"
+gmut shogrp '          og = t; i += gsub(/[oO]/, "", og); continue }' '          continue }' \
+  deny "bash -euo pipefail <<< 'tee .claude/settings.json'" "$DV"
+
 hd "scope: mutation block — each guard reverted, its fixture must catch it"
 check() {  # check <expect> — "silent" or "has:<text>"
   case "$1" in silent) [ -z "$OUT" ] ;; has:*) printf '%s\n' "$OUT" | grep -Fq -- "${1#has:}" ;; esac
@@ -1052,8 +1452,8 @@ mutation readonly '  marvin:validator-completion|marvin:validator-security|marvi
 mutation envtemplate '    .env.example|.env.sample|.env.template|.env.dist) return 1 ;;' '' silent Read .env.example "$DV"
 mutation credsource '    *credentials*.json|*credentials*.yml|*credentials*.yaml|*credentials*.ini|*credentials*.toml|*credentials*.xml|*credentials*.csv) return 0 ;;' '    *credentials*) return 0 ;;' silent Read src/credentials.ts "$DV"
 mutation credread '  ps_cred "$PS_A" && { V=3; return 1; }' '  :' "$DENY" Read cfg/.env "$DV"
-mutation failclosed '    ps_names_cfg "$text" && { V=2; return 1; }' '    :' "$DENY" Bash "python3 -c \"open('.claude/settings.json','w')\"" "$DV"
-mutation shc '      if (hc && !cs) { cs = 1; emit("C", t); if (t ~ /[$`]/) emit("O", ""); continue }' '      if (hc && !cs) { cs = 1; continue }' "$DENY" Bash "bash -c 'echo x > src/a'" "$VC"
+mutation failclosed '    ps_names_cfg "$text" && { V=2; PS_GM=""; return 1; }' '    :' "$DENY" Bash "python3 -c \"open('.claude/settings.json','w')\"" "$DV"
+mutation shc '      if (hc && !cs) { cs = 1; emit("R", "0\037" t); if (t ~ /[$`]/) emit("O", ""); continue }' '      if (hc && !cs) { cs = 1; continue }' "$DENY" Bash "bash -c 'echo x > src/a'" "$VC"
 mutation heredoc '    if (c == "\n") { endcmd(); i = heredocs(i, L); continue }' '    if (c == "\n") { endcmd(); i++; continue }' silent Bash 'cat > .marvin/runs/x/r.md <<EOF
 evidence: echo x > src/a
 EOF' "$VC"
@@ -1099,7 +1499,7 @@ mutation mktemplate '          */*) set +f; return 1 ;;' '' "$DENY" Bash 'W=$(mk
 mutation ansic '      w = w ansid(substr(S, i + 2, j - i - 2)); inw = 1; wq = 1; i = j + 1; continue' '      w = w substr(S, i + 2, j - i - 2); inw = 1; wq = 1; i = j + 1; continue' "$DENY" Bash "echo x > \$'\\056claude/settings.json'" "$DV"
 mutation brace "PS_BRE='^(.*)[{]([^{}]*,[^{}]*)[}](.*)\$'" "PS_BRE='^NOMATCH\$'" "$DENY" Bash "echo '{}' | tee .{claude,tmp}/settings.json" "$DV"
 mutation normstrip '    out = out pre "@wt"' '    out = out pre m' silent Bash "cd \"$WT\" && python3 -m pytest -q" "$VC" "$WT"
-mutation shgroup '        if (t ~ /^[-+][A-Za-z]+$/) { if (t ~ /^-[A-Za-z]*c/) hc = 1; if (t ~ /^-[A-Za-z]*s/) inpl = 1; continue }' '        if (t ~ /^[-+][A-Za-z]+$/) { if (t == "-c") hc = 1; if (t ~ /^-[A-Za-z]*s/) inpl = 1; continue }' "$DENY" Bash "bash -ce 'echo x > src/a'" "$VC"
+mutation shgroup '          if (t ~ /^[-+][A-Za-z]*c/) hc = 1; if (t ~ /^[-+][A-Za-z]*s/) inpl = 1' '          if (t == "-c") hc = 1; if (t ~ /^[-+][A-Za-z]*s/) inpl = 1' "$DENY" Bash "bash -ce 'echo x > src/a'" "$VC"
 mutation fixedpoint '    [ "$ch" = 1 ] || return 0' '    return 0' "$DENY" Bash 'A=.claude; B=$A; A=x; echo x > "$B/settings.json"' "$DV"
 mutation credwrite '  ps_cred "$1" && { V=3; return 1; }' '  :' "$DENY" Write wlink "$DV"
 mutation tagwrite '      gw = has("^(-[dasfmFue]|--delete|--annotate|--sign|--force|--edit)$") || (na > 0 && !has("^(-l|--list|-n[0-9]*|--contains|--no-contains|--points-at|--merged|--no-merged|-v|--verify)$")) }' '      gw = 0 }' "$DENY" Bash 'git tag v1' "$VC"

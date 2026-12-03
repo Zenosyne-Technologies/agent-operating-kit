@@ -19,7 +19,8 @@
 # Detection: the command is split into shell words (quotes, backslash escapes, line continuations,
 # comments) and simple commands (; & && | || ( ) ` and newlines); docker must sit in COMMAND POSITION,
 # after any VAR=value assignments, redirections and the wrappers sudo, env, command, exec, time, nohup,
-# nice (and their options). So `echo docker run x` and `echo "docker run x"` stay silent.
+# nice (and their options), and the resource gate's `[bash|sh [options]] marvin-resource-gate.sh run
+# [--wait N]… --` (AOS-388). So `echo docker run x` and `echo "docker run x"` stay silent.
 # Known limits: docker inside a quoted string run by another program (bash -c '…', ssh host '…'),
 # through a variable/alias/function ($DOCKER run), via xargs/watch, or written with JSON \u escapes is
 # not seen; heredoc bodies are read as commands; `marvin.project` plus `marvin.checkout`, or
@@ -97,7 +98,7 @@ function compose(s, e, cpn,   k, t, hasp) {
     if (t ~ /^-/) { if (t ~ /^(-f|--file|--profile|--env-file|--project-directory|--ansi|--progress|--parallel)$/) k++; continue }
     break }
   if (k <= e && (tok[k] == "up" || tok[k] == "create" || tok[k] == "run") && !hasp) cmp = 1 }
-function segment(s, e,   k, t, b, wr, s1, s2, cpn) {
+function segment(s, e,   k, t, b, wr, s1, s2, cpn, j, og) {
   k = s; cpn = 0
   while (k <= e) {
     t = tok[k]
@@ -108,6 +109,21 @@ function segment(s, e,   k, t, b, wr, s1, s2, cpn) {
       wr = b; k++
       while (k <= e && tok[k] ~ /^-/) { if (wopt(wr, tok[k])) k++; k++ }
       continue }
+    if (b == "bash" || b == "sh") {   # the shell's options, then the resource gate as its script (AOS-388)
+      for (j = k + 1; j <= e; j++) {
+        t = tok[j]
+        if (t == "--" || t == "-") { j++; break }
+        if (t == "--rcfile" || t == "--init-file") { j++; continue }
+        if (t ~ /^--/) continue
+        if (t ~ /^[-+][A-Za-z]+$/) {   # -c/+c text, -s/+s stdin: no script; each o or O (-o, -euo, -xO) takes a word
+          if (t ~ /^[-+][A-Za-z]*[cs]/) return
+          og = t; j += gsub(/[oO]/, "", og); continue }
+        break }
+      if (j <= e && base(tok[j]) == "marvin-resource-gate.sh") { k = j; b = "marvin-resource-gate.sh" } }
+    if (b == "marvin-resource-gate.sh" && k < e && tok[k + 1] == "run") {   # its run's own parse: --wait N pairs, then --
+      for (k += 2; k < e && tok[k] == "--wait" && tok[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/; k += 2);
+      if (k <= e && tok[k] == "--") { k++; continue }
+      return }
     break }
   if (k > e) return
   if (b == "export") { for (k++; k <= e; k++) if (tok[k] ~ /^COMPOSE_PROJECT_NAME=./) gcpn = 1; return }
