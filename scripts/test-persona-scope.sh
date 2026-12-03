@@ -1102,6 +1102,37 @@ HOOKX="$PSX" allow Bash "bash -euo pipefail $GT run --wait 60 -- npm test" "$VC"
 # a --wait value cmd_run refuses: every tail after run is checked, the value's own substitution too
 HOOKX="$PSX" deny 2 Bash "bash $GT run --wait \$'1\\n+wait[\$(tee .claude/settings.json)]' -- true" "$DV"
 HOOKX="$PSX" deny 2 Bash "bash $GT run --wait '1+wait[\$(tee .claude/settings.json)]' -- true" "$DV"
+# a forced gate (the parse found no script word) still gets the shell branch: stdin under -s, --rcfile, --init-file
+HOOKX="$PSX" deny 2 Bash "bash -s $GT run -- true <<< 'tee .claude/settings.json'" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash -s $GT run -- true <<< 'tee .claude/settings.json'" "$VS"
+HOOKX="$PSX" deny 2 Bash "bash -es $GT <<< 'tee .claude/settings.json'" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash -es $GT <<< 'tee .claude/settings.json'" "$VS"
+HOOKX="$PSX" deny 2 Bash "bash -s $GT run -- true <<< 'rm -rf .marvin'" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash -s $GT run -- true <<< 'rm -rf .marvin'" "$VS"
+HOOKX="$PSX" deny 2 Bash "bash -s $GT run -- true <<'X'
+tee .claude/settings.json
+X" "$DV"
+HOOKX="$PSX" deny 1 Bash "bash -s $GT run -- true <<'X'
+tee .claude/settings.json
+X" "$VS"
+HOOKX="$PSX" deny 2 Bash "echo 'tee .claude/settings.json' | bash -s $GT run -- true" "$DV"
+HOOKX="$PSX" deny 2 Bash "echo 'tee .claude/settings.json' | bash -s $GT run -- true" "$VS"
+HOOKX="$PSX" deny 2 Bash "printf 'rm -rf .marvin' | bash -es $GT run -- true" "$DV"
+HOOKX="$PSX" deny 2 Bash "printf 'rm -rf .marvin' | bash -es $GT run -- true" "$VS"
+HOOKX="$PSX" deny 2 Bash "sh -s $GT <<< 'tee .claude/settings.json'" "$DV"
+HOOKX="$PSX" deny 2 Bash "sh -s $GT <<< 'tee .claude/settings.json'" "$VS"
+HOOKX="$PSX" deny 2 Bash "bash --rcfile $GT <<< 'tee .claude/settings.json'" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash --rcfile $GT <<< 'tee .claude/settings.json'" "$VS"
+HOOKX="$PSX" deny 2 Bash "bash --init-file $GT <<< 'rm -rf .marvin'" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash --init-file $GT <<< 'rm -rf .marvin'" "$VS"
+# a forced gate: the words before it are read as the shell branch reads them
+HOOKX="$PSX" deny 3 Bash "bash --bogus ~/.ssh/id_ed25519 $GT run -- true" "$DV"
+HOOKX="$PSX" deny 3 Bash "bash -s ~/.ssh/id_ed25519 $GT run -- true" "$DV"
+# the exemption holds for the forms the gate is run with
+HOOKX="$PSX" allow Bash "bash $GT run -- npm test" "$DV"
+HOOKX="$PSX" allow Bash "bash -euo pipefail $GT run --wait 60 -- npm test" "$DV"
+HOOKX="$PSX" allow Bash "$GT run -- npm test" "$DV"
+HOOKX="$PSX" allow Bash "$GT run --wait 5 -- go test ./..." "$DV"
 # the general shell branch: an option group's o takes its word, so stdin is still the script
 HOOKX="$PSX" deny 2 Bash "bash -euo pipefail <<< 'tee .claude/settings.json'" "$DV"
 # any other shape after run fails closed: the words after the first -- (else after the --wait pairs) are checked
@@ -1134,6 +1165,12 @@ gmut gateforce '      for (j = s + 1; j <= nw && CW[j] !~ /^-[A-Za-z]*c/; j++) i
   deny "bash --unknown-opt x @G@ run -- tee .claude/settings.json" "$DV"
 gmut gatetail '        v = rqt(k0); if (k > k0) v = v "\n" rqt(k); if (j <= nw) v = v "\n" rqt(j + 1)' \
   '        v = ""; if (j <= nw) v = rqt(j + 1); else v = rqt(k)' deny "bash @G@ run --wait '1+wait[\$(tee .claude/settings.json)]' -- true" "$DV"
+gmut gatefall '    if (!gf) { for (i = gi + 1; i <= nw; i++) rd(CW[i]); return }' '    for (i = gi + 1; i <= nw; i++) rd(CW[i]); return' \
+  deny "bash -s @G@ run -- true <<< 'tee .claude/settings.json'" "$DV"
+gmut gatefall2 '    if (!gf) { for (i = gi + 1; i <= nw; i++) rd(CW[i]); return }' '    for (i = gi + 1; i <= nw; i++) rd(CW[i]); return' \
+  deny "bash --rcfile @G@ <<< 'tee .claude/settings.json'" "$DV"
+gmut gatefall3 '    if (!gf) { for (i = gi + 1; i <= nw; i++) rd(CW[i]); return }' '    return' \
+  deny "bash --bogus ~/.ssh/id_ed25519 @G@ run -- true" "$DV"
 gmut shogrp '          og = t; i += gsub(/[oO]/, "", og); continue }' '          continue }' \
   deny "bash -euo pipefail <<< 'tee .claude/settings.json'" "$DV"
 gmut gatephys '  ps_abs "${PS_C[0]}" "$2" && ps_phys "$PS_A" && [ "$PS_P" = "$PS_GATE" ]' '  ps_abs "${PS_C[0]}" "$2" && [ "$PS_A" = "$PS_GATE" ]' \

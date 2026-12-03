@@ -1217,9 +1217,9 @@ function sem(   gi, gf, og, k0, ro, lk, s, b, c, n, i, j, k, t, v, tgt, inpl, sc
       }
     }
     emit("R", (gi > s ? 1 : 0) CW[gi] "\037" v)
-    if (gf) for (i = s + 1; i < gi; i++) rd(CW[i])   # a forced gate: the words the parse took for the script are read too
-    for (i = gi + 1; i <= nw; i++) rd(CW[i])
-    return
+    if (!gf) { for (i = gi + 1; i <= nw; i++) rd(CW[i]); return }
+    # a forced gate (gf): both readings are checked, so the shell branch below reads the same command too: its
+    # script word, its -c text, its stdin (-s, --rcfile/--init-file, no script word) and every word as a read
   }
   if (c == "read") {
     for (i = 1; i <= n; i++) {
