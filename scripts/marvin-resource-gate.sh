@@ -77,8 +77,8 @@ secret_hit() {
   return 1
 }
 # cmd_words <argv…> — all a holder record keeps of its command, so all another project ever sees of it: the
-# program's base name and, when the next non-option word is a plain word (a letter or digit, then up to 31 of
-# A-Za-z0-9._:-), that word — never an argument, a path or a quoted text. Leading VAR=value words and options, the
+# program's base name (a word with an @ reads [redacted]; a : becomes _) and, when the word right after it is a
+# plain word (a letter or digit, then up to 31 of A-Za-z0-9._:-), that word — an option there ends the record — never an argument, a path or a quoted text. Leading VAR=value words and options, the
 # wrappers sudo doas env command nohup nice time exec and a nested gate prefix (… marvin-resource-gate.sh … --)
 # are dropped. A result a secret pattern matches reads [redacted]; with the pattern list unreadable, only the
 # program's name is kept.
@@ -94,8 +94,10 @@ cmd_words() {
     break
   done
   [ $# -gt 0 ] || { printf 'none'; return; }
-  p=$(printf '%.32s' "${1##*/}" | tr -c 'A-Za-z0-9._:-' '_'); shift
-  while [ $# -gt 0 ]; do case "$1" in -*) shift ;; *) break ;; esac; done
+  case "$1" in *@*) printf '[redacted]'; return ;; esac   # user:pass@host is never a program name
+  p=$(printf '%.32s' "${1##*/}" | tr -c 'A-Za-z0-9._-' '_'); shift
+  # the second word counts only when it is the word right after the program: past an option, a value
+  # (`curl -u admin:hunter2`, `redis-cli -a pw`) would read as the subcommand
   if [ $# -gt 0 ] && [ "${#1}" -le 32 ]; then
     case "$1" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:-]*) ;; *) s=" $1" ;; esac
   fi
@@ -416,13 +418,16 @@ if [ -z "$BOUND" ]; then
   if command -v timeout >/dev/null 2>&1; then BOUND=timeout; elif command -v gtimeout >/dev/null 2>&1; then BOUND=gtimeout; else BOUND=shell; fi
 fi
 case "$BOUND" in timeout|gtimeout) command -v "$BOUND" >/dev/null 2>&1 || BOUND=shell ;; *) BOUND=shell ;; esac
+# a timeout without -k (BusyBox, old coreutils) cannot be told to KILL after the TERM: use the shell guard
+[ "$BOUND" = shell ] || "$BOUND" -k 1 1 true >/dev/null 2>&1 || BOUND=shell
 dk() {
   local out pid guard rc
-  if [ "$BOUND" != shell ]; then "$BOUND" "$DKS" "$DK" "$@" </dev/null 2>/dev/null; return; fi
+  if [ "$BOUND" != shell ]; then "$BOUND" -k 1 "$DKS" "$DK" "$@" </dev/null 2>/dev/null; return; fi
   out=$(mktemp "${TMPDIR:-/tmp}/marvin-gate-dk.XXXXXX" 2>/dev/null) || return 1
   "$DK" "$@" </dev/null >"$out" 2>/dev/null &
   pid=$!
-  ( sleep "$DKS"; kill -TERM "$pid"; sleep 1; kill -KILL "$pid" ) </dev/null >/dev/null 2>&1 &
+  # the guard's own sleep is killed with it (TERM trap), so a fast docker leaves nothing behind
+  ( sleep "$DKS" & s=$!; trap 'kill $s 2>/dev/null; exit 0' TERM; wait $s; kill -TERM "$pid"; sleep 1; kill -KILL "$pid" ) </dev/null >/dev/null 2>&1 &
   guard=$!
   wait "$pid" 2>/dev/null; rc=$?
   kill "$guard" 2>/dev/null; wait "$guard" 2>/dev/null
@@ -531,9 +536,9 @@ pct() { [ "${2:-0}" -gt 0 ] && echo $(( ($1 > 0 ? $1 : 0) * 100 / $2 )) || echo 
 # else the project's largest, else resource_run_max_pct of the host's total.
 reserve_mb() {
   local m="" f v
-  [ "$GATE_OK" = 1 ] && f="$G/meter/$(key "$P")--$(key "$O")" && [ -f "$f" ] && [ ! -L "$f" ] && m=$(head -c 32 -- "$f" | tr -cd '0-9')
+  [ "$GATE_OK" = 1 ] && f="$G/meter/$(key "$(lbl "$P")")--$(key "$(lbl "$O")")" && [ -f "$f" ] && [ ! -L "$f" ] && m=$(head -c 32 -- "$f" | tr -cd '0-9')
   if [ -z "$m" ] && [ "$GATE_OK" = 1 ]; then
-    for f in "$G/meter/$(key "$P")--"*; do
+    for f in "$G/meter/$(key "$(lbl "$P")")--"*; do
       [ -f "$f" ] && [ ! -L "$f" ] || continue
       v=$(head -c 32 -- "$f" | tr -cd '0-9'); [ -n "$v" ] && { [ -z "$m" ] || [ "$v" -gt "$m" ]; } && m=$v
     done
