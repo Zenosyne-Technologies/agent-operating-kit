@@ -154,10 +154,15 @@ mh_proot() {
   mh_root
 }
 
+# mh_frontmatter <root> — the lines between PROJECT-INFO.md's opening `---` and its closing one: the whole block,
+# bounded at MH_FM_LINES lines and MH_FM_BYTES bytes. awk reads every byte head passes (it never exits early), so
+# head never meets a closed pipe: SIGPIPE-safe under pipefail and under an ignored SIGPIPE alike.
+MH_FM_LINES=200; MH_FM_BYTES=16384
 mh_frontmatter() {
   local pi="$1/.marvin/PROJECT-INFO.md"
   [ ! -L "$pi" ] && [ -f "$pi" ] || return 1
-  head -n 40 -- "$pi" 2>/dev/null | awk '{ sub(/\r$/, "") } NR == 1 && $0 == "---" { f = 1; next } f && $0 == "---" { exit } f'
+  head -c "$MH_FM_BYTES" -- "$pi" 2>/dev/null | awk -v max="$MH_FM_LINES" '{ sub(/\r$/, "") }
+    d || NR > max { next } NR == 1 && $0 == "---" { f = 1; next } f && $0 == "---" { d = 1; next } f'
 }
 mh_fm_value() {
   printf '%s\n' "$1" | sed -nE "s/^$2:[[:space:]]*//p" | head -n 1 \

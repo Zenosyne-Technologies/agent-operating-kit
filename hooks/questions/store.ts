@@ -158,9 +158,10 @@ export type FleetMarker = { role: 'master' | 'child' | ''; epic?: string; mode: 
 /**
  * The fleet marker, read as `mh_fleet_role` in scripts/lib/marvin-hook-lib.sh reads it:
  * `<git-dir>/marvin-fleet`, never followed when a symlink, its first 4 KiB, CR dropped;
- * `role=`, `epic=` and `mode=` start the line with no whitespace around `=`, the first
- * match wins, and a child's epic must look like a tracker key or there is none. Only
- * a `mode=sub` line exactly is sub-session mode; no mode line, or any other value, is fleet.
+ * `role=` and `epic=` start the line with no whitespace around `=`, the first match
+ * wins, and a child's epic must look like a tracker key or there is none. A `mode=sub`
+ * line exactly, on ANY line (`grep -qx`, as the kit and the progress contract read it),
+ * is sub-session mode; no such line is fleet, whatever other `mode=` lines say.
  */
 async function fleet($: Host, root: string): Promise<FleetMarker> {
   const none: FleetMarker = { role: '', mode: 'fleet' }
@@ -174,7 +175,7 @@ async function fleet($: Host, root: string): Promise<FleetMarker> {
   const lines = head.replace(/\r/g, '').split('\n')
   const value = (key: string) => lines.find(l => l.startsWith(`${key}=`))?.slice(key.length + 1)
   const role = value('role')
-  const mode = value('mode') === 'sub' ? 'sub' : 'fleet'
+  const mode = lines.some(l => l === 'mode=sub') ? 'sub' : 'fleet'
   if (role === 'master') return { role, mode }
   if (role !== 'child') return { role: '', mode }
   const epic = value('epic')

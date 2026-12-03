@@ -129,6 +129,26 @@ F mh_fm_value "$FM" c; eq "x#y"
 F mh_fm_value "$FM" d; eq ""
 F mh_fm_value "$FM" e; eq "plain"
 
+hd "L13 mh_frontmatter: the whole block up to its closing ---, bounded (200 lines, 16 KiB)"
+fmfile() {  # fmfile <dir> <padding lines> <key line> — PROJECT-INFO with the key after the padding, a body key after ---
+  mkdir -p "$1/.marvin"
+  { printf -- '---\n'; i=0; while [ "$i" -lt "$2" ]; do printf 'pad_%s: x\n' "$i"; i=$((i+1)); done
+    printf '%s\n---\nresource_gate: body\n' "$3"; } > "$1/.marvin/PROJECT-INFO.md"
+}
+fmval() { OUT=$( ( . "$LIBUSE"; fm=$(mh_frontmatter "$1") || fm=""; mh_fm_value "$fm" "$2" ) 2>&1); RC=$?; }
+fmfile "$WORK/fm45" 43 'resource_free_min_pct: 8'   # the key on line 45, past the old 40-line cap
+fmval "$WORK/fm45" resource_free_min_pct; eq "8"
+fmval "$WORK/fm45" resource_gate; eq ""            # the body's key is not frontmatter
+fmfile "$WORK/fm200" 198 'resource_gate: off'; fmval "$WORK/fm200" resource_gate; eq "off"     # line 200: inside
+fmfile "$WORK/fm201" 199 'resource_gate: off'; fmval "$WORK/fm201" resource_gate; eq ""        # line 201: past the bound
+mkdir -p "$WORK/fmbig/.marvin"
+{ printf -- '---\n'; i=0; while [ "$i" -lt 120 ]; do printf 'pad_%s: %0200d\n' "$i" 0; i=$((i+1)); done
+  printf 'resource_gate: off\n---\n'; } > "$WORK/fmbig/.marvin/PROJECT-INFO.md"
+fmval "$WORK/fmbig" resource_gate; eq ""          # past 16 KiB
+printf 'title\n---\nresource_gate: off\n---\n' > "$WORK/fmbig/.marvin/PROJECT-INFO.md"
+fmval "$WORK/fmbig" resource_gate; eq ""          # no opening --- on line 1: no frontmatter
+OUT=$( (set -o pipefail; trap '' PIPE; . "$LIBUSE"; mh_frontmatter "$WORK/fm45" >/dev/null; echo "rc=$?") 2>&1); eq "rc=0"
+
 hd "L8 mh_path: one comparable form for Windows spellings; POSIX paths pass through"
 F mh_path 'C:\Work\a b\r'; rc 0; eq "/c/Work/a b/r"
 F mh_path 'C:/Work/x'; rc 0; eq "/c/Work/x"
@@ -405,6 +425,9 @@ f_skip()  { J '{"t":"a\"b","k":"v"}' get k; }
 f_win()   { OUT=$(CLAUDE_CODE_AUTO_COMPACT_WINDOW=500000 probe "context_window_ktokens: 300"); RC=0; }
 f_deep()  { J "$deep" get "$dpath"; }
 f_cmt()   { F mh_fm_value "update_gate: block   # strict" update_gate; }
+f_fm45()  { fmval "$WORK/fm45" resource_free_min_pct; }
+hd "ML28 frontmatter read capped at 40 lines again — L13 must catch it"
+mutlib fmcap 'MH_FM_LINES=200; MH_FM_BYTES=16384' 'MH_FM_LINES=40; MH_FM_BYTES=16384' f_fm45
 hd "ML1 surrogate-pair combining removed — J2 must catch it"
 mutlib sur '    if (b >= 56320 && b <= 57343) { pos += 6; a = 65536 + (a - 55296) * 1024 + (b - 56320) }' '    b = b' f_sur
 hd "ML2 escape skipping in skipped strings broken — J5 must catch it"

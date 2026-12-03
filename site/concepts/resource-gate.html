@@ -68,11 +68,13 @@
 </ul>
 
 <h2 id="run">Running one</h2>
-<pre><code>marvin-resource-gate.sh run -- npm test</code></pre>
+<pre><code>bash '&lt;gate path&gt;' run -- npm test</code></pre>
 <ul>
+<li>The gate path is the plugin's own script. Each session start prints it: <code>Resource gate: bash '…'</code>. The hook's hold message names it too.</li>
 <li>Every heavy segment gets its own <code>run</code>. A second heavy segment after a gated one is held too.</li>
 <li>Waiting prints one line each time the place in line moves.</li>
-<li>Past <code>--wait</code> (default 540 s) it exits 75: <code>QUEUED: position &lt;n&gt;, holder …</code> or <code>HELD: free memory … below the floor</code>.</li>
+<li>Past <code>--wait</code> (default 540 s) it exits 75: <code>QUEUED: position &lt;n&gt;, holder …</code> or <code>HELD: free memory … below the floor</code>. Another project sees only the holder's leading command words.</li>
+<li>Give that Bash call a 10-minute timeout (<code>timeout: 600000</code>) or run it in the background. The 2-minute default would kill a queued run.</li>
 <li>Exit 75 is a wait, never a failed round and never a reason to change code. Re-run, or start a long run in the background.</li>
 <li><code>check</code> and <code>status</code> start nothing. <code>status</code> lists the queue, free memory, the stack slots and each worktree's Docker memory.</li>
 </ul>
@@ -82,7 +84,9 @@
 <li><strong>The floor</strong> is the hard gate: free memory at least 15 % of the total, on the host and, with Docker Desktop, inside its VM.</li>
 <li><strong>The 10 % flag</strong>: a worktree whose containers use more is marked <code>OVER</code>. Only its creator or you stop it.</li>
 <li>Before a new worktree, <code>check --new-worktree</code> reserves that worktree's last measured stack size first.</li>
-<li>Where memory cannot be read (no Docker, no <code>vm_stat</code>, no <code>/proc/meminfo</code>, no writable state), it says so once and only advises.</li>
+<li>No Docker, or a Docker that does not answer in time: host only. The host floor still holds.</li>
+<li>Where memory cannot be read (no <code>vm_stat</code>, no <code>/proc/meminfo</code>) or the state is not writable, each <code>run</code> and <code>check</code> prints <code>ADVISE:</code> and does not hold.</li>
+<li>A stack without the <code>marvin.*</code> labels frees its slot after 120 s. Only the floor protects it then.</li>
 </ul>
 
 <h2 id="settings">Settings</h2>

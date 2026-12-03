@@ -1080,6 +1080,15 @@ HOOKX="$PSX" allow Bash "python3 x.py; bash $GT run -- npm test" "$DV"   # D2 be
 # the waived gate word travels up with the taint that carries it, so a gate run inside sh -c / bash -c passes too
 HOOKX="$PSX" allow Bash "sh -c 'cd src && bash $GT run -- python3 -m pytest'" "$DV"
 HOOKX="$PSX" allow Bash "bash -c \"bash $GT run -- php artisan test\"" "$DV"
+# the single-quoted path SessionStart prints and the gate hook's hold text gives (AOS-386), and the venv forms
+# resource-gate.md names
+for a in "$DV" "$VC"; do
+  HOOKX="$PSX" allow Bash "bash '$GT' run -- npm test" "$a"
+  HOOKX="$PSX" allow Bash "bash '$GT' run --wait 540 -- python3 -m pytest > .marvin/runs/x/log 2>&1" "$a"
+  HOOKX="$PSX" allow Bash "bash '$GT' run -- .venv/bin/pytest" "$a"
+  HOOKX="$PSX" allow Bash "bash '$GT' run -- bash -c 'source .venv/bin/activate && pytest'" "$a"
+  HOOKX="$PSX" allow Bash "bash '$GT' check --new-worktree" "$a"
+done
 
 hd "scope: exemption only for the plugin's own gate"
 # a look-alike gets no waiver and no relief: it is at least as strict as an unrelated script with the same arguments

@@ -25,8 +25,13 @@
 #   queue/<10-digit seq>.<pid>, seq + seq.d/, stacks/<n>/holder, meter/<project>--<owner> (last measured MB).
 # Snapshot: <git-common-dir>/marvin-resource.json ("v":1, atomic) on every run, check and status inside git.
 # Seams: MARVIN_GATE_DIR MARVIN_GATE_DOCKER MARVIN_GATE_VMSTAT MARVIN_GATE_SYSCTL MARVIN_GATE_MEMINFO MARVIN_GATE_OS
-#   MARVIN_GATE_POLL_S. Settings (PROJECT-INFO frontmatter; out of range = default): resource_free_min_pct 5–50 (15),
-#   resource_run_max_pct 1–50 (10), resource_hold_max_min 10–600 (120), resource_stack_slots 1–3 (1).
+#   MARVIN_GATE_POLL_S MARVIN_GATE_DK_S (each docker call's bound, 1–99 s, default 8) MARVIN_GATE_BOUND (timeout |
+#   gtimeout | shell: how that bound is kept). Settings (PROJECT-INFO frontmatter of CLAUDE_PROJECT_DIR, else the git
+#   top level, else $PWD; out of range = default): resource_free_min_pct 5–50 (15), resource_run_max_pct 1–50 (10),
+#   resource_hold_max_min 10–600 (120), resource_stack_slots 1–3 (1).
+# What crosses projects: a holder record keeps only its command's leading words (cmd_words), the names in it and
+#   in Docker's marvin.* labels are cut to 64 of [A-Za-z0-9._-] (lbl) — never an argument, a quoted text or a
+#   secret pattern of lib/secret-patterns.txt reaches another project's output or snapshot.
 set -u
 
 SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
@@ -40,7 +45,70 @@ USAGE="usage: marvin-resource-gate.sh run [--wait <s>] -- <cmd…> | check [--ne
 say() { printf '%s: %s\n' "$ME" "$1" >&2; }
 die() { printf '%s: %s\n' "$ME" "$2" >&2; exit "$1"; }
 clean() { printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177'; }            # control characters dropped
-js() { printf '"%s"' "$(clean "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }   # a JSON string literal
+# The UTF-8 forms the progress mod refuses (its UNSAFE check would blank the whole RAM column): the bidi
+# embeddings and overrides U+202A–U+202E, the isolates U+2066–U+2069 and the C1 controls U+0080–U+009F. Removed
+# until none is left, so bytes a removal joins cannot form a new one.
+UNSAFE_SED=":a
+s/$(printf '\342\200')[$(printf '\252-\256')]//g
+s/$(printf '\342\201')[$(printf '\246-\251')]//g
+s/$(printf '\302')[$(printf '\200-\237')]//g
+ta"
+# js <text> — a JSON string literal: control characters, the forms above, \ and " handled; byte-wise (LC_ALL=C),
+# so a multibyte character a %.Ns cut split cannot make sed fail
+js() { printf '"%s"' "$(clean "$1" | LC_ALL=C sed "$UNSAFE_SED" | LC_ALL=C sed 's/\\/\\\\/g; s/"/\\"/g')"; }
+# lbl <name> — a project, worktree or label name as other projects may see it: 64 of [A-Za-z0-9._-] at most,
+# every other byte an underscore, empty as "-"
+lbl() { local v; v=$(printf '%.64s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9._-' '_'); printf '%s' "${v:--}"; }
+PATS="$SELF_DIR/lib/secret-patterns.txt"
+# secret_hit <text> — rc 0 when a pattern of lib/secret-patterns.txt matches; 2 when the list cannot be read
+secret_hit() {
+  local line re r n=0 tab
+  tab=$(printf '\t')
+  [ -f "$PATS" ] && [ -r "$PATS" ] || return 2
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    re=${line#*"$tab"}; [ "$re" = "$line" ] && continue
+    n=$((n + 1))
+    printf '%s\n' "$1" | LC_ALL=C grep -Eq -e "$re" 2>/dev/null; r=$?
+    [ "$r" = 0 ] && return 0
+    [ "$r" = 1 ] || return 2
+  done < "$PATS"
+  [ "$n" -gt 0 ] || return 2
+  return 1
+}
+# cmd_words <argv…> — all a holder record keeps of its command, so all another project ever sees of it: the
+# program's base name and, when the next non-option word is a plain word (a letter or digit, then up to 31 of
+# A-Za-z0-9._:-), that word — never an argument, a path or a quoted text. Leading VAR=value words and options, the
+# wrappers sudo doas env command nohup nice time exec and a nested gate prefix (… marvin-resource-gate.sh … --)
+# are dropped. A result a secret pattern matches reads [redacted]; with the pattern list unreadable, only the
+# program's name is kept.
+cmd_words() {
+  local p s="" r LC_ALL=C
+  while [ $# -gt 0 ]; do
+    case "$1" in [A-Za-z_]*=*|-*) shift; continue ;; esac
+    case "${1##*/}" in
+      sudo|doas|env|command|nohup|nice|time|exec) shift; continue ;;
+      bash|sh) if [ $# -ge 2 ] && [ "${2##*/}" = marvin-resource-gate.sh ]; then shift; continue; fi ;;
+      marvin-resource-gate.sh) shift; while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; [ $# -gt 0 ] && shift; continue ;;
+    esac
+    break
+  done
+  [ $# -gt 0 ] || { printf 'none'; return; }
+  p=$(printf '%.32s' "${1##*/}" | tr -c 'A-Za-z0-9._:-' '_'); shift
+  while [ $# -gt 0 ]; do case "$1" in -*) shift ;; *) break ;; esac; done
+  if [ $# -gt 0 ] && [ "${#1}" -le 32 ]; then
+    case "$1" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:-]*) ;; *) s=" $1" ;; esac
+  fi
+  secret_hit "$p$s"; r=$?
+  case "$r" in 0) printf '[redacted]' ;; 1) printf '%s' "$p$s" ;; *) printf '%s' "$p" ;; esac
+}
+# safe_cmd <recorded cmd> — a holder record's cmd= as written by any gate version: its words through cmd_words
+safe_cmd() {
+  [ "$1" = '[redacted]' ] && { printf '%s' "$1"; return; }
+  local IFS=' '
+  set -f; set -- $(printf '%.512s' "$1" | LC_ALL=C tr -d '\000-\037\177'); set +f
+  cmd_words "$@"
+}
 alive() { case "${1:-}" in ''|*[!0-9]*) return 1 ;; esac; kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1; }
 old() { [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }            # older than a minute
 # uint <value> <max digits> — the whole value is 1..max digits. A case pattern, never a line-based grep: a value
@@ -275,7 +343,7 @@ EOF
   return 1
 }
 cmd_hook() {
-  local raw cmd root fm mode flag sid msg extra=""
+  local raw cmd root fm mode flag sid msg q extra=""
   [ -t 0 ] && exit 0
   raw=$(head -c 1048576 2>/dev/null) || exit 0
   MH_IN=$raw
@@ -302,7 +370,9 @@ cmd_hook() {
       extra="\\nthe resource gate cannot write its state here; it only advises this session"
     fi
   fi
-  msg="Marvin resource gate (.marvin/agents/resource-gate.md): this command starts a heavy run (tests, a Docker build or stack) outside the machine-wide queue. Run the same command after \"bash $SELF_DIR/marvin-resource-gate.sh run -- \" (in the background for long runs). Exit 75 means still queued: re-run it — a wait, never a failed round."
+  # the path single-quoted for the shell (a ' inside it spelt '\''), then JSON-escaped by js below
+  q=$(printf '%s' "$SELF_DIR/marvin-resource-gate.sh" | LC_ALL=C sed "s/'/'\\\\''/g")
+  msg="Marvin resource gate (.marvin/agents/resource-gate.md): this command starts a heavy run (tests, a Docker build or stack) outside the machine-wide queue. Run the same command after \"bash '$q' run -- \", with this Bash call's timeout at 600000 (the 2-minute default would cut a queued wait short) or in the background. Exit 75 means still queued: re-run it — a wait, never a failed round."
   msg=$(js "$msg"); msg="${msg%\"}$extra\""
   if [ "$mode" = block ]; then
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$msg"
@@ -314,7 +384,11 @@ cmd_hook() {
 [ "${1:-}" = hook ] && cmd_hook
 
 # ── settings, identity, seams ─────────────────────────────────────────────────────────────────────────────────
-ROOT=${CLAUDE_PROJECT_DIR:-$PWD}
+# The project: CLAUDE_PROJECT_DIR, else the git top level of $PWD (so `cd frontend && … run -- npm test` still
+# reads the project's settings), else $PWD
+ROOT=${CLAUDE_PROJECT_DIR:-}
+[ -n "$ROOT" ] || ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || ROOT=""
+[ -n "$ROOT" ] || ROOT=$PWD
 FM=$(mh_frontmatter "$ROOT" 2>/dev/null) || FM=""
 FLOOR=$(int_in "$(mh_fm_value "$FM" resource_free_min_pct)" 5 50 15)
 RUNMAX=$(int_in "$(mh_fm_value "$FM" resource_run_max_pct)" 1 50 10)
@@ -331,8 +405,30 @@ poll_ok "$POLL" || POLL=2
 [ "${POLL%%.*}" -lt 20 ] || POLL=20   # ≤ 20 s: a waiter's ticket heartbeat must beat queue_scan's one-minute bound
 OSN=${MARVIN_GATE_OS:-$(uname -s 2>/dev/null)}
 DK=${MARVIN_GATE_DOCKER:-docker}
-TMO=""; command -v timeout >/dev/null 2>&1 && TMO=8
-dk() { if [ -n "$TMO" ]; then timeout "$TMO" "$DK" "$@" </dev/null 2>/dev/null; else "$DK" "$@" </dev/null 2>/dev/null; fi; }
+# Every docker call is bounded at DKS seconds, so a hung Docker never holds the gate (nor, under `run`, the
+# machine-wide lock): timeout(1), else gtimeout (Homebrew coreutils), else a shell guard — the call in the
+# background, its output in a temp file (a grandchild it leaves cannot hold a pipe open), TERM after DKS seconds
+# and KILL one later. Not perl's alarm: SIGALRM does not end a Go program such as the docker CLI. A failure or a
+# time-out reads as no Docker: host only, as when docker is missing.
+DKS=${MARVIN_GATE_DK_S:-8}; uint "$DKS" 2 && [ "$((10#$DKS))" -gt 0 ] && DKS=$((10#$DKS)) || DKS=8
+BOUND=${MARVIN_GATE_BOUND:-}
+if [ -z "$BOUND" ]; then
+  if command -v timeout >/dev/null 2>&1; then BOUND=timeout; elif command -v gtimeout >/dev/null 2>&1; then BOUND=gtimeout; else BOUND=shell; fi
+fi
+case "$BOUND" in timeout|gtimeout) command -v "$BOUND" >/dev/null 2>&1 || BOUND=shell ;; *) BOUND=shell ;; esac
+dk() {
+  local out pid guard rc
+  if [ "$BOUND" != shell ]; then "$BOUND" "$DKS" "$DK" "$@" </dev/null 2>/dev/null; return; fi
+  out=$(mktemp "${TMPDIR:-/tmp}/marvin-gate-dk.XXXXXX" 2>/dev/null) || return 1
+  "$DK" "$@" </dev/null >"$out" 2>/dev/null &
+  pid=$!
+  ( sleep "$DKS"; kill -TERM "$pid"; sleep 1; kill -KILL "$pid" ) </dev/null >/dev/null 2>&1 &
+  guard=$!
+  wait "$pid" 2>/dev/null; rc=$?
+  kill "$guard" 2>/dev/null; wait "$guard" 2>/dev/null
+  cat -- "$out" 2>/dev/null; rm -f -- "$out"
+  return "$rc"
+}
 
 # <P> main checkout dir name, <C> its path, <O> the worktree dir name under .claude/worktrees/ (main for the main
 # checkout) — as marvin-docker-sweep.sh derives them. Outside git: the root's name, the root, main.
@@ -400,11 +496,12 @@ docker_read() {
       if (u == "GiB") return v * 1024;   if (u == "GB") return v * 1e9 / 1048576
       if (u == "TiB") return v * 1048576; if (u == "TB") return v * 1e12 / 1048576
       return 0 }
+    function lb(s) { s = substr(s, 1, 64); gsub(/[^A-Za-z0-9._-]/, "_", s); return s }   # as lbl: 64 safe bytes
     NF >= 2 && $1 != "" { m = mb($2); used += m; by[substr($1, 1, 12)] = m }
     END { printf "USED\037%d\n", int(used)
       n = split(ENVIRON["PSL"], L, "\n")
       for (i = 1; i <= n; i++) { if (split(L[i], f, "\t") < 3 || f[3] == "") continue
-        k = (f[2] == "" ? "-" : f[2]) "\037" f[3]; g[k] += by[substr(f[1], 1, 12)] }
+        k = (f[2] == "" ? "-" : lb(f[2])) "\037" lb(f[3]); g[k] += by[substr(f[1], 1, 12)] }
       for (k in g) printf "%s\037%d\n", k, int(g[k]) }')
   STACKS=$(printf '%s\n' "$out" | grep -v "^USED$US" | LC_ALL=C sort)
   if { [ "$OSN" = Darwin ] || case "$os" in *"Docker Desktop"*) true ;; *) false ;; esac; } \
@@ -474,7 +571,7 @@ holder_read() {  # rc 0 → HP HS HPR HW HC HT · 1 no lock · 2 a lock without 
   HT=$(printf '%s\n' "$body" | sed -n 's/^token=//p' | head -n 1)
   return 0
 }
-holder_ident() { if [ -n "$HPR$HW$HC" ]; then printf '%s/%s/%s' "$(clean "$HPR")" "$(clean "$HW")" "$(clean "$HC")"; else printf none; fi; }
+holder_ident() { if [ -n "$HPR$HW$HC" ]; then printf '%s/%s/%s' "$(lbl "$HPR")" "$(lbl "$HW")" "$(safe_cmd "$HC")"; else printf none; fi; }
 # holder_state — 0 no lock · 1 a live holder · 2 a stale lock (STALE_WHY): its pid gone, past resource_hold_max_min,
 # or no readable record a minute on
 holder_state() {
@@ -482,7 +579,7 @@ holder_state() {
   holder_read; r=$?
   [ "$r" = 1 ] && return 0
   if [ "$r" = 2 ]; then old "$G/lock" && { STALE_WHY="it has no holder record"; return 2; }; return 1; fi
-  alive "$HP" || { STALE_WHY="its process $HP is gone"; return 2; }
+  alive "$HP" || { STALE_WHY="its process $(printf '%.20s' "$(clean "$HP")") is gone"; return 2; }
   case "$HS" in ''|*[!0-9]*) STALE_WHY="its holder record is unreadable"; return 2 ;; esac
   [ $(( $(date +%s) - 10#$HS )) -gt $(( HOLDMAX * 60 )) ] && { STALE_WHY="held over $HOLDMAX min"; return 2; }
   return 1
@@ -495,7 +592,7 @@ clear_lock() {
   t2=$(sed -n 's/^token=//p' "$tmp/holder" 2>/dev/null | head -n 1)
   if [ "$t2" != "$HT" ]; then [ -e "$G/lock" ] || mv -- "$tmp" "$G/lock" 2>/dev/null; [ -e "$tmp" ] && rm -rf -- "$tmp"; return 1; fi
   rm -rf -- "$tmp"
-  say "cleared a stale queue holder ($(holder_ident)): $STALE_WHY"
+  say "cleared a stale queue holder ($(holder_ident)): $(clean "$STALE_WHY")"
 }
 next_seq() {
   local i=0 n
@@ -531,7 +628,7 @@ queue_scan() {
       if ! alive "${b#*.}"; then why="its process is gone"; elif old "$f"; then why="it missed its heartbeat for over a minute"; fi
     fi
     if [ -n "$why" ]; then
-      [ -n "${1:-}" ] && { rm -f -- "$f"; say "removed an orphan queue ticket ($b): $why"; }
+      [ -n "${1:-}" ] && { rm -f -- "$f"; say "removed an orphan queue ticket ($(printf '%.40s' "$(clean "$b")")): $why"; }
       continue
     fi
     QN=$((QN + 1)); [ "$f" = "${TICKET:-}" ] && QPOS=$QN
@@ -592,7 +689,7 @@ slot_clear() {
     [ -e "$G/stacks/$1" ] || mv -- "$tmp" "$G/stacks/$1" 2>/dev/null; [ -e "$tmp" ] && rm -rf -- "$tmp"; return 1
   fi
   rm -rf -- "$tmp"
-  say "stack slot $1 ($(clean "$SP")/$(clean "$SO")) has no running labelled container: cleared"
+  say "stack slot $1 ($(lbl "$SP")/$(lbl "$SO")) has no running labelled container: cleared"
 }
 # slot_find — MYSLOT (this worktree's slot) or FREESLOT (a free one, stale ones cleared) or SLOTHELD (the first
 # holder's ident); rc 0 when this run can go ahead
@@ -606,7 +703,7 @@ slot_find() {
       slot_stale "$n" && slot_clear "$n"
     fi
     if [ ! -e "$G/stacks/$n" ] && [ ! -L "$G/stacks/$n" ]; then FREESLOT=$n; return 0; fi
-    [ -n "$SLOTHELD" ] || { slot_read "$n"; SLOTHELD="$(clean "$SP")/$(clean "$SO")/stack slot $n"; }
+    [ -n "$SLOTHELD" ] || { slot_read "$n"; SLOTHELD="$(lbl "$SP")/$(lbl "$SO")/stack slot $n"; }
   done
   return 1
 }
@@ -664,7 +761,7 @@ snapshot() {
   h=null
   holder_state; r=$?
   if [ "$r" = 1 ] && [ -n "$HP" ]; then
-    h="{\"project\":$(js "$HPR"),\"worktree\":$(js "$HW"),\"cmd\":$(js "$HC"),\"since\":$(( now - 10#${HS:-$now} ))}"
+    h="{\"project\":$(js "$(lbl "$HPR")"),\"worktree\":$(js "$(lbl "$HW")"),\"cmd\":$(js "$(safe_cmd "$HC")"),\"since\":$(( now - 10#${HS:-$now} ))}"
   fi
   queue_scan
   j="$j\"queue\":{\"holder\":$h,\"waiters\":$QN},\"slots\":$SLOTS,\"stacks\":["
@@ -673,7 +770,7 @@ snapshot() {
     slot_read "$n" || continue
     case "$SS" in ''|*[!0-9]*) SS=$now ;; esac
     [ "$first" = 1 ] || j="$j,"; first=0
-    j="$j{\"project\":$(js "$SP"),\"owner\":$(js "$SO"),\"since\":$(( now - 10#$SS ))}"
+    j="$j{\"project\":$(js "$(lbl "$SP")"),\"owner\":$(js "$(lbl "$SO")"),\"since\":$(( now - 10#$SS ))}"
   done
   j="$j],\"worktrees\":["; first=1
   if [ -n "$STACKS" ]; then
@@ -713,7 +810,7 @@ cmd_run() {
     esac
   done
   [ $# -gt 0 ] || die 2 "$USAGE"
-  CMDS=$(clean "$*"); CMDS=$(printf '%.120s' "$CMDS")
+  CMDS=$(cmd_words "$@")
   if [ "$GATE_OK" != 1 ]; then
     printf 'ADVISE: the resource gate cannot use its state dir here (%s); this command runs ungated\n' "$STATE_WHY" >&2
     snapshot; "$@"; exit $?
@@ -820,7 +917,7 @@ cmd_status() {
   for n in 1 2 3; do
     [ "$GATE_OK" = 1 ] && slot_read "$n" || continue
     case "$SS" in ''|*[!0-9]*) SS=$now ;; esac
-    printf 'stack: %s %s/%s since %ss\n' "$n" "$(clean "$SP")" "$(clean "$SO")" "$(( now - 10#$SS ))"
+    printf 'stack: %s %s/%s since %ss\n' "$n" "$(lbl "$SP")" "$(lbl "$SO")" "$(( now - 10#$SS ))"
   done
   if [ -n "$STACKS" ]; then
     while IFS="$US" read -r p o m; do

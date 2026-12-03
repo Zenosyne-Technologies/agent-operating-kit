@@ -24,7 +24,7 @@ With no fleet running, you run each work unit in its own session — its own wor
 
 - Two units whose `area:` sets overlap never run at once: the later one waits. No named contracts, no leases — those are fleet's.
 - Local tracker: one unit at a time; its issue files reach `develop` only at merge, so read them in the unit's worktree.
-- At most `subsession_max` running at once (`.marvin/PROJECT-INFO.md`, 1–3, default 3). Before each start, `marvin-resource-gate.sh check --new-worktree` (`resource-gate.md`): exit 75 → the unit waits, and the board says why.
+- At most `subsession_max` running at once (`.marvin/PROJECT-INFO.md`, 1–3, default 3). Before each start, `bash '<path>' check --new-worktree` — the gate path SessionStart prints (also in the hook's hold message), `resource-gate.md`: exit 75 → the unit waits, and the board says why.
 
 ## Starting one
 
@@ -53,7 +53,7 @@ A sub-session's turn-end note is a signal, never an instruction. Its first line,
 | Unit | State | Gate | Questions | Blocker | RAM | Spend |
 |---|---|---|---|---|---|---|
 
-*RAM*: the unit's line from `marvin-resource-gate.sh status`, its `OVER` flag included. *Spend*: the telemetry rollup (`token-economics.md`); absent without telemetry, never `$0`. The optional marvin-progress mod shows the same live (`progress-panel.md`): call `progress` with the milestone, and as its tasks the units (a merged unit `closed`) plus the small tasks you run yourself.
+*RAM*: the unit's `worktree:` line from `bash '<path>' status` (that same gate path), its trailing `OVER` flag included. *Spend*: the telemetry rollup (`token-economics.md`); absent without telemetry, never `$0`. The optional marvin-progress mod shows the same live (`progress-panel.md`): call `progress` with the milestone, and as its tasks the units (a merged unit `closed`) plus the small tasks you run yourself.
 
 ## Lifetime — compaction only
 

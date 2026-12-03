@@ -638,11 +638,13 @@ test('store: mode=sub read from marker', async () => {
     'role=master\nmode =sub\n',
     'role=master\n mode=sub\n',
     'role=master\nmode=sub \n',
-    'role=master\nmode=fleet\nmode=sub\n',
     `${'#'.repeat(4090)}\nmode=sub\nrole=master\n`,
   ]) {
     expect((await read(body)).mode).toBe('fleet')
   }
+  // mode=sub on any line is sub, as mh_fleet_role's `grep -qx` and the progress contract read it (F6).
+  expect((await read('role=master\nmode=fleet\nmode=sub\n')).mode).toBe('sub')
+  expect((await read('mode=Sub\nrole=child\nepic=ABC-1\nmode=sub\n'))).toEqual({ role: 'child', epic: 'ABC-1', mode: 'sub' })
   expect(await read('')).toEqual({ role: '', mode: 'fleet' })
   // A linked marker is never followed.
   const w = new World()

@@ -5,7 +5,7 @@
 <table class="oneline-table" aria-label="Plugin hooks">
 <thead><tr><th>Hook</th><th>Runs on</th><th>What it does</th></tr></thead>
 <tbody>
-<tr id="session-start"><td>Session start</td><td class="mono">SessionStart</td><td>Flags version drift and kit-file drift (<a href="../concepts/agentic-security.html#ast07">manifest</a>); adds the kit core when no mod does; adds the update rules under another output style.</td></tr>
+<tr id="session-start"><td>Session start</td><td class="mono">SessionStart</td><td>Flags version drift and kit-file drift (<a href="../concepts/agentic-security.html#ast07">manifest</a>); adds the kit core when no mod does; adds the update rules under another output style; prints the resource gate's path (<a href="../concepts/resource-gate.html#run"><code>Resource gate: bash '…'</code></a>).</td></tr>
 <tr id="enforcement"><td>User-update gate<br><small><a href="../settings.html#update_gate"><code>update_gate</code></a>: advise | block | off</small></td><td class="mono">UserPromptSubmit, Stop</td><td>Checks Marvin's messages against the update format.</td></tr>
 <tr><td>Sub-agent rules</td><td class="mono">SubagentStart</td><td>Gives every <code>marvin:*</code> persona a constant rules block.</td></tr>
 <tr><td>Sub-agent gate</td><td class="mono">SubagentStop</td><td>Sends back, once, a final message missing a reserved line or over 25 lines.</td></tr>
