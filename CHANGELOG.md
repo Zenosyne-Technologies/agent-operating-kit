@@ -2,6 +2,33 @@
 
 What changed in each Marvin release, newest first, in fixed categories — Action needed is what you must do after upgrading. Ask Marvin "what's new" (`/marvin:whats-new`) for the changes between your project's version and the latest. Full release notes: `docs/release-notes/`.
 
+## [0.50.0] — 2026-12-03
+
+### Added
+- Sub-sessions: a solo orchestrator runs up to three work units (`subsession_max`, 1–3) as sessions in their own worktrees. It reads their doorbell lines (`SUB <KEY> <event>: <line>`), merges each finished unit and cleans up after it. Guides: `sub-sessions.md` (orchestrator) and `sub-session.md` (the unit's session).
+- Resource gate, `scripts/marvin-resource-gate.sh run|check|status|hook`: one machine-wide FIFO queue for heavy runs, a free-memory floor on the host and the Docker VM, stack slots, a per-worktree memory meter and a snapshot for the progress panel. Exit 75 means still queued. It never stops anything. Guide: `resource-gate.md`.
+- A PreToolUse hook holds heavy commands (tests, Docker builds and stacks) that Claude runs outside the gate (`resource_gate: block | advise | off`, default `block`).
+- Settings: `subsession_max`, `resource_gate`, `resource_run_max_pct`, `resource_free_min_pct`, `resource_hold_max_min`, `resource_stack_slots`, `resource_heavy_cmds`, `resource_light_cmds`.
+- SessionStart prints the gate's path (`Resource gate: bash '<path>'`) in Marvin projects.
+- `scripts/test-resource-gate.sh`, the 25th suite, run by CI; `scripts/lib/marvin-shell-split.awk`, the shared word splitter.
+- Docs site: *Sub-sessions* and *Resource gate* concept pages, with sub-session sections on the fleet, marvin-progress and questions-sidebar pages.
+
+### Changed
+- Questions: a sub-session's question can be answered from the orchestrator's sidebar too; the sub-session's own mod picks the answer up.
+- The context hook and the progress contract know `mode=sub` (child and orchestrator texts, the marker mode, the sub-session pane title).
+- The persona scope lets Marvin's sub-agents run the plugin's own gate, and still checks the command the gate runs.
+- The Docker lint also reads a command run through the gate.
+- `mh_frontmatter` reads the whole frontmatter block (up to 200 lines / 16 KiB), so keys past line 40 are read.
+- `/marvin:fleet stop` refuses a sub-session marker and names the mode.
+
+### Security
+- The gate takes its command as argv, never through `eval`. Its numbers are checked as whole digit words before any arithmetic.
+- Records that cross projects keep only the program and its first plain subcommand word, with secret patterns redacted. Names are cut to 64 bytes of `[A-Za-z0-9._-]`. Every Docker call is time-bounded.
+- Recognising the gate only adds checks in the persona scope: the gated command, its here-strings and heredocs, and the gate's stdin are all checked.
+
+### Action needed
+- Run `/marvin:upgrade-agent-os`. Heavy commands are now held unless run through the gate; set `resource_gate: advise` or `off` to soften that. Update marvin-progress to 0.4.0 for the sub-session view.
+
 ## [0.49.0] — 2026-12-02
 
 ### Added

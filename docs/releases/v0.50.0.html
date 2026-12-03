@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="generator" content="marvin build-docs">
+<title>v0.50.0 — Sub-sessions and the resource gate - Marvin</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="../index.html">Marvin</a>
+<a class="gh-link" href="https://github.com/Zenosyne-Technologies/agent-operating-kit">GitHub</a>
+</header>
+<div class="layout">
+<aside class="sidebar">
+<details class="toc">
+<summary>Contents</summary>
+<nav aria-label="Contents">
+<ul class="tree">
+<li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/sub-sessions.html">Sub-sessions</a></li><li><a href="../concepts/resource-gate.html">Resource gate</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li><li><a href="../concepts/agentic-security.html">Agentic security</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li><li><a href="../mods/token-telemetry.html">Token telemetry</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.50.0.html" aria-current="page">v0.50.0</a><ul class="tree__headings"><li><a href="#release-upgrade">Upgrade</a></li><li><a href="#release-changes">Changes</a></li></ul></li><li><a href="../releases/v0.49.0.html">v0.49.0</a></li><li><a href="../releases/v0.48.0.html">v0.48.0</a></li><li><a href="../releases/v0.47.0.html">v0.47.0</a></li><li><a href="../releases/v0.46.1.html">v0.46.1</a></li></ul></li>
+</ul>
+</nav>
+</details>
+</aside>
+<main id="main">
+<h1 id="v0-50-0-sub-sessions-and-the-resource-gate">v0.50.0 — Sub-sessions and the resource gate</h1>
+<p><strong>Consumers:</strong> run <code>/marvin:upgrade-agent-os</code>. Heavy commands are now held unless they run through the gate; set <code>resource_gate: advise</code> or <code>off</code> to soften that. Update marvin-progress to 0.4.0. See <code>upgrades/v0.50.0.md</code>.</p>
+<p><strong>Why.</strong> The architect wanted a solo orchestrator to stop filling its own context with every epic and to hand work units to fresh sessions itself (epic AOS-386). The hard limit is RAM: each worktree can start a full copy of the project, Docker stack included, and parallel stacks have crashed the machine. So sessions may run in parallel only for light work, and heavy runs queue one at a time across the whole machine.</p>
+<p><strong>What changed.</strong></p>
+<ul>
+<li><strong>The gate (AOS-387).</strong> <code>scripts/marvin-resource-gate.sh run|check|status</code> keeps one FIFO queue for heavy runs across every Marvin project on the machine, under <code>~/.marvin/resource-gate/</code>. A run starts only while free memory is at least 15 % on the host and, under Docker Desktop, in its VM. Exit 75 means still queued or held, never a failure. Detached stacks take a stack slot until their <code>down</code>. A meter flags a worktree over 10 % of memory but never holds or stops it. Every reading is written as a snapshot for the progress panel. The gate holds, queues and reports; it never stops anything.</li>
+<li><strong>The hook and the persona scope (AOS-388).</strong> A PreToolUse hook holds tests, Docker builds and stacks run outside the gate (<code>resource_gate: block | advise | off</code>), without echoing the command. The persona scope lets Marvin's sub-agents run the plugin's own gate and still checks what the gate runs. <code>scripts/lib/marvin-shell-split.awk</code> is the Docker lint's splitter, shared.</li>
+<li><strong>Settings (AOS-389).</strong> <code>subsession_max</code> and the <code>resource_*</code> keys in <code>PROJECT-INFO.md</code>, checked by the project-info skill and documented in <code>resource-gate.md</code>.</li>
+<li><strong>Guides (AOS-390).</strong> <code>resource-gate.md</code>, <code>sub-sessions.md</code> (the orchestrator) and <code>sub-session.md</code> (the unit's session), with their cascade lines in the kit core.</li>
+<li><strong>Context hook (AOS-391)</strong> and <strong>progress contract (AOS-393).</strong> <code>mode=sub</code> in the worktree marker gives the child and the orchestrator their own texts, the marker mode and the sub-session pane title.</li>
+<li><strong>Questions (AOS-392).</strong> A sub-session's question can be answered from the orchestrator's sidebar too; the sub-session's own mod picks the answer up, only in the worktree it was answered in.</li>
+<li><strong>marvin-progress 0.4.0 (AOS-394).</strong> The sub-session pane, a RAM column, agents grouped by unit, and units in the band.</li>
+<li><strong>Docs (AOS-395).</strong> <em>Sub-sessions</em> and <em>Resource gate</em> concept pages; sub-session sections on the fleet, marvin-progress and questions-sidebar pages; README rows and rule 8.</li>
+<li><strong>Final fix wave (AOS-386).</strong> SessionStart prints the gate's path; the guides tell callers to give the Bash call <code>timeout: 600000</code> or run it in the background; <code>mh_frontmatter</code> reads the whole frontmatter block; every Docker call is time-bounded; records that cross projects keep only the leading command words; <code>/marvin:fleet stop</code> refuses a sub-session marker.</li>
+</ul>
+<p><strong>Decisions and deviations, flagged for the architect.</strong></p>
+<ul>
+<li><strong>Recognising the gate only adds checks.</strong> Three review rounds each closed a shell-parse route around the persona-scope exemption and each re-review found another. A read-only rethink replaced the exemption with one rule: every <code>marvin-resource-gate.sh run</code> word adds a check of its tail, and the gate path is masked only for confirmed command positions whose count matches its whole-word occurrences. Rare forms are now denied: <code>source … &amp;&amp; bash &lt;gate&gt; run …</code>, nesting past depth 3, <code>su -c</code>, <code>flock -c</code>, <code>script -c</code>.</li>
+<li><strong>The hold message never echoes the command.</strong> It names the gate prefix and says "the same command" (spec note 4).</li>
+<li><strong>No questions nudge.</strong> The sub-session's own mod polls while a question waits, so no cross-session text is sent (spec note 5).</li>
+<li><strong>Open: the sandbox write allow-list.</strong> Whether install should add <code>~/.marvin/resource-gate/</code> to a project sandbox's allow-list (spec call 3) is left to the architect; without it, a sandboxed session's gate only advises.</li>
+</ul>
+<p><strong>Acceptance.</strong></p>
+<ul>
+<li><strong>Documentation (repo rule 10):</strong> README inventory rows for the gate script, its suite, the shared splitter and the three guides; the suite count (25) and list; rule 8 lists "resource gate" in <code>CLAUDE.md</code> and <code>AGENTS.md</code>, byte-identical; the PROJECT-INFO template carries the new keys; the install, upgrade, project-info and fleet skills are updated; the fleet, hooks, home, marvin-progress and questions-sidebar pages are updated and regenerated.</li>
+<li><strong>Site (repo rule 11):</strong> (a) the sub-session flow and the gate each have a concept page with an inline diagram; (b) three screenshots from a real session on the release builds (kit <code>release/0.50.0</code>, marvin-progress <code>release/0.4.0</code>, Claude Code 2.1.332, a scratch install with two sub-sessions): the Sub-sessions pane (<code>subsessions.png</code>), its RAM column with a stack started through the gate (<code>ram-column.png</code>), and a sub-session's question answered by the architect from the orchestrator's Questions pane (<code>subsession-answer.png</code>). Each is cropped to the pane, with no path, account or private content. The layout sketches stay, labelled as sketches.</li>
+<li><strong>Gates on <code>release/0.50.0</code></strong> (Claude Code 2.1.332): all 25 <code>scripts/test-*.sh</code> suites pass twice, normally and with SIGPIPE ignored (<code>trap '' PIPE</code>): persona-scope 2159, resource-gate 472, hook-lib 301, session-hook 228, build-docs 731 checks (733 after the screenshots, re-run in both modes with <code>validate-kit.sh</code>). <code>validate-kit.sh</code>, <code>claude plugin validate .</code> (passed with the pre-existing warning) and <code>claude plugin test .</code> (232 tests) pass. In marvin-progress, <code>claude plugin validate .</code> and <code>claude plugin test .</code> pass (191 tests). No migration script, so <code>mutate-migrations.sh</code> does not apply.</li>
+<li><strong>Scratch install (repo rule 5):</strong> a fresh <code>git init</code> repo with the Local tracker: the placeholder check exits 0; the three guides and both cascade lines are present (kit core 62 lines); <code>npm test</code> in Claude's Bash is denied without echoing it, and passes through <code>run</code> (exit 0); <code>resource_gate: advise</code> turns the denial into context; SessionStart prints the gate line; the persona scope allows a gated <code>npm test</code> and denies a gated <code>tee .claude/settings.json</code>.</li>
+<li><strong>Reviews:</strong> every story had a task review with spec and quality verdicts. AOS-388 took five fix rounds and a rethink (above). The whole-branch review and a separate security review found four important items (frontmatter cut at 40 lines, no gate path for callers, the Bash 2-minute default, unbounded Docker calls) and security items F1–F3 and F6; one fix wave closed them, and a scoped re-review's residuals were fixed and re-checked.</li>
+</ul>
+<p><strong>Follow-ups.</strong></p>
+<ul>
+<li>Filed: AOS-405 (a visual pass of the new pages; the remaining questions-sidebar shots), AOS-406 (the Docker lint onto the shared splitter), AOS-407 (heavy defaults for make, npx jest, vitest, playwright), AOS-408 (forms the persona scope does not parse: <code>su -c</code>, <code>trap</code>, <code>flock -c</code>, <code>script -c</code>, depth past 3, a copied gate, zsh and dash), AOS-409 (security F4, F5, F7), AOS-410 (marvin-progress: RAM staleness, snapshot read race, pane title, marker spaces), AOS-411 (GitHub bare-number keys in the marker), AOS-412 (a stale SessionStart path after auto-update, <code>registry.ts</code> frontmatter bound, a newline in a holder record), AOS-413 (test hardening); Windows advise-only stays with AOS-227.</li>
+<li>Filed: AOS-414, seen in the live shoot: the HELD line calls free memory after the stack reservation "free memory"; <code>/marvin-fleet</code> says "not a fleet master" while the Sub-sessions pane opens; an orchestrator's band can keep counting a question answered from another window's pane until it refreshes.</li>
+</ul>
+<section class="release-block release-block--upgrade">
+<h2 id="release-upgrade">Upgrade</h2>
+<p>Consumer-facing: <strong>sub-sessions and a machine-wide resource gate.</strong> A solo orchestrator can run up to three work units as sub-sessions, and heavy runs (tests, Docker builds and stacks) queue one at a time across the machine with a free-RAM floor. Map: <code>docs</code> site pages <em>Sub-sessions</em> and <em>Resource gate</em>.</p>
+<ul>
+<li>Update the plugin, then run <code>/marvin:upgrade-agent-os</code>. The refresh brings three new guides: <code>.marvin/agents/resource-gate.md</code>, <code>sub-sessions.md</code> and <code>sub-session.md</code>, and adds their lines to <code>.marvin/CLAUDE.marvin.md</code>.</li>
+<li>The gate now <strong>holds</strong> heavy commands that Claude runs outside the queue (<code>resource_gate: block</code> by default). To soften it, set <code>resource_gate: advise</code> or <code>off</code> in <code>.marvin/PROJECT-INFO.md</code>.</li>
+<li>Run heavy commands through the gate: the session-start message prints <code>Resource gate: bash '&lt;path&gt;/marvin-resource-gate.sh'</code>; use <code>bash '&lt;path&gt;' run -- &lt;command&gt;</code> with a Bash timeout of 600000 ms, or in the background. Exit 75 means still queued: run it again.</li>
+<li>With a virtualenv, run <code>bash '&lt;path&gt;' run -- .venv/bin/pytest</code> (or <code>run -- bash -c 'source .venv/bin/activate &amp;&amp; pytest'</code>). The persona scope denies <code>source … &amp;&amp; bash '&lt;path&gt;' run …</code> to Marvin's sub-agents.</li>
+<li>Optional new keys: <code>subsession_max</code> (1–3, default 3) and the <code>resource_*</code> tuning keys documented in <code>resource-gate.md</code>. Absent keys take their defaults.</li>
+<li>Gate state lives in <code>~/.marvin/resource-gate/</code>. Under a sandbox that blocks writes there, the gate only advises.</li>
+<li>Update marvin-progress to 0.4.0 for the sub-session pane, the RAM column and units in the band.</li>
+<li>No migration script.</li>
+</ul>
+</section>
+<section class="release-block release-block--changes">
+<h2 id="release-changes">Changes</h2>
+<h3 id="changes-added">Added</h3>
+<ul>
+<li>Sub-sessions: a solo orchestrator runs up to three work units (<code>subsession_max</code>, 1–3) as sessions in their own worktrees. It reads their doorbell lines (<code>SUB &lt;KEY&gt; &lt;event&gt;: &lt;line&gt;</code>), merges each finished unit and cleans up after it. Guides: <code>sub-sessions.md</code> (orchestrator) and <code>sub-session.md</code> (the unit's session).</li>
+<li>Resource gate, <code>scripts/marvin-resource-gate.sh run|check|status|hook</code>: one machine-wide FIFO queue for heavy runs, a free-memory floor on the host and the Docker VM, stack slots, a per-worktree memory meter and a snapshot for the progress panel. Exit 75 means still queued. It never stops anything. Guide: <code>resource-gate.md</code>.</li>
+<li>A PreToolUse hook holds heavy commands (tests, Docker builds and stacks) that Claude runs outside the gate (<code>resource_gate: block | advise | off</code>, default <code>block</code>).</li>
+<li>Settings: <code>subsession_max</code>, <code>resource_gate</code>, <code>resource_run_max_pct</code>, <code>resource_free_min_pct</code>, <code>resource_hold_max_min</code>, <code>resource_stack_slots</code>, <code>resource_heavy_cmds</code>, <code>resource_light_cmds</code>.</li>
+<li>SessionStart prints the gate's path (<code>Resource gate: bash '&lt;path&gt;'</code>) in Marvin projects.</li>
+<li><code>scripts/test-resource-gate.sh</code>, the 25th suite, run by CI; <code>scripts/lib/marvin-shell-split.awk</code>, the shared word splitter.</li>
+<li>Docs site: <em>Sub-sessions</em> and <em>Resource gate</em> concept pages, with sub-session sections on the fleet, marvin-progress and questions-sidebar pages.</li>
+</ul>
+<h3 id="changes-changed">Changed</h3>
+<ul>
+<li>Questions: a sub-session's question can be answered from the orchestrator's sidebar too; the sub-session's own mod picks the answer up.</li>
+<li>The context hook and the progress contract know <code>mode=sub</code> (child and orchestrator texts, the marker mode, the sub-session pane title).</li>
+<li>The persona scope lets Marvin's sub-agents run the plugin's own gate, and still checks the command the gate runs.</li>
+<li>The Docker lint also reads a command run through the gate.</li>
+<li><code>mh_frontmatter</code> reads the whole frontmatter block (up to 200 lines / 16 KiB), so keys past line 40 are read.</li>
+<li><code>/marvin:fleet stop</code> refuses a sub-session marker and names the mode.</li>
+</ul>
+<h3 id="changes-security">Security</h3>
+<ul>
+<li>The gate takes its command as argv, never through <code>eval</code>. Its numbers are checked as whole digit words before any arithmetic.</li>
+<li>Records that cross projects keep only the program and its first plain subcommand word, with secret patterns redacted. Names are cut to 64 bytes of <code>[A-Za-z0-9._-]</code>. Every Docker call is time-bounded.</li>
+<li>Recognising the gate only adds checks in the persona scope: the gated command, its here-strings and heredocs, and the gate's stdin are all checked.</li>
+</ul>
+<h3 id="changes-action-needed">Action needed</h3>
+<ul>
+<li>Run <code>/marvin:upgrade-agent-os</code>. Heavy commands are now held unless run through the gate; set <code>resource_gate: advise</code> or <code>off</code> to soften that. Update marvin-progress to 0.4.0 for the sub-session view.</li>
+</ul>
+</section>
+
+</main>
+</div>
+<footer class="site-footer"><p>Marvin, the Agentic Operating System.</p></footer>
+<script src="../assets/site.js" defer></script>
+</body>
+</html>
