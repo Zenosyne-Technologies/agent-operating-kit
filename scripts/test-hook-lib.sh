@@ -257,6 +257,18 @@ mkrepo "$WORK/f4"; printf 'role=admiral\nepic=ABC-12\n' > "$(gdir "$WORK/f4")/ma
 fleet "$WORK/f4"; rc 0; eq "||"
 : > "$(gdir "$WORK/f4")/marvin-fleet"; fleet "$WORK/f4"; rc 0; eq "||"
 
+hd "S1 mode: sub line sets MH_FLEET_MODE=sub; absent, or any other spelling, is fleet; no role is empty"
+fmode() { OUT=$( ( . "$LIBUSE"; mh_fleet_role "$1" >/dev/null; printf '%s|%s' "$MH_FLEET_ROLE" "$MH_FLEET_MODE" ) 2>&1 ); }
+mkrepo "$WORK/s1"; printf 'role=child\nepic=ABC-12\nmode=sub\n' > "$(gdir "$WORK/s1")/marvin-fleet"
+fmode "$WORK/s1"; eq "child|sub"
+printf 'role=master\nmode=sub\n' > "$(gdir "$WORK/s1")/marvin-fleet"; fmode "$WORK/s1"; eq "master|sub"
+printf 'role=child\nepic=ABC-12\n' > "$(gdir "$WORK/s1")/marvin-fleet"; fmode "$WORK/s1"; eq "child|fleet"
+printf 'role=child\nmode=Sub\n' > "$(gdir "$WORK/s1")/marvin-fleet"; fmode "$WORK/s1"; eq "child|fleet"
+printf 'role=child\nmode = sub\n' > "$(gdir "$WORK/s1")/marvin-fleet"; fmode "$WORK/s1"; eq "child|fleet"
+printf 'mode=sub\n' > "$(gdir "$WORK/s1")/marvin-fleet"; fmode "$WORK/s1"; eq "|"
+printf 'role=child\nmode=sub\n' > "$(gdir "$WORK/s1")/marvin-fleet"
+OUT=$( ( . "$LIBUSE"; mh_fleet_role "$WORK/s1" >/dev/null; mh_fleet_role "$WORK/f2" >/dev/null; printf '%s|%s' "$MH_FLEET_ROLE" "$MH_FLEET_MODE" ) 2>&1 ); eq "|"
+
 hd "F1c every malformed epic key leaves the child role with no epic — one repo per input"
 _n=0; for _e in 'ABC' 'ABC-' '-12' '1ABC-12' 'ABC-12 x' 'AB_C-12' 'ABC-1-2' ''; do
   _n=$((_n+1)); mkrepo "$WORK/f1c$_n"; printf 'role=child\nepic=%s\n' "$_e" > "$(gdir "$WORK/f1c$_n")/marvin-fleet"
@@ -413,7 +425,7 @@ f_fpct()  { fprobe "fleet_restart_max_pct: 100"; }
 hd "ML7 symlink guard on the fleet marker removed — F3 must catch it"
 mutlib fsym '  [ ! -L "$mk" ] && [ -f "$mk" ] || return 0' '  [ -f "$mk" ] || return 0' f_fsym
 hd "ML8 role allow-list opened to any value — F4 must catch it"
-mutlib frole '    master) MH_FLEET_ROLE=master; echo master ;;' '    ?*) MH_FLEET_ROLE=$role; echo "$role" ;;' f_frole
+mutlib frole '    master) MH_FLEET_ROLE=master; MH_FLEET_MODE=$mode; echo master ;;' '    ?*) MH_FLEET_ROLE=$role; echo "$role" ;;' f_frole
 f_fnogit() { fleet "$WORK/f5"; }
 f_fnomk()  { fleet "$WORK/f2"; }
 f_fvar()   { printf 'role=child\nepic=ABC-12\n' > "$(gdir "$WORK/f1")/marvin-fleet"; fleet "$WORK/f1"; }
@@ -423,9 +435,12 @@ mutlib fnogit '  gd=$(git -C "$root" rev-parse --git-dir 2>/dev/null) || return 
 hd "ML12 no-marker guard returns 1 — F2 rc must catch it"
 mutlib fnomk '  [ ! -L "$mk" ] && [ -f "$mk" ] || return 0' '  [ ! -L "$mk" ] && [ -f "$mk" ] || return 1' f_fnomk
 hd "ML13 MH_FLEET_ROLE no longer set for a child — F1 must catch it"
-mutlib fvar '      MH_FLEET_ROLE=child; echo child ;;' '      echo child ;;' f_fvar
+mutlib fvar '      MH_FLEET_ROLE=child; MH_FLEET_MODE=$mode; echo child ;;' '      echo child ;;' f_fvar
 hd "ML14 globals no longer reset per call — F2b must catch it"
-mutlib freset '  MH_FLEET_ROLE=; MH_FLEET_EPIC=' '  :' f_freset
+mutlib freset '  MH_FLEET_ROLE=; MH_FLEET_EPIC=; MH_FLEET_MODE=' '  :' f_freset
+f_fmode() { printf 'role=child\nmode = sub\n' > "$(gdir "$WORK/s1")/marvin-fleet"; fmode "$WORK/s1"; }
+hd "ML15 mode=sub match loosened (spaces, case) — S1 must catch it"
+mutlib fmode "  mode=fleet; printf '%s\\n' \"\$body\" | grep -qx 'mode=sub' && mode=sub" "  mode=fleet; printf '%s\\n' \"\$body\" | grep -qiE 'mode *= *sub' && mode=sub" f_fmode
 hd "ML9 epic key shape check removed — F1 must catch it"
 mutlib fepic "      if printf '%s' \"\$epic\" | grep -Eq '^[A-Za-z][A-Za-z0-9]*-[0-9]+\$'; then MH_FLEET_EPIC=\$epic; fi" '      MH_FLEET_EPIC=$epic' f_fepic
 hd "ML10 restart-percentage upper bound removed — S2 must catch it"
