@@ -242,6 +242,9 @@ templates/
     session-recovery.md            the session's worktree vanished mid-task — recreate from its branch, re-check the branch, confirm run state in the project, never mark, report
     fleet.md                       fleet master — program plan and decision log, leases, starting and locking a child, doorbells and the board, the receiving half of every routed event, epic merges, successors
     fleet-child.md                 fleet child — the doorbell line, the sending half of every routed event, relay verification, shared files, the compaction budget, the epic merge gate
+    sub-sessions.md                sub-session orchestrator — when the mode applies, units and keys, concurrency, starting a unit, the run sheet, the receiving half of every doorbell event, merge and clean-up, the board, compaction only
+    sub-session.md                 sub-session — one unit's session: the SUB doorbell, the sending half of every event, questions answered from either sidebar, the budget and unit merge gate (cited from fleet-child.md)
+    resource-gate.md               machine-wide gate for heavy runs — what counts as heavy, run/check/status, exit 75 as a wait, stack slots held until down, the free-memory floor vs the 10 % flag, its settings
     tidying.md                     Docker labels, naming, who removes what and when, the backstop sweep, binary logging off for throwaway databases
     user-updates.md                orchestrator-to-user message formats — emoji legend, shipped table, issue callout, Next / Open questions tail
     session-names.md               session titles — identity by role, the live state prefix and its precedence, the stage list, rename-on-change, the fleet's sidebar group, the silent fallback
