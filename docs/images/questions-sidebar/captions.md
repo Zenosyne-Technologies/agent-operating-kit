@@ -1,0 +1,1 @@
+- subsession-answer.png: A sub-session's question answered from the orchestrator's Questions pane (marvin v0.50.0); the sub-session's own mod picks the answer up.
