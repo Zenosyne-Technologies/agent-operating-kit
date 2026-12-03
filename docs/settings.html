@@ -49,6 +49,8 @@
 <tr id="fleet_max_children"><td><code>fleet_max_children</code> <span class="badge badge--optional">optional</span></td><td><code>3</code></td><td>Optional overrides for fleet (1–9).</td></tr>
 <tr id="fleet_max_compactions"><td><code>fleet_max_compactions</code> <span class="badge badge--optional">optional</span></td><td><code>3</code></td><td>Optional overrides for fleet (0–9).</td></tr>
 <tr id="fleet_restart_max_pct"><td><code>fleet_restart_max_pct</code> <span class="badge badge--optional">optional</span></td><td><code>33</code></td><td>Optional overrides for fleet (1–99).</td></tr>
+<tr id="subsession_max"><td><code>subsession_max</code> <span class="badge badge--optional">optional</span></td><td><code>3</code></td><td>Caps the sub-sessions (1–3, default 3).</td></tr>
+<tr id="resource_gate"><td><code>resource_gate</code> <span class="badge badge--optional">optional</span></td><td><code>block</code></td><td>Sets the machine-wide RAM gate, which also documents the tuning keys <code>resource_run_max_pct</code>, <code>resource_free_min_pct</code>, <code>resource_hold_max_min</code>, <code>resource_stack_slots</code>, <code>resource_heavy_cmds</code>, <code>resource_light_cmds</code> (<code>block</code> | <code>advise</code> | <code>off</code>).</td></tr>
 </tbody>
 </table>
 <h2 id="install">Set at install</h2>

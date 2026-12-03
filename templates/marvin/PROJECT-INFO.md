@@ -30,12 +30,13 @@ codex_lanes: []
 codex_evidence: claude
 security_rules: {{SECURITY_RULES}}
 plugin_autoupdate: {{PLUGIN_AUTOUPDATE}}
-# Optional: overrides the window the context ladder measures (.marvin/agents/session-budget.md)
+# Optional overrides: session-budget.md, fleet.md, sub-sessions.md, resource-gate.md
 # context_window_ktokens: 1000
-# Optional: fleet overrides (.marvin/agents/fleet.md, fleet-child.md)
 # fleet_max_children: 3
 # fleet_max_compactions: 3
 # fleet_restart_max_pct: 33
+# subsession_max: 3
+# resource_gate: block
 kit_version: {{KIT_VERSION}}
 label_syntax_version: {{LABEL_SYNTAX_VERSION}}
 ---
@@ -47,7 +48,7 @@ Meta overview for foreign agents, agentic OS frameworks, and reporting tools. Th
 - Repository layout: {{MONOREPO_OR_SINGLE + one-line top-level map}}
 - Hierarchy details, virtual milestones, severity/size native mappings: `.marvin/agents/tracker-config.md`
 - `screens_guide` points into the UI screen catalog (`.docs/handbooks/developer/screens/index.md` by default) — the declared surface source design/visual review resolves against; `visual_validation` sets when that review runs (`per-task` | `milestone` | `off`); `model_profile` picks the model set the tiers run (`opus` | `fable`; absent reads as the `opus` profile, any other value is a must-act finding) — `.marvin/agents/model-profile.md`; to switch, edit it and run `/marvin:upgrade-agent-os`
-- `update_gate` sets the user-update format check (`advise` | `block` | `off`, `.marvin/agents/user-updates.md` *Enforcement*); `context_window_ktokens`, `session_soft_ktokens` and `session_hard_ktokens` are optional overrides for `.marvin/agents/session-budget.md`; `fleet_max_children` (1–9), `fleet_max_compactions` (0–9) and `fleet_restart_max_pct` (1–99) are optional overrides for `.marvin/agents/fleet.md` / `fleet-child.md`
+- `update_gate` sets the user-update format check (`advise` | `block` | `off`, `.marvin/agents/user-updates.md` *Enforcement*); `context_window_ktokens`, `session_soft_ktokens` and `session_hard_ktokens` are optional overrides for `.marvin/agents/session-budget.md`; `fleet_max_children` (1–9), `fleet_max_compactions` (0–9) and `fleet_restart_max_pct` (1–99) are optional overrides for `.marvin/agents/fleet.md` / `fleet-child.md`; `subsession_max` (1–3, default 3) caps the sub-sessions (`.marvin/agents/sub-sessions.md`); `resource_gate` (`block` | `advise` | `off`; absent, empty or unknown = `block`) sets the machine-wide RAM gate — `.marvin/agents/resource-gate.md`, which also documents the tuning keys `resource_run_max_pct`, `resource_free_min_pct`, `resource_hold_max_min`, `resource_stack_slots`, `resource_heavy_cmds`, `resource_light_cmds`
 - `ticket_lint` sets the tracker-write label check (`block` | `advise` | `off`; absent or empty = `advise`; an unknown value = `block`) — `.marvin/agents/ticket-filing.md`
 - `worktree_sweep` sets the automatic worktree sweep (`on` | `check` | `off`; absent or invalid = `check`, which reports what it would remove and removes nothing) — `.marvin/agents/worktrees.md`
 - `docker_lint` sets the Docker-label check (`advise` | `off`; absent or invalid = `advise`; `off` silences it) — `.marvin/agents/tidying.md`
