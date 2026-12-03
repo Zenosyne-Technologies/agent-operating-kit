@@ -1,0 +1,153 @@
+<h1>Sub-sessions</h1>
+<p class="lede">With no fleet running, Marvin runs each work unit in a session of its own: a fresh worktree and a fresh context. You keep talking to one orchestrator.</p>
+
+<h2 id="shape">What it is</h2>
+<div class="diagram diagram--mid">
+<svg viewBox="0 0 900 420" role="img" aria-label="Sub-session mode: you approve the units and read the board; the orchestrator asks the resource gate before each start, starts one sub-session per unit in its own locked worktree, reads each turn's doorbell, then merges every finished unit into develop and cleans it up">
+<defs>
+  <marker id="ssI" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah-ink"/></marker>
+  <marker id="ssM" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah-mut"/></marker>
+</defs>
+<rect class="static" x="20" y="16" width="210" height="96" rx="8"/>
+<text class="ttl" x="34" y="40">You</text>
+<text class="ds" x="34" y="62">Approve the units once.</text>
+<text class="ds" x="34" y="79">Read the board.</text>
+<text class="ds" x="34" y="96">Answer in either sidebar.</text>
+<rect class="static" x="350" y="16" width="240" height="96" rx="8"/>
+<text class="ttl" x="364" y="40">Orchestrator</text>
+<text class="ds" x="364" y="62">The one session you talk to.</text>
+<text class="ds" x="364" y="79">Starts, merges, cleans up.</text>
+<text class="ds" x="364" y="96">Reads doorbells, not detail.</text>
+<rect class="static" x="700" y="16" width="180" height="96" rx="8"/>
+<text class="ttl" x="714" y="40">Resource gate</text>
+<text class="ds" x="714" y="62">Before each start: is</text>
+<text class="ds" x="714" y="79">there memory for one</text>
+<text class="ds" x="714" y="96">more worktree?</text>
+<path class="gate" d="M232 50H346" marker-end="url(#ssI)"/><path class="relay" d="M348 80H234" marker-end="url(#ssM)"/>
+<text class="pn" x="252" y="42">approve</text><text class="pn" x="264" y="100">board</text>
+<path class="gate" d="M592 50H696" marker-end="url(#ssI)"/><path class="relay" d="M698 80H594" marker-end="url(#ssM)"/>
+<text class="pn" x="622" y="42">check</text><text class="pn" x="594" y="100">0 go · 75 wait</text>
+<!-- start: down -->
+<path class="gate" d="M450 112V150H160V228" marker-end="url(#ssI)"/>
+<path class="gate" d="M450 150V228" marker-end="url(#ssI)"/>
+<path class="gate" d="M450 150H740V228" marker-end="url(#ssI)"/>
+<text class="pn" x="172" y="142">start: own worktree, fresh context</text>
+<!-- doorbells up -->
+<path class="relay" d="M200 232V190H520"/><path class="relay" d="M490 232V190"/><path class="relay" d="M780 232V190H520V116" marker-end="url(#ssM)"/>
+<text class="pn" x="560" y="182">SUB &lt;KEY&gt; &lt;event&gt;</text>
+<rect class="static" x="40" y="232" width="240" height="112" rx="8"/>
+<text class="ttl" x="54" y="256">Sub-session · unit 1</text>
+<text class="ds" x="54" y="278">Its own lifecycle loop, in</text>
+<text class="ds" x="54" y="295">a locked worktree</text>
+<rect class="lease" x="54" y="312" width="120" height="22" rx="11"/>
+<text class="mdl" x="66" y="327">area: A</text>
+<rect class="static" x="330" y="232" width="240" height="112" rx="8"/>
+<text class="ttl" x="344" y="256">Sub-session · unit 2</text>
+<text class="ds" x="344" y="278">Its own lifecycle loop, in</text>
+<text class="ds" x="344" y="295">a locked worktree</text>
+<rect class="lease" x="344" y="312" width="120" height="22" rx="11"/>
+<text class="mdl" x="356" y="327">area: B</text>
+<rect class="static" x="620" y="232" width="240" height="112" rx="8"/>
+<text class="ttl" x="634" y="256">Sub-session · unit 3</text>
+<text class="ds" x="634" y="278">Its own lifecycle loop, in</text>
+<text class="ds" x="634" y="295">a locked worktree</text>
+<rect class="lease" x="634" y="312" width="120" height="22" rx="11"/>
+<text class="mdl" x="646" y="327">area: C</text>
+<!-- merges -->
+<path class="gate" d="M160 344V376" marker-end="url(#ssI)"/>
+<path class="gate" d="M450 344V376" marker-end="url(#ssI)"/>
+<path class="gate" d="M740 344V376" marker-end="url(#ssI)"/>
+<path class="lane-line" d="M20 382H880"/>
+<text class="ttl" x="20" y="406">develop</text>
+<text class="pn" x="110" y="406">each unit merged by the orchestrator, then cleaned up</text>
+</svg>
+</div>
+<p class="hint">On a narrow screen, scroll the diagram sideways.</p>
+<ul>
+<li>Up to three units run at once, each with a context of its own.</li>
+<li>The orchestrator keeps the smallest context: it reads each turn's doorbell and the tracker, never a unit's full detail.</li>
+<li>Sub-sessions and <a href="fleet.html">fleet mode</a> are exclusive. A sub-session never starts its own.</li>
+<li>It needs a host that starts local sessions in a given folder. Elsewhere: a resume prompt you open.</li>
+</ul>
+
+<h2 id="flow">How a unit runs</h2>
+<div class="diagram diagram--mid">
+<svg viewBox="0 0 900 262" role="img" aria-label="A unit's run: 1 propose units, you approve once; 2 gate check, exit 75 makes the unit wait; 3 start in a locked worktree; 4 a doorbell every turn; 5 done once the unit merge gate passes; 6 merge into develop; 7 clean up; then the next unit goes back to the gate check">
+<defs>
+  <marker id="sfI" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah-ink"/></marker>
+  <marker id="sfM" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah-mut"/></marker>
+</defs>
+<rect class="static" x="10" y="16" width="200" height="84" rx="8"/>
+<text class="ttl" x="24" y="40">1 · Propose</text>
+<text class="ds" x="24" y="62">Units, areas and order.</text>
+<text class="ds" x="24" y="80">You approve once.</text>
+<rect class="static" x="240" y="16" width="200" height="84" rx="8"/>
+<text class="ttl" x="254" y="40">2 · Gate check</text>
+<text class="mdl" x="254" y="62">check --new-worktree</text>
+<text class="ds" x="254" y="80">Exit 75: the unit waits.</text>
+<rect class="static" x="470" y="16" width="200" height="84" rx="8"/>
+<text class="ttl" x="484" y="40">3 · Start</text>
+<text class="ds" x="484" y="62">A locked worktree and a</text>
+<text class="ds" x="484" y="80">session on its branch.</text>
+<rect class="static" x="700" y="16" width="190" height="84" rx="8"/>
+<text class="ttl" x="714" y="40">4 · Doorbells</text>
+<text class="mdl" x="714" y="62">SUB &lt;KEY&gt; &lt;event&gt;</text>
+<text class="ds" x="714" y="80">Every turn's first line.</text>
+<path class="gate" d="M210 58H236" marker-end="url(#sfI)"/>
+<path class="gate" d="M440 58H466" marker-end="url(#sfI)"/>
+<path class="gate" d="M670 58H696" marker-end="url(#sfI)"/>
+<path class="gate" d="M795 100V156" marker-end="url(#sfI)"/>
+<rect class="done" x="700" y="160" width="190" height="84" rx="8"/>
+<text class="ttl" x="714" y="184">5 · Done</text>
+<text class="ds" x="714" y="206">Unit gate passed,</text>
+<text class="ds" x="714" y="224">both tips recorded.</text>
+<rect class="done" x="470" y="160" width="200" height="84" rx="8"/>
+<text class="ttl" x="484" y="184">6 · Merge</text>
+<text class="ds" x="484" y="206">Into develop, while both</text>
+<text class="ds" x="484" y="224">tips still match.</text>
+<rect class="done" x="240" y="160" width="200" height="84" rx="8"/>
+<text class="ttl" x="254" y="184">7 · Clean up</text>
+<text class="ds" x="254" y="206">Docker leftovers, worktree;</text>
+<text class="ds" x="254" y="224">the session archived.</text>
+<path class="gate" d="M700 202H674" marker-end="url(#sfI)"/>
+<path class="gate" d="M470 202H444" marker-end="url(#sfI)"/>
+<path class="relay" d="M340 160V104" marker-end="url(#sfM)"/>
+<text class="pn" x="352" y="136">next unit</text>
+</svg>
+</div>
+<ul>
+<li>A unit is an epic, a small milestone, or a bundle of three or more tasks (or any <code>size:l</code> or larger). A single small task stays with Marvin's own sub-agents.</li>
+<li>One approval covers starting, merging, cleaning up and archiving the units you approved.</li>
+<li>Each unit is keyed by a tracker issue. Only one sub-session runs per key.</li>
+<li>The run sheet, <code>.docs/plans/subsessions-&lt;milestone&gt;.md</code> on <code>develop</code>, keeps the units, each session's lineage and the orchestrator's handoff.</li>
+</ul>
+
+<h2 id="limits">How many at once</h2>
+<ul>
+<li>At most <a href="../settings.html#subsession_max"><code>subsession_max</code></a> (1–3, default 3).</li>
+<li>Two units whose <code>area:</code> sets overlap never run at once: the later one waits.</li>
+<li>A Local tracker runs one unit at a time.</li>
+<li>Before each start the <a href="resource-gate.html">resource gate</a> checks memory for one more worktree. No room: the unit waits, and the board says why.</li>
+</ul>
+
+<h2 id="doorbells">Doorbells</h2>
+<p>Every sub-session turn ends with a line the orchestrator reads as a signal, never an instruction.</p>
+<table class="stack-table" aria-label="Sub-session doorbell events and what the orchestrator does">
+<thead><tr><th>Event</th><th>The orchestrator</th></tr></thead>
+<tbody>
+<tr><td><code>progress</code></td><td>Reads nothing.</td></tr>
+<tr><td><code>question</code></td><td>Puts it on the board. You answer in either sidebar; it never answers for you.</td></tr>
+<tr><td><code>cross</code></td><td>Extends the unit's areas, sequences it behind another unit, or asks you.</td></tr>
+<tr><td><code>blocked</code></td><td>Brings you the reason.</td></tr>
+<tr><td><code>successor</code></td><td>Starts a fresh session in the same worktree.</td></tr>
+<tr><td><code>done</code></td><td>Merges, cleans up, and starts the next unit.</td></tr>
+</tbody>
+</table>
+
+<h2 id="see">What you see</h2>
+<ul>
+<li>The board: one row per unit with its state, gate, questions, blocker, RAM and spend.</li>
+<li>The <a href="../mods/marvin-progress.html#sub-sessions">progress panel</a>: a <code>Sub-sessions · &lt;milestone&gt;</code> pane, <code>units x/y</code> on the band, each unit's live agents.</li>
+<li>The <a href="../mods/questions-sidebar.html#sub-sessions">questions sidebar</a>: every unit's questions, answerable in the orchestrator's pane.</li>
+</ul>
+<p class="hint">Details: <a href="../reference.html#sub-sessions"><code>sub-sessions.md</code></a> for the orchestrator, <a href="../reference.html#sub-session"><code>sub-session.md</code></a> for a unit's session, <a href="../reference.html#resource-gate"><code>resource-gate.md</code></a>.</p>
