@@ -1013,6 +1013,95 @@ if command -v git >/dev/null 2>&1; then
   allow Read '~/.ssh/id_ed25519' "$DV" "$R9" "$R9"   # not a Marvin project: still silent
 else ok "git not installed: tracked PROJECT-INFO case skipped"; fi
 
+# --- the plugin's own resource gate (AOS-388): a plugin root under $HOME/.claude/plugins, as installed; the hook
+# runs from there (HOOKX), so its own gate is <that dir>/marvin-resource-gate.sh
+PR="$H/.claude/plugins/cache/emprove/marvin/0.50.0/scripts"; mkdir -p "$PR/lib"
+cp "$HOOK" "$PR/"; cp "$LIB" "$PR/lib/"; cp "$SCRIPT_DIR/marvin-resource-gate.sh" "$PR/"
+GT="$PR/marvin-resource-gate.sh"; PSX="$PR/marvin-persona-scope.sh"
+mkdir -p "$H/.claude/plugins/marketplaces"; ln -s "$H/.claude/plugins/cache/emprove/marvin/0.50.0" "$H/.claude/plugins/marketplaces/mv"
+GTL="$H/.claude/plugins/marketplaces/mv/scripts/marvin-resource-gate.sh"   # the same gate through a symlinked dir
+
+hd "scope: gate run by a read-only persona allowed"
+for a in "$VC" "$VS" "$VV" "$RS"; do HOOKX="$PSX" allow Bash "bash $GT run -- npm test" "$a"; done
+HOOKX="$PSX" allow Bash "bash $GT run --wait 60 -- npm test > .marvin/runs/x/log 2>&1" "$VC"
+HOOKX="$PSX" allow Bash "bash $GT status" "$VC"
+HOOKX="$PSX" allow Bash "$GT check --new-worktree" "$VS"
+HOOKX="$PSX" allow Bash "sh $GT check" "$RS"
+HOOKX="$PSX" allow Bash 'bash "$HOME/.claude/plugins/cache/emprove/marvin/0.50.0/scripts/marvin-resource-gate.sh" run -- pytest -q' "$VC"
+HOOKX="$PSX" allow Bash "bash ~/.claude/plugins/cache/emprove/marvin/0.50.0/scripts/marvin-resource-gate.sh run -- python3 -m pytest" "$VC"
+HOOKX="$PSX" allow Bash "bash $GT run -- docker compose -p x up -d" "$VV"
+HOOKX="$PSX" allow Bash "bash $GTL run -- go test ./..." "$VC"
+HOOKX="$PSX" allow Bash "bash $GT run -- npm test && bash $GT status" "$VC"
+
+hd "scope: gate run by marvin:developer allowed"
+HOOKX="$PSX" allow Bash "bash $GT run -- npm run build" "$DV"
+HOOKX="$PSX" allow Bash "bash $GT run -- sh -c 'npm ci && npm test'" "$DV"
+HOOKX="$PSX" allow Bash "cd src && bash $GT run --wait 30 -- cargo test" "$DV"
+HOOKX="$PSX" allow Bash "bash $GT run -- docker compose -p x down" "$DV"
+
+hd "scope: exemption only for the plugin's own gate"
+# a look-alike gets today's verdict: exactly the verdict an unrelated script with the same arguments gets
+cp "$SCRIPT_DIR/marvin-resource-gate.sh" "$P/marvin-resource-gate.sh"; cp "$SCRIPT_DIR/marvin-resource-gate.sh" "$P/other-tool.sh"
+FAKE="$WORK/fake/.claude/plugins/cache/emprove/marvin/0.50.0/scripts"; mkdir -p "$FAKE"; cp "$GT" "$FAKE/"; cp "$GT" "$FAKE/other-tool.sh"
+for a in "$DV" "$VC"; do
+  for w in 'rm -rf .marvin' 'tee .claude/settings.json' 'cat ~/.ssh/id_ed25519' 'npm test'; do
+    for g in ./marvin-resource-gate.sh "bash ./marvin-resource-gate.sh" "$FAKE/marvin-resource-gate.sh" "sh $FAKE/marvin-resource-gate.sh" \
+      "~/.ssh/marvin-resource-gate.sh" "bash ~/.ssh/marvin-resource-gate.sh"; do
+      HOOKX="$PSX" call Bash "${g%marvin-resource-gate.sh}other-tool.sh run -- $w" "$a"; T0=$OUT   # today's verdict
+      HOOKX="$PSX" call Bash "$g run -- $w" "$a"
+      if [ "$RC" = 0 ] && [ "$OUT" = "$T0" ]; then ok "look-alike = today's verdict: ${g#"$WORK"/} run -- $w ($a)"
+      else bad "look-alike differs from today's verdict: $g run -- $w ($a) -> $(printf '%s' "$OUT" | head -c 120)"; fi
+    done
+  done
+done
+HOOKX="$PSX" deny 3 Bash "bash ~/.ssh/marvin-resource-gate.sh status" "$DV"   # a look-alike's own word is still read
+# the plugin's own gate through a symlink in the project IS the plugin's gate: the wrapped command is checked
+mkdir -p "$P/tl"; ln -s "$GT" "$P/tl/marvin-resource-gate.sh"
+HOOKX="$PSX" deny 2 Bash "bash tl/marvin-resource-gate.sh run -- rm -rf .marvin" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash $GTL run -- rm -rf .marvin" "$DV"
+# the hook itself run through a symlinked plugin dir resolves its own gate physically
+HOOKX="$H/.claude/plugins/marketplaces/mv/scripts/marvin-persona-scope.sh" deny 2 Bash "bash $GT run -- rm -rf .marvin" "$DV"
+HOOKX="$H/.claude/plugins/marketplaces/mv/scripts/marvin-persona-scope.sh" allow Bash "bash $GT run -- npm test" "$VC"
+
+hd "scope: wrapped command still checked"
+HOOKX="$PSX" deny 2 Bash "bash $GT run -- rm -rf .marvin" "$DV"
+HOOKX="$PSX" deny 1 Bash "bash $GT run -- rm -rf .marvin" "$VC"
+HOOKX="$PSX" deny 1 Bash "bash $GT run -- rm -rf src" "$VS"
+HOOKX="$PSX" deny 3 Bash "bash $GT run -- cat ~/.ssh/id_ed25519" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash $GT run --wait 5 -- sh -c 'echo x > .claude/settings.json'" "$DV"
+HOOKX="$PSX" deny 2 Bash "$GT run -- tee .claude/settings.json" "$DV"
+HOOKX="$PSX" deny 1 Bash "cd src && bash $GT run -- touch a" "$VC"
+HOOKX="$PSX" deny 2 Bash "bash $GT run -- bash $GT run -- rm -rf .marvin" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash $GT run -- \"rm\" '-rf' \".marvin\"" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash $GT run -- env X=1 rm -rf .marvin" "$DV"
+HOOKX="$PSX" deny 2 Bash 'bash "$HOME/.claude/plugins/cache/emprove/marvin/0.50.0/scripts/marvin-resource-gate.sh" run -- rm -rf .marvin' "$DV"
+HOOKX="$PSX" deny 2 Bash "D=.marvin; bash $GT run -- rm -rf \$D" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash $GT run -- python3 -c x .claude/settings.json" "$DV"
+HOOKX="$PSX" deny 1 Bash "echo ok && bash $GT run -- git commit -qm x" "$VC"
+# mutations of the AOS-388 guards, run from the plugin-root fixture (the generic harness copies the hook alone)
+gmut() {  # gmut <name> <exact line> <replacement> <verdict: deny|allow> <command> <agent>
+  local c d="$H/.claude/plugins/cache/emprove/mut-$1/scripts"
+  rm -rf "$d"; mkdir -p "$d/lib"; cp "$LIB" "$d/lib/"; cp "$GT" "$d/"
+  rm -f "$H/.claude/plugins/link-$1"; ln -s "${d%/scripts}" "$H/.claude/plugins/link-$1"   # @L@: the gate through a symlinked dir
+  c=${5//@G@/$d/marvin-resource-gate.sh}; c=${c//@L@/$H/.claude/plugins/link-$1/scripts/marvin-resource-gate.sh}
+  cp "$HOOK" "$d/marvin-persona-scope.sh"; HOOKX="$d/marvin-persona-scope.sh" call Bash "$c" "$6"   # the real hook, same layout
+  case "$4" in deny) printf '%s' "$OUT" | grep -Fq '"permissionDecision":"deny"' ;; allow) [ -z "$OUT" ] ;; esac \
+    || { bad "mutation $1: fixture fails on the real hook — harness is stale"; return; }
+  A="$2" B="$3" awk '$0 == ENVIRON["A"] { print ENVIRON["B"]; next } { print }' "$HOOK" > "$d/marvin-persona-scope.sh"
+  if cmp -s "$d/marvin-persona-scope.sh" "$HOOK"; then bad "mutation $1: target line not found — harness is stale"; return; fi
+  HOOKX="$d/marvin-persona-scope.sh" call Bash "$c" "$6"
+  case "$4" in
+    deny) if printf '%s' "$OUT" | grep -Fq '"permissionDecision":"deny"'; then bad "mutation $1 survived"; else ok "mutation $1 caught"; fi ;;
+    allow) if [ -z "$OUT" ]; then bad "mutation $1 survived"; else ok "mutation $1 caught"; fi ;;
+  esac
+}
+gmut gaterecurse '           if [ -z "$v" ]; then :; elif [ "$depth" -lt 3 ]; then ps_bash "$v" "$b" $((depth + 1)) || return 1; else opq=1; fi' \
+  '           :' deny "bash @G@ run -- rm -rf .marvin" "$DV"
+gmut gatewait '      k++; if (CW[k] == "--wait" && CW[k + 1] ~ /^[0-9]+$/) k += 2' '      k++' deny "bash @G@ run --wait 9 -- rm -rf .marvin" "$DV"
+gmut gatephys '  ps_abs "${PS_C[0]}" "$2" && ps_phys "$PS_A" && [ "$PS_P" = "$PS_GATE" ]' '  ps_abs "${PS_C[0]}" "$2" && [ "$PS_A" = "$PS_GATE" ]' \
+  deny "bash @L@ run -- rm -rf .marvin" "$DV"
+gmut gatelook '         elif [ "${t%"${t#?}"}" = 1 ]; then ps_r "${t#?}" "$b" || return 1; fi ;;' '         fi ;;' deny "bash ~/.ssh/marvin-resource-gate.sh status" "$DV"
+
 hd "scope: mutation block — each guard reverted, its fixture must catch it"
 check() {  # check <expect> — "silent" or "has:<text>"
   case "$1" in silent) [ -z "$OUT" ] ;; has:*) printf '%s\n' "$OUT" | grep -Fq -- "${1#has:}" ;; esac

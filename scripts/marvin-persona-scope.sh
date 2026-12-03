@@ -42,8 +42,10 @@
 # PROJECT-INFO.md that is not a readable regular file is block).
 # Tier B (Bash) is best-effort: words are split (quotes and escapes removed, $'..' decoded, {a,b} and {a..b}
 # expanded, heredocs, $( ) and backticks recursed, cd followed, VAR=value substituted left to right — the
-# longest name, as the shell reads it — to a true fixed point, sh -c text, zip -TT text and a shell reading
-# stdin recursed) and every write and read position checked as in tier A (a path through an existing symlink
+# longest name, as the shell reads it — to a true fixed point, sh -c text, zip -TT text, a shell reading stdin
+# and the argv of this plugin's own resource gate recursed — `marvin-resource-gate.sh run [--wait <s>] -- <argv>`,
+# its path resolved physically to the gate beside this hook, its word not read (AOS-388); a look-alike gate keeps
+# today's verdict) and every write and read position checked as in tier A (a path through an existing symlink
 # resolved physically); a credential name in any position denies — here-strings and heredoc bodies too, unless
 # cat/tee/sponge only copy them, and a read/mapfile target takes their text as its value. A link (ln, cp -s/-l)
 # never points at a guarded path, $HOME or above, or the project or above: its source is resolved against the
@@ -1049,6 +1051,9 @@ IFS= read -r -d '' PS_AWK <<'AWK' || true
 function emit(t, v) { gsub(/\t/, " ", v); gsub(/\n/, "\036", v); print t "\t" v }
 function base(t,   i) { while ((i = index(t, "/")) > 0) t = substr(t, i + 1); return t }
 function wr(t) { if (t != "") { emit("W", t); if (CWT == "") CWT = t } }
+# rq <word> — the word double-quoted for the shell again: \ and " escaped, $ and ` left live (an expansion the
+# outer shell made is made again: the check over-approximates, never under)
+function rq(t,   o, i, n, c) { n = length(t); o = ""; for (i = 1; i <= n; i++) { c = substr(t, i, 1); if (c == "\\" || c == "\"") o = o "\\"; o = o c } return "\"" o "\"" }
 function rd(t,   k, v) {
   if (t == "") return
   if (t ~ /^-/) {
@@ -1148,7 +1153,7 @@ function asg(t, u) {
   if (t ~ /^[A-Za-z_][A-Za-z0-9_]*\+=/) { sub(/\+=/, "=", t); emit("U", t); return }
   if (t ~ /^[A-Za-z_][A-Za-z0-9_]*=/) emit((u || blk > 0 || par > 0) ? "U" : "S", t)
 }
-function sem(   ro, lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, hc, cs, op, ext, cre, arch, dir, out, seen, nf, F, gw, wt, gdir, del, nr, FR) {
+function sem(   gi, ro, lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, hc, cs, op, ext, cre, arch, dir, out, seen, nf, F, gw, wt, gdir, del, nr, FR) {
   s = 1
   while (s <= nw) {
     t = CW[s]
@@ -1172,6 +1177,24 @@ function sem(   ro, lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, hc, c
   if (s > nw) { for (i = 1; i <= nw; i++) asg(CW[i]); return }
   c = base(CW[s]); n = 0; split("", AR); CONS = c
   for (i = s + 1; i <= nw; i++) AR[++n] = CW[i]
+  # the resource gate (AOS-388): its path word (the command word, or bash/sh's script word) goes out as an R record:
+  # 1 when today's check reads that word (bash/sh's script word) else 0, the word, then the argv a `run [--wait <s>]
+  # -- <argv>` hands on, re-quoted (else nothing). The bash side checks that argv as a command when the word
+  # resolves to this hook's own gate, else does what today's check does with the word (a look-alike keeps today's
+  # verdict); every other word is a read, as before
+  gi = 0
+  if (c == "marvin-resource-gate.sh") gi = s
+  else if ((c == "bash" || c == "sh") && s < nw && base(CW[s + 1]) == "marvin-resource-gate.sh") gi = s + 1
+  if (gi && index(CW[gi], "\037") == 0) {
+    k = gi + 1; v = ""
+    if (CW[k] == "run") {
+      k++; if (CW[k] == "--wait" && CW[k + 1] ~ /^[0-9]+$/) k += 2
+      if (CW[k] == "--") for (j = k + 1; j <= nw; j++) v = v (v == "" ? "" : " ") rq(CW[j])
+    }
+    emit("R", (gi > s ? 1 : 0) CW[gi] "\037" v)
+    for (i = gi + 1; i <= nw; i++) rd(CW[i])
+    return
+  }
   if (c == "read") {
     for (i = 1; i <= n; i++) {
       t = AR[i]
@@ -1584,6 +1607,16 @@ END { HCAP = 16384; L = split(S, C, ""); parse(L) }
 AWK
 
 PS_TAB=$(printf '\t'); PS_RS=$(printf '\036'); PS_US=$(printf '\037'); PS_TOP=""
+# PS_GATE — this plugin's own resource gate, physical: marvin-resource-gate.sh beside this hook, every symlink on
+# its path resolved (AOS-388); empty when it is missing, so no word is ever the gate
+PS_GATE=""; g=$(cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) && [ -f "$g/marvin-resource-gate.sh" ] \
+  && ps_phys "$g/marvin-resource-gate.sh" && PS_GATE=$PS_P
+# ps_isgate <word> <base> — the word, one plain spelling resolved against the base, is physically PS_GATE
+ps_isgate() {
+  [ -n "$PS_GATE" ] || return 1
+  ps_cands "$1"; [ "$PS_U" = 0 ] && [ "$PS_NC" = 1 ] || return 1
+  ps_abs "${PS_C[0]}" "$2" && ps_phys "$PS_A" && [ "$PS_P" = "$PS_GATE" ]
+}
 # ps_bash <command> <base> <depth> — walks the splitter's records in order; sets V on a breach
 ps_bash() {
   local text=$1 b=$2 depth=$3 recs line t v opq=0 err=0 gx=0 NL='
@@ -1601,6 +1634,12 @@ ps_bash() {
          fi ;;
       W) ps_w "$v" "$b" || return 1 ;;
       A) ps_r "$v" "$b" || return 1 ;;
+      R) t=${v%%"$PS_US"*}; v=${v#*"$PS_US"}   # the resource gate's read flag and word, then its run's argv (AOS-388)
+         ps_tick || return 1
+         if ps_isgate "${t#?}" "$b"; then
+           case "$v" in *"$PS_RS"*) v=$(printf '%s' "$v" | LC_ALL=C tr '\036' '\n') ;; esac
+           if [ -z "$v" ]; then :; elif [ "$depth" -lt 3 ]; then ps_bash "$v" "$b" $((depth + 1)) || return 1; else opq=1; fi
+         elif [ "${t%"${t#?}"}" = 1 ]; then ps_r "${t#?}" "$b" || return 1; fi ;;
       L) t=${v#*"$PS_US"}; ps_lnsrc "${v%%"$PS_US"*}" "${t%"$PS_US"*}" "${t##*"$PS_US"}" "$b" || return 1 ;;
       G) [ "$ro" = 1 ] || continue
          # a repo-location or config override (de-quoted, PS_GITX; any -c/--config-env, X) can point the repo

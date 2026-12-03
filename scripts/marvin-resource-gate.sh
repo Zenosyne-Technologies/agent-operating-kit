@@ -4,6 +4,7 @@
 #   marvin-resource-gate.sh run [--wait <s>] -- <cmd…>   wait in the machine-wide FIFO queue, check free RAM, run, release
 #   marvin-resource-gate.sh check [--new-worktree]       0 when a heavy run (or a new worktree) fits now, else 75
 #   marvin-resource-gate.sh status                       the queue, free memory, stack slots, per-worktree meter (DATA)
+#   marvin-resource-gate.sh hook                         the PreToolUse (Bash) hook: holds a heavy command run outside the queue
 #
 # One heavy run at a time across every Marvin project on this machine (an atomic mkdir lock plus FIFO tickets),
 # started only while free memory is at or above resource_free_min_pct of total on the host AND, where Docker runs
@@ -19,7 +20,7 @@
 #   failed round. Nested: a run whose MARVIN_GATE_TOKEN equals the live holder's token runs straight away.
 # check: 0 fits · 75 with one reason line (QUEUED/HELD); `OVER:` lines only flag; `ADVISE:` when memory or the
 #   state dir cannot be read — the gate never holds what it cannot measure.
-# Exit 2: usage, or the hook library missing.
+# Exit 2: usage, or the hook library missing (hook: always 0, silent on any doubt).
 # State: $MARVIN_GATE_DIR (default ~/.marvin/resource-gate/, 0700, never followed through a symlink): lock/holder,
 #   queue/<10-digit seq>.<pid>, seq + seq.d/, stacks/<n>/holder, meter/<project>--<owner> (last measured MB).
 # Snapshot: <git-common-dir>/marvin-resource.json ("v":1, atomic) on every run, check and status inside git.
@@ -30,12 +31,12 @@ set -u
 
 SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 LIB="$SELF_DIR/lib/marvin-hook-lib.sh"
-[ -f "$LIB" ] || { printf 'marvin-resource-gate: hook library missing: %s\n' "$LIB" >&2; exit 2; }
+[ -f "$LIB" ] || { [ "${1:-}" = hook ] && exit 0; printf 'marvin-resource-gate: hook library missing: %s\n' "$LIB" >&2; exit 2; }
 # shellcheck source=lib/marvin-hook-lib.sh
 . "$LIB"
 
 ME=marvin-resource-gate
-USAGE="usage: marvin-resource-gate.sh run [--wait <s>] -- <cmd…> | check [--new-worktree] | status"
+USAGE="usage: marvin-resource-gate.sh run [--wait <s>] -- <cmd…> | check [--new-worktree] | status | hook"
 say() { printf '%s: %s\n' "$ME" "$1" >&2; }
 die() { printf '%s: %s\n' "$ME" "$2" >&2; exit "$1"; }
 clean() { printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177'; }            # control characters dropped
@@ -48,6 +49,258 @@ int_in() {  # int_in <value> <lo> <hi> <default>
 US=$(printf '\037')                                                         # the STACKS field separator
 digits() { case "${1:-}" in ''|*[!0-9]*) return 1 ;; esac; [ "${#1}" -le 12 ]; }   # a bounded unsigned integer
 key() { printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9._-' '_'; }             # a safe file-name part
+
+# ── the state dir: 0700, this user's, never a symlink anywhere we write ───────────────────────────────────────
+G=${MARVIN_GATE_DIR:-${HOME:-}/.marvin/resource-gate}
+GATE_OK=0; STATE_WHY=""
+state_init() {
+  local s t
+  case "$G" in /*) ;; *) STATE_WHY="its state dir is not an absolute path"; return 1 ;; esac
+  [ -L "$G" ] && { STATE_WHY="its state dir is a symlink"; return 1; }
+  (umask 077; mkdir -p -- "$G") 2>/dev/null || { STATE_WHY="it cannot create its state dir"; return 1; }
+  [ ! -L "$G" ] && [ -d "$G" ] && [ -O "$G" ] || { STATE_WHY="its state dir is not this user's directory"; return 1; }
+  chmod 700 -- "$G" 2>/dev/null
+  for s in lock seq.d seq queue stacks meter; do [ -L "$G/$s" ] && { STATE_WHY="$s in its state dir is a symlink"; return 1; }; done
+  for s in queue stacks meter; do (umask 077; mkdir -p -- "$G/$s") 2>/dev/null || { STATE_WHY="it cannot write its state dir"; return 1; }; done
+  t=$(mktemp "$G/.probe.XXXXXX" 2>/dev/null) || { STATE_WHY="it cannot write its state dir"; return 1; }
+  rm -f -- "$t"; GATE_OK=1
+}
+
+# ── hook — the PreToolUse (Bash) entry (AOS-388) ─────────────────────────────────────────────────────────────
+# Holds a heavy command run outside the queue, in a Marvin project (a .marvin dir at mh_root), for the orchestrator
+# and every sub-agent alike. resource_gate (PROJECT-INFO frontmatter): block → deny · advise → additionalContext ·
+# off → silent; absent, empty or unknown = block. Dispatched before the identity block: the hook reads only its
+# input, the frontmatter and (for a held command) the state dir — never docker, vm_stat, sysctl or the queue.
+# Parsing: the command's first 64 KiB through lib/marvin-shell-split.awk (the Docker lint's splitter): per simple
+# command, the leading word after VAR=value assignments, redirections, the keywords { } ! if then else elif do
+# while until and the wrappers sudo doas env command builtin exec time nohup nice timeout stdbuf xargs (with
+# their options). A heredoc body is data (skipped) unless the line that opens it runs a shell, eval, xargs or
+# source; a shell's -c text or here-string, eval's words and every $( … ) or ` … ` inside a quoted word are
+# parsed again as commands, three levels deep (32 texts at most). Heavy: a default form (dflt below — docker
+# compose|docker-compose … up|run|build, docker run|build, docker container run, docker image|buildx|builder build,
+# npm|pnpm|yarn|bun test (and run test), pytest, python -m pytest, phpunit, pest, go|cargo test, mvn|gradle(w)
+# … test, php artisan test) or a resource_heavy_cmds prefix, unless a resource_light_cmds prefix matches (light
+# wins); a prefix matches the leading words whole (its first word against the leading word's last path segment
+# unless it holds a /). Gated: a simple command led by marvin-resource-gate.sh (any path, optionally after
+# bash/sh) — only that one; the gate runs its own argv.
+# Known limits: a command built at run time ($CMD, aliases, functions, a script file, env -S, $'…' quoting), a
+# runner the defaults do not name (make, npx, jest, vitest, watch — resource_heavy_cmds adds them), a 4th nesting
+# level and a heredoc opener inside a quoted string are not seen; a look-alike marvin-resource-gate.sh counts as
+# gated (this is a resource guard, not a security boundary — the persona scope checks the gate's argv).
+# State dir unwritable (state_init): advise for that session; the line saying so once per session_id (a flag
+# file in ${TMPDIR:-/tmp}). Output: constant text plus this script's own absolute path — never the command.
+IFS= read -r -d '' HG_HDOC <<'AWK' || true
+function opens(s,   i, m, j, d, dash, qc) {
+  nd = 0; m = length(s)
+  for (i = 1; i < m; i++) {
+    if (substr(s, i, 2) != "<<") continue
+    if (substr(s, i + 2, 1) == "<") { i += 2; continue }
+    j = i + 2; dash = 0
+    if (substr(s, j, 1) == "-") { dash = 1; j++ }
+    while (substr(s, j, 1) == " " || substr(s, j, 1) == "\t") j++
+    qc = substr(s, j, 1); if (qc == "'" || qc == "\"" || qc == "\\") j++
+    d = ""; while (j <= m && substr(s, j, 1) ~ /[A-Za-z0-9_.-]/) { d = d substr(s, j, 1); j++ }
+    if (d == "") continue
+    nd++; DL[nd] = d; DS[nd] = dash; i = j - 1 }
+}
+{ X[++n] = $0 }
+END {
+  for (i = 1; i <= n; i++) {
+    print X[i]; opens(X[i]); if (!nd) continue
+    j = i
+    for (k = 1; k <= nd; k++) {
+      for (j = j + 1; j <= n; j++) { t = X[j]; if (DS[k]) sub(/^\t+/, "", t); if (t == DL[k]) break }
+      if (j > n) break }
+    if (j > n) continue   # a body without its terminator: read on as commands
+    if (X[i] ~ /(^|[^A-Za-z0-9_.\/-])(bash|sh|zsh|dash|ksh|eval|xargs|source)([^A-Za-z0-9_.-]|$)/) continue
+    i = j }               # data: the bodies and their terminators skipped
+}
+AWK
+IFS= read -r -d '' HG_AWK <<'AWK' || true
+BEGIN { LIGHT = ENVIRON["HG_LIGHT"]; HEAVY = ENVIRON["HG_HEAVY"] }
+function rec(t) { gsub(/\n/, "\036", t); print "T\t" t }   # a command text to parse again
+function subs(t,   u, k, d, j, c, n) {   # every $( … ) and ` … ` left inside one word
+  u = t
+  while ((k = index(t, "$(")) > 0) {
+    t = substr(t, k + 2); d = 1; n = length(t)
+    for (j = 1; j <= n && d > 0; j++) { c = substr(t, j, 1); if (c == "(") d++; else if (c == ")") d-- }
+    rec(substr(t, 1, d > 0 ? n : j - 2)); t = substr(t, j) }
+  while ((k = index(u, "`")) > 0) {
+    u = substr(u, k + 1); j = index(u, "`")
+    if (!j) { rec(u); break }
+    rec(substr(u, 1, j - 1)); u = substr(u, j + 1) }
+}
+function opt(wr, f) {   # a wrapper option that takes the next word
+  if (wr == "sudo" || wr == "doas") return f ~ /^-[ughpCDrtUT]$/
+  if (wr == "env") return f ~ /^-[uCSP]$/
+  if (wr == "nice") return f == "-n"
+  if (wr == "time") return f ~ /^-[fo]$/
+  if (wr == "exec") return f == "-a"
+  if (wr == "timeout") return f ~ /^-[sk]$/
+  if (wr == "stdbuf") return f ~ /^-[ioe]$/
+  if (wr == "xargs") return f ~ /^-[IELnPsda]$/
+  return 0 }
+function nonopt(k, e) {   # the next word that is neither an option nor a redirection
+  while (k <= e && (tok[k] ~ /^[-+]/ || isredir(tok[k]))) { if (bare(tok[k])) k++; k++ }
+  return k }
+function pmatch(k, e, list,   n, P, i, m, W, j) {
+  n = split(list, P, "\n")
+  for (i = 1; i <= n; i++) {
+    m = split(P[i], W, " ")
+    if (m == 0 || k + m - 1 > e) continue
+    if ((index(W[1], "/") ? tok[k] : base(tok[k])) != W[1]) continue
+    for (j = 2; j <= m; j++) if (tok[k + j - 1] != W[j]) break
+    if (j > m) return 1 }
+  return 0 }
+function compose(s, e,   k, t) {
+  for (k = s; k <= e; k++) {
+    t = tok[k]
+    if (isredir(t)) { if (bare(t)) k++; continue }
+    if (t ~ /^(-f|--file|-p|--project-name|--profile|--env-file|--project-directory|--ansi|--progress|--parallel)$/) { k++; continue }
+    if (t ~ /^-/) continue
+    break }
+  return k <= e && (tok[k] == "up" || tok[k] == "run" || tok[k] == "build") }
+function dflt(k, e,   b, j, w) {   # the default heavy forms
+  b = base(tok[k])
+  if (b ~ /^(pytest|py\.test|phpunit|pest)$/) return 1
+  if (b ~ /^python[0-9.]*$/) {
+    for (j = k + 1; j <= e && tok[j] ~ /^-/; j++) {
+      if (tok[j] == "-m") return tok[j + 1] ~ /^(pytest|py\.test)$/
+      if (tok[j] ~ /^-m(pytest|py\.test)$/) return 1 }
+    return 0 }
+  if (b ~ /^(npm|pnpm|yarn|bun)$/) {
+    for (j = k + 1; j <= e; j++) {
+      w = tok[j]
+      if (w ~ /^(--prefix|--filter|-F|-C|--dir|--cwd|-w|--workspace)$/) { j++; continue }
+      if (w ~ /^-/ || isredir(w)) continue
+      if (w == "workspace" && b == "yarn") { j++; continue }
+      break }
+    if (j > e) return 0
+    w = tok[j]
+    if (w == "test" || ((b == "npm" || b == "pnpm") && (w == "t" || w == "tst"))) return 1
+    if (w == "run" || w == "run-script") { j = nonopt(j + 1, e); return j <= e && tok[j] == "test" }
+    return 0 }
+  if (b == "go" || b == "cargo") { j = nonopt(k + 1, e); return j <= e && tok[j] == "test" }
+  if (b ~ /^(mvn|mvnw|gradle|gradlew)$/) { for (j = k + 1; j <= e; j++) if (tok[j] == "test") return 1; return 0 }
+  if (b ~ /^php[0-9.]*$/) {
+    j = nonopt(k + 1, e); if (j > e || base(tok[j]) != "artisan") return 0
+    j = nonopt(j + 1, e); return j <= e && tok[j] == "test" }
+  if (b == "docker-compose") return compose(k + 1, e)
+  if (b != "docker") return 0
+  for (j = k + 1; j <= e; j++) {
+    w = tok[j]
+    if (w ~ /^-/) { if (w ~ /^(-H|--host|-c|--context|--config|-l|--log-level|--tlscacert|--tlscert|--tlskey)$/) j++; continue }
+    break }
+  if (j > e) return 0
+  w = tok[j]
+  if (w == "run" || w == "build") return 1
+  if (w == "compose") return compose(j + 1, e)
+  j = nonopt(j + 1, e); if (j > e) return 0
+  if (w == "container" && tok[j] == "run") return 1
+  return (w == "image" || w == "buildx" || w == "builder") && tok[j] == "build" }
+function segment(s, e,   k, t, b, wr, j, hc) {
+  for (k = s; k <= e; k++) if (index(tok[k], "$(") || index(tok[k], "`")) subs(tok[k])
+  k = s
+  while (k <= e) {
+    t = tok[k]
+    if (isredir(t)) { k += bare(t) ? 2 : 1; continue }
+    if (t ~ /^[A-Za-z_][A-Za-z0-9_]*\+?=/) { k++; continue }
+    if (t ~ /^([{}!]|if|then|else|elif|do|while|until)$/) { k++; continue }
+    b = base(t)
+    if (b ~ /^(sudo|doas|env|command|builtin|exec|time|nohup|nice|timeout|stdbuf|xargs)$/) {
+      wr = b; k++
+      while (k <= e && tok[k] ~ /^-/) { if (opt(wr, tok[k])) k++; k++ }
+      if (wr == "timeout" && k <= e) k++   # the duration
+      continue }
+    break }
+  if (k > e) return
+  b = base(tok[k])
+  if ((b == "bash" || b == "sh") && k < e && base(tok[k + 1]) == "marvin-resource-gate.sh") b = "marvin-resource-gate.sh"
+  if (b == "marvin-resource-gate.sh") return   # run: gated · status, check: light
+  if (b ~ /^(bash|sh|zsh|dash|ksh)$/) {
+    hc = 0
+    for (j = k + 1; j <= e; j++) {
+      t = tok[j]
+      if (t == "--") { j++; break }
+      if (t ~ /^([-+][oO]|--rcfile|--init-file)$/) { j++; continue }
+      if (t ~ /^--/) continue
+      if (t ~ /^[-+][A-Za-z]+$/) { if (t ~ /^-[A-Za-z]*c/) hc = 1; continue }
+      break }
+    if (hc && j <= e) rec(tok[j])
+    for (j = k + 1; j <= e; j++)   # a here-string a shell reads as its script
+      if (tok[j] == "<<<" && j < e) rec(tok[j + 1]); else if (tok[j] ~ /^<<<./) rec(substr(tok[j], 4))
+    return }
+  if (b == "eval") { t = ""; for (j = k + 1; j <= e; j++) t = t " " tok[j]; rec(t); return }
+  if (pmatch(k, e, LIGHT)) return
+  if (pmatch(k, e, HEAVY) || dflt(k, e)) held = 1 }
+END { if (held) print "H" }
+AWK
+# hg_list <value> — a YAML flow list of literal command prefixes, one per line (whitespace runs folded to one
+# space); anything that is not a flow list gives nothing
+hg_list() {
+  printf '%s\n' "$1" | head -n 1 | LC_ALL=C awk '{ s = $0
+    if (s !~ /^\[.*\]$/) exit
+    n = split(substr(s, 2, length(s) - 2), P, ",")
+    for (i = 1; i <= n; i++) { t = P[i]; gsub(/^[ \t]+|[ \t]+$/, "", t)
+      if (t ~ /^".*"$/ || t ~ /^'\''.*'\''$/) t = substr(t, 2, length(t) - 2)
+      gsub(/[ \t]+/, " ", t); sub(/^ /, "", t); sub(/ $/, "", t)
+      if (t != "") print t } }'
+}
+# hg_heavy <text> <depth> — rc 0 when a simple command in it runs heavy outside the gate. At most 32 nested texts
+# are parsed per call (HG_N): past that the rest is not seen — the hook never runs past its time-out
+hg_heavy() {
+  local out line t
+  HG_N=$((HG_N + 1)); [ "$HG_N" -le 32 ] || return 1
+  out=$(printf '%s\n' "$1" | LC_ALL=C awk "$HG_HDOC" | LC_ALL=C awk "$HG_SPLIT$NL$HG_AWK" 2>/dev/null) || return 1
+  case "$out" in H|*"$NL"H) return 0 ;; esac
+  [ "$2" -lt 3 ] || return 1
+  while IFS= read -r line; do
+    case "$line" in T"$TAB"*) ;; *) continue ;; esac
+    t=$(printf '%s' "${line#T?}" | LC_ALL=C tr '\036' '\n')
+    hg_heavy "$t" $(( $2 + 1 )) && return 0
+  done <<EOF
+$out
+EOF
+  return 1
+}
+cmd_hook() {
+  local raw cmd root fm mode flag sid msg extra=""
+  [ -t 0 ] && exit 0
+  raw=$(head -c 1048576 2>/dev/null) || exit 0
+  MH_IN=$raw
+  root=$(mh_root); mh_is_marvin "$root" || exit 0
+  [ "$(printf '%s' "$MH_IN" | mh_get tool_name 2>/dev/null)" = Bash ] || exit 0
+  cmd=$(printf '%s' "$MH_IN" | mh_get tool_input.command 2>/dev/null | head -c 65536) || exit 0
+  [ -n "$cmd" ] || exit 0
+  fm=$(mh_frontmatter "$root") || fm=""
+  mh_mode "$fm" resource_gate "block advise off" block >/dev/null; mode=$MH_MODE
+  [ "$mode" = off ] && exit 0
+  HG_SPLIT=$(cat "$SELF_DIR/lib/marvin-shell-split.awk" 2>/dev/null) && [ -n "$HG_SPLIT" ] || exit 0
+  NL='
+'; TAB=$(printf '\t')
+  export HG_HEAVY HG_LIGHT
+  HG_HEAVY=$(hg_list "$(mh_fm_value "$fm" resource_heavy_cmds)"); HG_LIGHT=$(hg_list "$(mh_fm_value "$fm" resource_light_cmds)")
+  HG_N=0; hg_heavy "$cmd" 0 || exit 0
+  if ! state_init; then   # a sandbox that cannot write the state dir: the gate only advises here
+    mode=advise
+    sid=$(printf '%s' "$MH_IN" | mh_get session_id 2>/dev/null) || sid=""
+    sid=$(key "$(printf '%.64s' "${sid:-none}")")
+    flag="${TMPDIR:-/tmp}/marvin-gate-unwritable.$sid"
+    if [ ! -e "$flag" ] && [ ! -L "$flag" ]; then
+      ( set -C; : > "$flag" ) 2>/dev/null
+      extra="\\nthe resource gate cannot write its state here; it only advises this session"
+    fi
+  fi
+  msg="Marvin resource gate (.marvin/agents/resource-gate.md): this command starts a heavy run (tests, a Docker build or stack) outside the machine-wide queue. Run the same command after \"bash $SELF_DIR/marvin-resource-gate.sh run -- \" (in the background for long runs). Exit 75 means still queued: re-run it — a wait, never a failed round."
+  msg=$(js "$msg"); msg="${msg%\"}$extra\""
+  if [ "$mode" = block ]; then
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$msg"
+  else
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":%s}}\n' "$msg"
+  fi
+  exit 0
+}
+[ "${1:-}" = hook ] && cmd_hook
 
 # ── settings, identity, seams ─────────────────────────────────────────────────────────────────────────────────
 ROOT=${CLAUDE_PROJECT_DIR:-$PWD}
@@ -77,21 +330,7 @@ if COMMON=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/
 else COMMON=""; fi
 P=$(clean "$P"); O=$(clean "$O")
 
-# ── the state dir: 0700, this user's, never a symlink anywhere we write ───────────────────────────────────────
-G=${MARVIN_GATE_DIR:-${HOME:-}/.marvin/resource-gate}
-GATE_OK=0; STATE_WHY=""
-state_init() {
-  local s t
-  case "$G" in /*) ;; *) STATE_WHY="its state dir is not an absolute path"; return 1 ;; esac
-  [ -L "$G" ] && { STATE_WHY="its state dir is a symlink"; return 1; }
-  (umask 077; mkdir -p -- "$G") 2>/dev/null || { STATE_WHY="it cannot create its state dir"; return 1; }
-  [ ! -L "$G" ] && [ -d "$G" ] && [ -O "$G" ] || { STATE_WHY="its state dir is not this user's directory"; return 1; }
-  chmod 700 -- "$G" 2>/dev/null
-  for s in lock seq.d seq queue stacks meter; do [ -L "$G/$s" ] && { STATE_WHY="$s in its state dir is a symlink"; return 1; }; done
-  for s in queue stacks meter; do (umask 077; mkdir -p -- "$G/$s") 2>/dev/null || { STATE_WHY="it cannot write its state dir"; return 1; }; done
-  t=$(mktemp "$G/.probe.XXXXXX" 2>/dev/null) || { STATE_WHY="it cannot write its state dir"; return 1; }
-  rm -f -- "$t"; GATE_OK=1
-}
+# ── the state dir: checked and created by state_init (defined above the hook section) ──────────────────────────
 state_init
 
 # ── free memory ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -582,6 +821,6 @@ case "$SUB" in
   run)    cmd_run "$@" ;;
   check)  cmd_check "$@" ;;
   status) cmd_status "$@" ;;
-  # hook — the PreToolUse (Bash) entry: added by AOS-388, on this file's settings, identity and queue readers
+  hook)   cmd_hook ;;   # reached only when the early dispatch above did not exit (it always does)
   *)      die 2 "$USAGE" ;;
 esac

@@ -336,6 +336,196 @@ yes_ '! grep -Eqw "stop|kill|down|rm|rmi|prune|pause" "$DK/log"' "the gate's own
 hd "usage"
 reset; gate "$PJ" run npm test; rc 2; gate "$PJ" bogus; rc 2; gate "$PJ" run --wait x -- true; rc 2
 
+# --- the hook (AOS-388): PreToolUse Bash. Never touches docker, vm_stat or sysctl: those seams point at stubs
+# that log, and the logs must stay empty. HP is a Marvin project (a .marvin/PROJECT-INFO.md), NOGIT is not.
+HP="$WORK/hproj"; mkdir -p "$HP/.marvin"; HT="$WORK/htmp"; mkdir -p "$HT"
+SELFDIR=$(cd "$SCRIPT_DIR" && pwd)
+pinfo() { printf -- '---\nkit_version: 0.50.0\n%s\n---\n' "$1" > "$HP/.marvin/PROJECT-INFO.md"; }
+jstr() {  # JSON string literal of $1: escapes \ " tab, joins lines with \n
+  printf '%s' "$1" | LC_ALL=C awk 'BEGIN { printf "\"" }
+    { if (NR > 1) printf "\\n"; o = ""
+      for (i = 1; i <= length($0); i++) { c = substr($0, i, 1)
+        if (c == "\\") c = "\\\\"; else if (c == "\"") c = "\\\""; else if (c == "\t") c = "\\t"; o = o c }
+      printf "%s", o }
+    END { printf "\"" }'
+}
+hin() {  # hin <command> [agent_type] [session_id] — a PreToolUse Bash input
+  local at=""
+  [ -n "${2:-}" ] && at=$(printf ',"agent_id":"a1","agent_type":"%s"' "$2")
+  printf '{"session_id":"%s","transcript_path":"%s/t.jsonl","cwd":"%s"%s,"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":%s,"description":"d"}}' \
+    "${3:-s1}" "$WORK" "${HDIR:-$HP}" "$at" "$(jstr "$1")"
+}
+hook() {  # hook <command> [agent_type] [session_id] — the hook from HDIR (default HP); OUT = stdout, ERR = stderr
+  local d="${HDIR:-$HP}"
+  : > "$DK/log"; rm -f "$WORK/sysctl.log" "$WORK/vmstat.log"
+  OUT=$(hin "$@" | (cd "$d" && CLAUDE_PROJECT_DIR="$d" TMPDIR="$HT" MARVIN_GATE_VMSTAT="$WORK/vmstat-trap" \
+    MARVIN_GATE_SYSCTL="$WORK/sysctl-trap" bash "${GATE:-$SCRIPT}" hook) 2>"$WORK/hook.err"); RC=$?
+  ERR=$(cat "$WORK/hook.err")
+}
+printf '#!/bin/sh\necho x >> "%s/vmstat.log"\n' "$WORK" > "$WORK/vmstat-trap"
+printf '#!/bin/sh\necho x >> "%s/sysctl.log"\n' "$WORK" > "$WORK/sysctl-trap"; chmod +x "$WORK/vmstat-trap" "$WORK/sysctl-trap"
+untouched() { yes_ '[ ! -s "$DK/log" ] && [ ! -e "$WORK/vmstat.log" ] && [ ! -e "$WORK/sysctl.log" ]' "no docker, vm_stat or sysctl call"; }
+valid_json() {
+  local v
+  if command -v python3 >/dev/null 2>&1; then
+    v=$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["hookEventName"])' 2>/dev/null)
+  else v=$(. "$LIB"; printf '%s' "$OUT" | mh_get hookSpecificOutput.hookEventName); fi
+  yes_ '[ "$v" = PreToolUse ]' "valid hook JSON"
+}
+REWRITE="Run the same command after \\\"bash $SELFDIR/marvin-resource-gate.sh run -- \\\" (in the background for long runs)."
+held() {  # held <command> [agent_type] — a deny with the constant text
+  hook "$@"
+  if [ "$RC" = 0 ] && printf '%s' "$OUT" | grep -Fq '"permissionDecision":"deny"' && printf '%s' "$OUT" | grep -Fq "$REWRITE"; then ok "held: $1"
+  else bad "not held (exit $RC): $1 -> $(printf '%s' "$OUT$ERR" | head -c 200)"; fi
+}
+silent() {  # silent <command> — no output, exit 0
+  hook "$@"
+  if [ "$RC" = 0 ] && [ -z "$OUT" ] && [ -z "$ERR" ]; then ok "silent: $1"; else bad "not silent (exit $RC): $1 -> $(printf '%s' "$OUT$ERR" | head -c 200)"; fi
+}
+reset
+
+hd "hook: npm test held (block → deny)"
+pinfo 'resource_gate: block'; held 'npm test'; valid_json; untouched
+has "Marvin resource gate (.marvin/agents/resource-gate.md): this command starts a heavy run (tests, a Docker build or stack) outside the machine-wide queue."
+has "Exit 75 means still queued: re-run it — a wait, never a failed round."
+pinfo 'resource_gate: BLOCK'; held 'npm test'
+
+hd "hook: advise → additionalContext"
+pinfo 'resource_gate: advise'; hook 'npm test'; rc 0; valid_json; untouched
+has '"additionalContext":"Marvin resource gate'; hasnt 'permissionDecision'; has "$REWRITE"
+
+hd "hook: off → silent"
+pinfo 'resource_gate: off'; silent 'npm test'; silent 'docker compose up -d'
+
+hd "hook: gated run passes"
+pinfo 'resource_gate: block'
+silent "bash $SELFDIR/marvin-resource-gate.sh run -- npm test"
+silent "bash $SELFDIR/marvin-resource-gate.sh run --wait 60 -- docker compose -p x up -d"
+silent "$SELFDIR/marvin-resource-gate.sh run -- pytest -q > .marvin/runs/x/log 2>&1"
+silent "sh $SELFDIR/marvin-resource-gate.sh run -- bash -c 'npm test && go test ./...'"
+silent "cd sub && bash $SELFDIR/marvin-resource-gate.sh run -- cargo test"
+silent "bash $SELFDIR/marvin-resource-gate.sh status"
+silent "bash $SELFDIR/marvin-resource-gate.sh check --new-worktree"
+
+hd "hook: heavy segment after a gated segment is held"
+held "bash $SELFDIR/marvin-resource-gate.sh run -- npm test && docker compose up -d"
+held "bash $SELFDIR/marvin-resource-gate.sh run -- npm test; pytest"
+held "bash $SELFDIR/marvin-resource-gate.sh run -- npm test | go test ./..."
+held "bash $SELFDIR/marvin-resource-gate.sh run -- echo \$(docker build .)"
+held "bash $SELFDIR/marvin-resource-gate.sh run -- npm test
+docker run --rm x"
+
+hd "hook: echo docker run stays silent"
+for c in 'echo docker run x' 'echo "npm test"' "printf '%s' 'pytest'" 'grep -rn "go test" .' 'git commit -m "npm test now passes"' \
+  'docker ps' 'docker compose down' 'docker compose logs -f' 'docker compose ps' 'npm install' 'npm --version' 'go build ./...' \
+  'cargo build' 'ls pytest' 'git log --grep pytest' '# npm test' 'echo x # npm test' 'command -v docker' 'man pytest' 'which phpunit' \
+  "grep -c x <<< 'npm test'" "bash -x $SELFDIR/marvin-resource-gate.sh run -- npm test" \
+  'cat > README.md <<EOF
+Run the tests:
+npm test
+EOF' "git commit -F - <<'MSG'
+pytest
+go test ./...
+MSG" 'docker image ls' 'docker container ls' 'php artisan migrate' 'mvn -q compile' 'npm run lint' 'ssh host "npm test"'; do
+  silent "$c"; done
+untouched
+
+hd "hook: bypass forms held"
+for c in '/usr/local/bin/docker run x' 'command docker build .' 'sudo -u ci npm test' 'env -i PATH=/x npm test' \
+  'FOO=1 BAR=2 npm test' 'nohup pytest > out.log 2>&1 &' 'time go test ./...' 'nice -n 5 cargo test' '(cd x && npm test)' \
+  '{ npm test; }' 'echo x; npm test' 'echo x
+npm test' 'true & docker compose up -d' 'echo $(docker build .)' 'echo `pytest`' "bash -c 'npm test'" \
+  'sh -c "cd x && pytest"' "bash -lc 'go test ./...'" "bash -c \"sh -c 'cargo test'\"" 'eval npm test' 'eval "npm test"' \
+  'xargs npm test' 'find . -name x | xargs -n1 pytest' '"np"m test' 'n\pm test' "'npm' 'test'" 'docker compose -f x.yml up -d' \
+  'docker-compose up' 'docker --context x compose -p p up -d' 'docker container run x' 'docker image build .' \
+  'docker buildx build .' 'docker builder build .' 'docker compose run --rm app sh' 'docker compose build' \
+  'python3 -m pytest -q' './vendor/bin/phpunit' 'vendor/bin/pest' 'php artisan test' 'mvn -q clean test' './gradlew test' \
+  'gradle test' 'npm run test' 'pnpm test' 'yarn test' 'bun test' 'if true; then npm test; fi' '! npm test' \
+  'timeout 600 npm test' 'exec npm test' 'cat <(npm test)' 'bash <<EOF
+npm test
+EOF' 'COMPOSE_FILE=x docker compose up' 'npm test 2>&1 | tail -5' 'cd x && pytest' \
+  "bash $WORK/elsewhere/marvin-resource-gate.sh check && npm test" 'echo "$(npm test)"' 'X="`pytest`"' \
+  'echo "a $(echo "$(go test ./...)") b"' "bash <<< 'npm test'" 'sh <<<"pytest -q"' 'npm \
+  test' 'cat <<EOF | bash
+npm test
+EOF' 'cat <<EOF
+unterminated, so read on
+npm test'; do
+  held "$c"; done
+untouched
+
+hd "hook: many nested texts stay inside the time-out"
+c='echo'; i=0; while [ $i -lt 300 ]; do c="$c \"\$(bash -c 'echo x')\""; i=$((i+1)); done
+T0=$SECONDS; held "$c && npm test"; yes_ '[ $((SECONDS - T0)) -lt 5 ]' "300 nested texts: decided in $((SECONDS - T0)) s"
+T0=$SECONDS; silent "$c"; yes_ '[ $((SECONDS - T0)) -lt 5 ]' "300 nested texts, none heavy: decided in $((SECONDS - T0)) s"
+
+hd "hook: light list wins over default"
+pinfo 'resource_light_cmds: ["npm test", "docker compose up"]'
+silent 'npm test'; silent 'npm test -- --watch=false'; silent 'docker compose up -d'
+held 'pytest'; held 'npm run test'; held 'docker compose build'
+pinfo "resource_light_cmds: ['pytest -q']"; silent 'pytest -q tests/unit'; held 'pytest tests'
+
+hd "hook: heavy list adds a prefix"
+pinfo 'resource_heavy_cmds: ["make e2e", "npm run e2e", "./bin/load"]'
+held 'make e2e'; held 'make e2e CI=1'; held 'npm run e2e -- --headed'; held './bin/load --all'; held 'MODE=x make e2e'
+silent 'make e2e-fast'; silent 'make lint'; silent 'echo make e2e'; silent 'bin/load'
+pinfo 'resource_heavy_cmds: ["make e2e"]
+resource_light_cmds: ["make e2e"]'; silent 'make e2e'
+pinfo 'resource_heavy_cmds: make e2e'; silent 'make e2e'; held 'npm test'
+
+hd "hook: absent setting = block"
+pinfo ''; held 'npm test'
+pinfo 'resource_gate:'; held 'npm test'
+pinfo 'resource_gate: maybe'; held 'npm test'
+pinfo 'resource_gate: "advise but"'; held 'npm test'
+
+hd "hook: unwritable state dir → advise once"
+pinfo 'resource_gate: block'; : > "$WORK/afile"; rm -f "$HT"/marvin-gate-unwritable.*
+UNW="the resource gate cannot write its state here; it only advises this session"
+MARVIN_GATE_DIR="$WORK/afile/g" hook 'npm test' '' 'sess/../A 1'; rc 0; valid_json
+hasnt 'permissionDecision'; has '"additionalContext":"Marvin resource gate'; has "$UNW"
+yes_ '[ "$(ls "$HT" | grep -c "^marvin-gate-unwritable\.")" = 1 ] && ! ls "$HT" | grep -q "[/ ]"' "one sanitized flag file in TMPDIR ($(ls "$HT" | tr '\n' ' '))"
+MARVIN_GATE_DIR="$WORK/afile/g" hook 'npm test' '' 'sess/../A 1'; rc 0; hasnt 'permissionDecision'; has '"additionalContext":"Marvin resource gate'; hasnt "$UNW"
+MARVIN_GATE_DIR="$WORK/afile/g" hook 'npm test' '' 's2'; has "$UNW"
+MARVIN_GATE_DIR="$WORK/g5" silent 'npm install'
+yes_ '[ ! -e "$WORK/g5" ]' "a light command never probes (creates) the state dir"
+mkdir -p "$WORK/realg"; ln -s "$WORK/realg" "$WORK/lnk"; MARVIN_GATE_DIR="$WORK/lnk" hook 'npm test' '' 's3'; has "$UNW"; hasnt 'permissionDecision'
+MARVIN_GATE_DIR="$WORK/g2" hook 'npm test' '' 's4'; has '"permissionDecision":"deny"'; hasnt "$UNW"
+
+hd "hook: never echoes the command"
+pinfo 'resource_gate: block'
+held 'npm test SENTINELqzx1 && docker run SENTINELqzx2'; hasnt SENTINELqzx; yes_ '! printf "%s" "$ERR" | grep -q SENTINELqzx' "stderr free of the sentinel"
+pinfo 'resource_gate: advise'; hook 'pytest SENTINELqzx3'; hasnt SENTINELqzx
+pinfo 'resource_heavy_cmds: ["SENTINELqzx4"]'; held 'SENTINELqzx4 run'; hasnt SENTINELqzx
+GATE_ODD="$WORK/odd dir\"q"; mkdir -p "$GATE_ODD/lib"; cp "$SCRIPT" "$GATE_ODD/"; cp "$LIB" "$GATE_ODD/lib/"; cp "$SCRIPT_DIR"/lib/*.awk "$GATE_ODD/lib/" 2>/dev/null
+GATE="$GATE_ODD/marvin-resource-gate.sh" hook 'npm test'; valid_json; has 'odd dir\"q/marvin-resource-gate.sh run -- '
+
+hd "hook: non-Marvin project silent"
+HDIR="$NOGIT" silent 'npm test'
+mkdir -p "$WORK/fakem"; ln -s "$HP/.marvin" "$WORK/fakem/.marvin"; HDIR="$WORK/fakem" silent 'npm test'
+pinfo 'resource_gate: block'
+OUT=$(printf '{"tool_name":"Read","tool_input":{"file_path":"x"}}' | (cd "$HP" && CLAUDE_PROJECT_DIR="$HP" bash "$SCRIPT" hook) 2>&1); RC=$?
+rc 0; yes_ '[ -z "$OUT" ]' "another tool: silent"
+OUT=$(printf 'not json' | (cd "$HP" && CLAUDE_PROJECT_DIR="$HP" bash "$SCRIPT" hook) 2>&1); RC=$?; rc 0; yes_ '[ -z "$OUT" ]' "malformed input: silent"
+OUT=$( (cd "$HP" && CLAUDE_PROJECT_DIR="$HP" bash "$SCRIPT" hook </dev/null) 2>&1); RC=$?; rc 0; yes_ '[ -z "$OUT" ]' "empty input: silent"
+
+hd "hook: a marvin:* sub-agent's call is held too"
+held 'npm test' marvin:developer; held 'docker compose up -d' marvin:validator-completion
+
+hd "hook: SIGPIPE-safe on a 2 MiB input"
+BIGF="$WORK/big.json"
+{ printf '{"session_id":"s","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"npm test && ' "$HP"
+  head -c 2097152 /dev/zero | tr '\0' 'x'; printf '"}}'; } > "$BIGF"
+OUT=$( (cd "$HP" && CLAUDE_PROJECT_DIR="$HP" bash "$SCRIPT" hook < "$BIGF") 2>"$WORK/hook.err"); RC=$?
+rc 0; yes_ '[ -z "$OUT" ] && [ ! -s "$WORK/hook.err" ]' "a 2 MiB input past the read cap: silent, nothing on stderr"
+OUT=$( ( (cat "$BIGF" 2>/dev/null || true) | (cd "$HP" && CLAUDE_PROJECT_DIR="$HP" bash "$SCRIPT" hook)) 2>"$WORK/hook.err"); RC=$?   # the writer is cut off: that is the point
+rc 0; yes_ '[ -z "$OUT" ] && [ ! -s "$WORK/hook.err" ]' "piped 2 MiB: silent, no broken-pipe noise"
+{ printf '{"session_id":"s","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"npm test && ' "$HP"
+  i=0; while [ $i -lt 2000 ]; do printf 'echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; '; i=$((i+1)); done
+  printf '"}}'; } > "$BIGF"
+OUT=$( ( (cat "$BIGF" 2>/dev/null || true) | (cd "$HP" && CLAUDE_PROJECT_DIR="$HP" bash "$SCRIPT" hook)) 2>"$WORK/hook.err"); RC=$?   # the writer is cut off: that is the point
+rc 0; has '"permissionDecision":"deny"'; yes_ '[ ! -s "$WORK/hook.err" ]' "a 190 KiB command: held from its first 64 KiB, nothing on stderr"
+
 # --- inline mutations (the test-codeguard.sh pattern): each guard reverted, its fixture must fail
 mutant() {  # mutant <name> <exact line> <replacement> — writes $WORK/m-<name>/s.sh; rc 1 when the line is absent
   local d="$WORK/m-$1"; rm -rf "$d"; mkdir -p "$d/lib"; cp "$LIB" "$d/lib/"
@@ -368,6 +558,40 @@ if mutant slotholder '  if holder_read && alive "$HP" && [ "$HPR" = "$SP" ] && [
   elif [ "$RC" = 75 ]; then bad "mutation survived"; else bad "mutant crashed — harness is stale: $RC $OUT"; fi
   touch "$DK/upgo"; wait "$UP" 2>/dev/null
 fi
+
+# the hook's guards (AOS-388): the mutant runs with the splitter lib beside it
+hmut() {  # hmut <name> <exact line> <replacement> <held|silent> <command> [frontmatter line]
+  local d="$WORK/hm-$1"; rm -rf "$d"; mkdir -p "$d/lib"; cp "$LIB" "$SCRIPT_DIR/lib/marvin-shell-split.awk" "$d/lib/"
+  A="$2" B="$3" awk '$0 == ENVIRON["A"] { print ENVIRON["B"]; next } { print }' "$SCRIPT" > "$d/s.sh"
+  if cmp -s "$d/s.sh" "$SCRIPT"; then bad "mutation $1: target line not found — harness is stale"; return; fi
+  pinfo "${6:-resource_gate: block}"; hook "$5"
+  case "$4" in held) printf '%s' "$OUT" | grep -Fq '"permissionDecision":"deny"' ;; silent) [ -z "$OUT" ] ;; esac || { bad "mutation $1: fixture fails on the real hook — harness is stale"; return; }
+  GATE="$d/s.sh" hook "$5"
+  case "$4" in
+    held) if printf '%s' "$OUT" | grep -Fq '"permissionDecision":"deny"'; then bad "mutation $1 survived"; else ok "mutation $1 caught"; fi ;;
+    silent) if [ -z "$OUT" ]; then bad "mutation $1 survived"; else ok "mutation $1 caught"; fi ;;
+  esac
+}
+hd "mutation: the hook's guards — each reverted, its fixture must FAIL"
+hmut gated '  if (b == "marvin-resource-gate.sh") return   # run: gated · status, check: light' '  if (b == "marvin-resource-gate.sh") held = 1' \
+  silent "bash $SELFDIR/marvin-resource-gate.sh run -- npm test"
+hmut lightwins '  if (pmatch(k, e, LIGHT)) return' '' silent 'npm test' 'resource_light_cmds: ["npm test"]'
+hmut subs '  for (k = s; k <= e; k++) if (index(tok[k], "$(") || index(tok[k], "`")) subs(tok[k])' '' held 'echo "$(npm test)"'
+hmut shellc '    if (hc && j <= e) rec(tok[j])' '' held "bash -c 'npm test'"
+hmut hdocrun '    if (X[i] ~ /(^|[^A-Za-z0-9_.\/-])(bash|sh|zsh|dash|ksh|eval|xargs|source)([^A-Za-z0-9_.-]|$)/) continue' '' held 'bash <<EOF
+npm test
+EOF'
+hmut hdocdata '    i = j }               # data: the bodies and their terminators skipped' '    }' silent 'cat > r.md <<EOF
+npm test
+EOF'
+hmut wrappers '    if (b ~ /^(sudo|doas|env|command|builtin|exec|time|nohup|nice|timeout|stdbuf|xargs)$/) {' '    if (0) {' held 'sudo -u ci npm test'
+hmut absent '  mh_mode "$fm" resource_gate "block advise off" block >/dev/null; mode=$MH_MODE' \
+  '  mh_mode "$fm" resource_gate "block advise off" advise >/dev/null; mode=$MH_MODE' held 'npm test' 'kit_version: 0.50.0'
+hd "hook: the hook library missing → silent"
+d="$WORK/nolib"; mkdir -p "$d"; cp "$SCRIPT" "$d/"; pinfo 'resource_gate: block'; GATE="$d/marvin-resource-gate.sh" hook 'npm test'
+rc 0; yes_ '[ -z "$OUT" ] && [ -z "$ERR" ]' "no lib: silent, exit 0"
+mkdir -p "$d/lib"; cp "$LIB" "$d/lib/"; GATE="$d/marvin-resource-gate.sh" hook 'npm test'
+rc 0; yes_ '[ -z "$OUT" ] && [ -z "$ERR" ]' "no splitter: silent, exit 0"
 
 printf '\n----\ntest-resource-gate: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]
