@@ -160,13 +160,17 @@ function compose(s, e,   k, t) {
     if (t ~ /^-/) continue
     break }
   return k <= e && (tok[k] == "up" || tok[k] == "run" || tok[k] == "build") }
-function dflt(k, e,   b, j, w) {   # the default heavy forms
+function unk(a, z,   i) {   # an option before word z whose argument this parser cannot know
+  for (i = a; i < z; i++) if (tok[i] ~ /^-[^=]*$/ && !isredir(tok[i])) return 1
+  return 0 }
+function later(a, e,   i) { for (i = a; i <= e; i++) if (tok[i] == "test") return 1; return 0 }
+function dflt(k, e,   b, j, w) {   # the default heavy forms; a recognised tool whose form will not parse is held
   b = base(tok[k])
   if (b ~ /^(pytest|py\.test|phpunit|pest)$/) return 1
-  if (b ~ /^python[0-9.]*$/) {
-    for (j = k + 1; j <= e && tok[j] ~ /^-/; j++) {
-      if (tok[j] == "-m") return tok[j + 1] ~ /^(pytest|py\.test)$/
-      if (tok[j] ~ /^-m(pytest|py\.test)$/) return 1 }
+  if (b ~ /^python[0-9.]*$/) {   # -m pytest anywhere: the option words before it may take arguments
+    for (j = k + 1; j <= e; j++) {   # every word, not only the leading options
+      if (tok[j] ~ /^-[A-Za-z]*m$/ && tok[j + 1] ~ /^(pytest|py\.test)$/) return 1
+      if (tok[j] ~ /^-[A-Za-z]*m(pytest|py\.test)$/) return 1 }
     return 0 }
   if (b ~ /^(npm|pnpm|yarn|bun)$/) {
     for (j = k + 1; j <= e; j++) {
@@ -179,12 +183,14 @@ function dflt(k, e,   b, j, w) {   # the default heavy forms
     w = tok[j]
     if (w == "test" || ((b == "npm" || b == "pnpm") && (w == "t" || w == "tst"))) return 1
     if (w == "run" || w == "run-script") { j = nonopt(j + 1, e); return j <= e && tok[j] == "test" }
-    return 0 }
-  if (b == "go" || b == "cargo") { j = nonopt(k + 1, e); return j <= e && tok[j] == "test" }
+    return unk(k + 1, j) && later(j + 1, e) }
+  if (b == "go" || b == "cargo") {
+    j = nonopt(k + 1, e); if (j > e) return 0
+    return tok[j] == "test" || (unk(k + 1, j) && later(j + 1, e)) }
   if (b ~ /^(mvn|mvnw|gradle|gradlew)$/) { for (j = k + 1; j <= e; j++) if (tok[j] == "test") return 1; return 0 }
-  if (b ~ /^php[0-9.]*$/) {
-    j = nonopt(k + 1, e); if (j > e || base(tok[j]) != "artisan") return 0
-    j = nonopt(j + 1, e); return j <= e && tok[j] == "test" }
+  if (b ~ /^php[0-9.]*$/) {   # artisan ... test anywhere: php's own options may take arguments
+    for (j = k + 1; j <= e; j++) if (base(tok[j]) == "artisan") return later(j + 1, e)
+    return 0 }
   if (b == "docker-compose") return compose(k + 1, e)
   if (b != "docker") return 0
   for (j = k + 1; j <= e; j++) {

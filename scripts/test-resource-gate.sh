@@ -426,7 +426,9 @@ npm test
 EOF' "git commit -F - <<'MSG'
 pytest
 go test ./...
-MSG" 'docker image ls' 'docker container ls' 'php artisan migrate' 'mvn -q compile' 'npm run lint' 'ssh host "npm test"'; do
+MSG" 'docker image ls' 'docker container ls' 'php artisan migrate' 'mvn -q compile' 'npm run lint' 'ssh host "npm test"' \
+  'npm --loglevel silent install' 'go -C sub build ./...' 'cargo --manifest-path x/Cargo.toml build' \
+  'php -d memory_limit=-1 artisan migrate' 'python3 -W ignore -m http.server' 'npm install --save-dev test-utils'; do
   silent "$c"; done
 untouched
 
@@ -441,6 +443,9 @@ npm test' 'true & docker compose up -d' 'echo $(docker build .)' 'echo `pytest`'
   'docker buildx build .' 'docker builder build .' 'docker compose run --rm app sh' 'docker compose build' \
   'python3 -m pytest -q' './vendor/bin/phpunit' 'vendor/bin/pest' 'php artisan test' 'mvn -q clean test' './gradlew test' \
   'gradle test' 'npm run test' 'pnpm test' 'yarn test' 'bun test' 'if true; then npm test; fi' '! npm test' \
+  'npm --loglevel silent test' 'pnpm --reporter silent test' 'go -C sub test ./...' \
+  'cargo --manifest-path x/Cargo.toml test' 'php -d memory_limit=-1 artisan test' 'python3 -W ignore -m pytest' \
+  'python3 -Bm pytest' 'php8.3 -n artisan --env=testing test' 'bun --cwd x --silent run test' \
   'timeout 600 npm test' 'exec npm test' 'cat <(npm test)' 'bash <<EOF
 npm test
 EOF' 'COMPOSE_FILE=x docker compose up' 'npm test 2>&1 | tail -5' 'cd x && pytest' \
@@ -584,6 +589,11 @@ EOF'
 hmut hdocdata '    i = j }               # data: the bodies and their terminators skipped' '    }' silent 'cat > r.md <<EOF
 npm test
 EOF'
+hmut unknownopt '    return unk(k + 1, j) && later(j + 1, e) }' '    return 0 }' held 'npm --loglevel silent test'
+hmut gounknown '    return tok[j] == "test" || (unk(k + 1, j) && later(j + 1, e)) }' '    return tok[j] == "test" }' held 'go -C sub test ./...'
+hmut artisan '    for (j = k + 1; j <= e; j++) if (base(tok[j]) == "artisan") return later(j + 1, e)' \
+  '    j = nonopt(k + 1, e); if (j <= e && base(tok[j]) == "artisan") return tok[nonopt(j + 1, e)] == "test"' held 'php -d memory_limit=-1 artisan test'
+hmut pyanywhere '    for (j = k + 1; j <= e; j++) {   # every word, not only the leading options' '    for (j = k + 1; j <= e && tok[j] ~ /^-[A-Za-z]*m/; j++) {' held 'python3 -W ignore -m pytest'
 hmut wrappers '    if (b ~ /^(sudo|doas|env|command|builtin|exec|time|nohup|nice|timeout|stdbuf|xargs)$/) {' '    if (0) {' held 'sudo -u ci npm test'
 hmut absent '  mh_mode "$fm" resource_gate "block advise off" block >/dev/null; mode=$MH_MODE' \
   '  mh_mode "$fm" resource_gate "block advise off" advise >/dev/null; mode=$MH_MODE' held 'npm test' 'kit_version: 0.50.0'

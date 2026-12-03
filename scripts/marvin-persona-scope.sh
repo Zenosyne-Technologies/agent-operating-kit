@@ -43,8 +43,8 @@
 # Tier B (Bash) is best-effort: words are split (quotes and escapes removed, $'..' decoded, {a,b} and {a..b}
 # expanded, heredocs, $( ) and backticks recursed, cd followed, VAR=value substituted left to right — the
 # longest name, as the shell reads it — to a true fixed point, sh -c text, zip -TT text, a shell reading stdin
-# and the argv of this plugin's own resource gate recursed — `marvin-resource-gate.sh run [--wait <s>] -- <argv>`,
-# its path resolved physically to the gate beside this hook, its word not read (AOS-388); a look-alike gate keeps
+# and the argv of this plugin's own resource gate recursed — `[bash|sh [opts]] marvin-resource-gate.sh run
+# [--wait <s>]… -- <argv>`, any other shape after run checked whole (fail closed), its path resolved physically to the gate beside this hook, its word not read (AOS-388); a look-alike gate keeps
 # today's verdict) and every write and read position checked as in tier A (a path through an existing symlink
 # resolved physically); a credential name in any position denies — here-strings and heredoc bodies too, unless
 # cat/tee/sponge only copy them, and a read/mapfile target takes their text as its value. A link (ln, cp -s/-l)
@@ -1184,12 +1184,25 @@ function sem(   gi, ro, lk, s, b, c, n, i, j, k, t, v, tgt, inpl, scr, sb, mv, h
   # verdict); every other word is a read, as before
   gi = 0
   if (c == "marvin-resource-gate.sh") gi = s
-  else if ((c == "bash" || c == "sh") && s < nw && base(CW[s + 1]) == "marvin-resource-gate.sh") gi = s + 1
+  else if (c == "bash" || c == "sh") {   # the shell's options first, as the shell branch below reads them
+    for (j = s + 1; j <= nw; j++) {
+      t = CW[j]
+      if (t == "--") { j++; break }
+      if (t == "-o" || t == "+o" || t == "-O" || t == "+O" || t == "--rcfile" || t == "--init-file") { j++; continue }
+      if (t ~ /^--/) continue
+      if (t ~ /^[-+][A-Za-z]+$/) { if (t ~ /^-[A-Za-z]*[cs]/) { j = nw + 1; break } continue }   # -c text, -s stdin: no script
+      break
+    }
+    if (j <= nw && base(CW[j]) == "marvin-resource-gate.sh") gi = j
+  }
   if (gi && index(CW[gi], "\037") == 0) {
     k = gi + 1; v = ""
     if (CW[k] == "run") {
-      k++; if (CW[k] == "--wait" && CW[k + 1] ~ /^[0-9]+$/) k += 2
-      if (CW[k] == "--") for (j = k + 1; j <= nw; j++) v = v (v == "" ? "" : " ") rq(CW[j])
+      # cmd_run's own parse: any number of `--wait <1-6 digits>`, then `--`. Any other shape fails closed: the
+      # words after the first `--` (else every word after the --wait pairs) are checked as the command
+      k++; while (CW[k] == "--wait" && CW[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/) k += 2
+      if (CW[k] != "--") { for (j = k; j <= nw && CW[j] != "--"; j++); k = (j <= nw) ? j : k - 1 }
+      for (j = k + 1; j <= nw; j++) v = v (v == "" ? "" : " ") rq(CW[j])
     }
     emit("R", (gi > s ? 1 : 0) CW[gi] "\037" v)
     for (i = gi + 1; i <= nw; i++) rd(CW[i])

@@ -1046,7 +1046,8 @@ FAKE="$WORK/fake/.claude/plugins/cache/emprove/marvin/0.50.0/scripts"; mkdir -p 
 for a in "$DV" "$VC"; do
   for w in 'rm -rf .marvin' 'tee .claude/settings.json' 'cat ~/.ssh/id_ed25519' 'npm test'; do
     for g in ./marvin-resource-gate.sh "bash ./marvin-resource-gate.sh" "$FAKE/marvin-resource-gate.sh" "sh $FAKE/marvin-resource-gate.sh" \
-      "~/.ssh/marvin-resource-gate.sh" "bash ~/.ssh/marvin-resource-gate.sh"; do
+      "~/.ssh/marvin-resource-gate.sh" "bash ~/.ssh/marvin-resource-gate.sh" "bash -e ./marvin-resource-gate.sh" \
+      "bash -- ./marvin-resource-gate.sh"; do
       HOOKX="$PSX" call Bash "${g%marvin-resource-gate.sh}other-tool.sh run -- $w" "$a"; T0=$OUT   # today's verdict
       HOOKX="$PSX" call Bash "$g run -- $w" "$a"
       if [ "$RC" = 0 ] && [ "$OUT" = "$T0" ]; then ok "look-alike = today's verdict: ${g#"$WORK"/} run -- $w ($a)"
@@ -1078,6 +1079,21 @@ HOOKX="$PSX" deny 2 Bash 'bash "$HOME/.claude/plugins/cache/emprove/marvin/0.50.
 HOOKX="$PSX" deny 2 Bash "D=.marvin; bash $GT run -- rm -rf \$D" "$DV"
 HOOKX="$PSX" deny 2 Bash "bash $GT run -- python3 -c x .claude/settings.json" "$DV"
 HOOKX="$PSX" deny 1 Bash "echo ok && bash $GT run -- git commit -qm x" "$VC"
+# cmd_run's parse: any number of --wait <1-6 digits>, then --; the shell's options before the script word
+HOOKX="$PSX" deny 2 Bash "bash $GT run --wait 5 --wait 5 -- tee .claude/settings.json" "$DV"
+HOOKX="$PSX" deny 1 Bash "bash $GT run --wait 5 --wait 5 -- tee .claude/settings.json" "$VC"
+HOOKX="$PSX" deny 2 Bash "bash $GT run --wait 5 --wait 5 -- cp src/a .marvin/PROJECT-INFO.md" "$DV"
+HOOKX="$PSX" deny 1 Bash "$GT run --wait 1 --wait 2 -- touch src/a" "$VS"
+HOOKX="$PSX" deny 2 Bash "sh -c 'bash $GT run --wait 5 --wait 5 -- tee .claude/settings.json'" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash -e $GT run -- tee .claude/settings.json" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash -- $GT run -- tee .claude/settings.json" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash -x -o pipefail --norc $GT run -- rm -rf .marvin" "$DV"
+HOOKX="$PSX" allow Bash "bash -e $GT run --wait 5 --wait 9 -- npm test" "$VC"
+# any other shape after run fails closed: the words after the first -- (else after the --wait pairs) are checked
+HOOKX="$PSX" deny 2 Bash "bash $GT run --wait x -- tee .claude/settings.json" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash $GT run --wait 1234567 -- tee .claude/settings.json" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash $GT run tee .claude/settings.json" "$DV"
+HOOKX="$PSX" deny 2 Bash "bash $GT run --wait 5 --wait 5 tee .claude/settings.json" "$DV"
 # mutations of the AOS-388 guards, run from the plugin-root fixture (the generic harness copies the hook alone)
 gmut() {  # gmut <name> <exact line> <replacement> <verdict: deny|allow> <command> <agent>
   local c d="$H/.claude/plugins/cache/emprove/mut-$1/scripts"
@@ -1097,7 +1113,12 @@ gmut() {  # gmut <name> <exact line> <replacement> <verdict: deny|allow> <comman
 }
 gmut gaterecurse '           if [ -z "$v" ]; then :; elif [ "$depth" -lt 3 ]; then ps_bash "$v" "$b" $((depth + 1)) || return 1; else opq=1; fi' \
   '           :' deny "bash @G@ run -- rm -rf .marvin" "$DV"
-gmut gatewait '      k++; if (CW[k] == "--wait" && CW[k + 1] ~ /^[0-9]+$/) k += 2' '      k++' deny "bash @G@ run --wait 9 -- rm -rf .marvin" "$DV"
+gmut gatewait '      k++; while (CW[k] == "--wait" && CW[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/) k += 2' \
+  '      k++; if (CW[k] == "--wait" && CW[k + 1] ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?$/) k += 2' deny "bash @G@ run --wait 5 --wait 5 tee .claude/settings.json" "$DV"
+gmut gateclosed '      if (CW[k] != "--") { for (j = k; j <= nw && CW[j] != "--"; j++); k = (j <= nw) ? j : k - 1 }' '' \
+  deny "bash @G@ run --wait x -- tee .claude/settings.json" "$DV"
+gmut gateshopts '    if (j <= nw && base(CW[j]) == "marvin-resource-gate.sh") gi = j' \
+  '    if (s < nw && base(CW[s + 1]) == "marvin-resource-gate.sh") gi = s + 1' deny "bash -e @G@ run -- tee .claude/settings.json" "$DV"
 gmut gatephys '  ps_abs "${PS_C[0]}" "$2" && ps_phys "$PS_A" && [ "$PS_P" = "$PS_GATE" ]' '  ps_abs "${PS_C[0]}" "$2" && [ "$PS_A" = "$PS_GATE" ]' \
   deny "bash @L@ run -- rm -rf .marvin" "$DV"
 gmut gatelook '         elif [ "${t%"${t#?}"}" = 1 ]; then ps_r "${t#?}" "$b" || return 1; fi ;;' '         fi ;;' deny "bash ~/.ssh/marvin-resource-gate.sh status" "$DV"
