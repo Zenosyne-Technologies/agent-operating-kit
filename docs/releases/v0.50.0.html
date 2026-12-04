@@ -48,6 +48,7 @@
 <p><strong>Decisions and deviations, flagged for the architect.</strong></p>
 <ul>
 <li><strong>Recognising the gate only adds checks.</strong> Three review rounds each closed a shell-parse route around the persona-scope exemption and each re-review found another. A read-only rethink replaced the exemption with one rule: every <code>marvin-resource-gate.sh run</code> word adds a check of its tail, and the gate path is masked only for confirmed command positions whose count matches its whole-word occurrences. Rare forms are now denied: <code>source … &amp;&amp; bash &lt;gate&gt; run …</code>, nesting past depth 3, <code>su -c</code>, <code>flock -c</code>, <code>script -c</code>.</li>
+<li><strong>Two older holes closed (Security).</strong> v0.49.0 and earlier let a sub-agent write a protected path through <code>bash +c '…'</code>, or through <code>-c</code> text running a shell that reads the command's stdin (<code>bash -c bash &lt;&lt;&lt; '…'</code>). Both are now denied; consumers on v0.49.0 or earlier should upgrade.</li>
 <li><strong>The hold message never echoes the command.</strong> It names the gate prefix and says "the same command" (spec note 4).</li>
 <li><strong>No questions nudge.</strong> The sub-session's own mod polls while a question waits, so no cross-session text is sent (spec note 5).</li>
 <li><strong>Open: the sandbox write allow-list.</strong> Whether install should add <code>~/.marvin/resource-gate/</code> to a project sandbox's allow-list (spec call 3) is left to the architect; without it, a sandboxed session's gate only advises.</li>
@@ -105,6 +106,7 @@
 <li>The gate takes its command as argv, never through <code>eval</code>. Its numbers are checked as whole digit words before any arithmetic.</li>
 <li>Records that cross projects keep only the program and its first plain subcommand word, with secret patterns redacted. Names are cut to 64 bytes of <code>[A-Za-z0-9._-]</code>. Every Docker call is time-bounded.</li>
 <li>Recognising the gate only adds checks in the persona scope: the gated command, its here-strings and heredocs, and the gate's stdin are all checked.</li>
+<li>Closes two persona-scope holes present in v0.49.0 and earlier: a sub-agent could write a protected path (e.g. <code>.claude/settings.json</code>) through <code>bash +c '…'</code>, or through <code>-c</code> text that runs a shell reading the command's stdin (<code>bash -c bash &lt;&lt;&lt; '…'</code>). Both are now denied; upgrade to close them.</li>
 </ul>
 <h3 id="changes-action-needed">Action needed</h3>
 <ul>
