@@ -25,6 +25,7 @@ What changed in each Marvin release, newest first, in fixed categories — Actio
 - The gate takes its command as argv, never through `eval`. Its numbers are checked as whole digit words before any arithmetic.
 - Records that cross projects keep only the program and its first plain subcommand word, with secret patterns redacted. Names are cut to 64 bytes of `[A-Za-z0-9._-]`. Every Docker call is time-bounded.
 - Recognising the gate only adds checks in the persona scope: the gated command, its here-strings and heredocs, and the gate's stdin are all checked.
+- Closes two persona-scope holes present in v0.49.0 and earlier: a sub-agent could write a protected path (e.g. `.claude/settings.json`) through `bash +c '…'`, or through `-c` text that runs a shell reading the command's stdin (`bash -c bash <<< '…'`). Both are now denied; upgrade to close them.
 
 ### Action needed
 - Run `/marvin:upgrade-agent-os`. Heavy commands are now held unless run through the gate; set `resource_gate: advise` or `off` to soften that. Update marvin-progress to 0.4.0 for the sub-session view.
