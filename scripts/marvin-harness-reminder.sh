@@ -30,7 +30,9 @@ tp=$(printf '%s' "$MH_IN" | mh_get transcript_path) || exit 0
 count=$(mh_user_prompts "$tp") || exit 0
 printf '%s' "$count" | grep -Eq '^[0-9]+$' || exit 0
 reason=""
-if [ "$(mh_compactions "$tp" 2>/dev/null || echo 0)" -ge 1 ] && [ "$(mh_user_prompts "$tp" --since-compact 2>/dev/null)" = 0 ]; then
+nc=$(mh_compactions "$tp" 2>/dev/null); case "$nc" in ''|*[!0-9]*) nc=0 ;; esac
+sc=$(mh_user_prompts "$tp" --since-compact 2>/dev/null); case "$sc" in ''|*[!0-9]*) sc=1 ;; esac
+if [ "$nc" -ge 1 ] && [ "$sc" -eq 0 ]; then
   reason=compaction
 else
   ug=$(mh_fm_value "$fm" update_gate | tr 'A-Z' 'a-z')
