@@ -39,13 +39,15 @@ const handler = (): Handler => {
 
 /** Runs the hook; returns what `next` received (null: it was not called) and what the hook returned. */
 const run = async (h: Handler, $: unknown, e: Input) => {
-  const got: { seen: Input | null } = { seen: null }
+  const got: { seen: Input | null; calls: number } = { seen: null, calls: 0 }
   const answer = { messages: e.messages, tokensBefore: 5 }
   const result = await h($, e, async (x: Input) => {
     got.seen = x
+    got.calls++
     return answer
   })
   expect(result).toBe(answer)
+  expect(got.calls).toBe(1)
   return got.seen
 }
 
@@ -102,4 +104,17 @@ test('harness: readKitCore throwing passes unchanged', async () => {
   const e: Input = { trigger: 'auto', messages: MSGS }
   const bad = { ...host('/repo/h7', true), fs: { ...host('/repo/h7', true).fs, exists: async () => { throw new Error('EIO') } } }
   expect(await run(handler(), bad, e)).toBe(e)
+})
+
+test('harness: a rejection from next propagates and next is called once', async () => {
+  const h = handler()
+  let calls = 0
+  const e: Input = { trigger: 'auto', messages: MSGS }
+  await expect(
+    h(host('/repo/h8', true), e, async () => {
+      calls++
+      throw new Error('summarizer failed')
+    }),
+  ).rejects.toThrow('summarizer failed')
+  expect(calls).toBe(1)
 })

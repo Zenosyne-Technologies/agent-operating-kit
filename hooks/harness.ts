@@ -29,6 +29,7 @@ export const registerHarness = (on: On): void => {
   on('session.compact', async ($, e, next) => {
     try {
       if (e.agentId === undefined && (await readKitCore($)) !== null) {
+        // Returned un-awaited on purpose: a rejection from next never reaches the catch, so next is never called twice.
         return next({ ...e, instructions: compactInstructions(e.instructions) })
       }
     } catch {
