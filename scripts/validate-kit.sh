@@ -241,14 +241,42 @@ fi
 grep -qF 'hooks/user-update-rules.txt' scripts/marvin-session-start.sh || ss="$ss marvin-session-start.sh does not print $RF;"
 [ -z "$ss" ] && pass style-sync || fail style-sync "$ss"
 
-# ── 18. hooks-registered: every hook script runs under its event in hooks/hooks.json, the sub-agent
+# ── 18. harness-sync: the harness digest (hooks/harness-digest.txt) stays true to the kit core and the rules block —
+# within 1500 bytes, its embedded user-update rules equal hooks/user-update-rules.txt, every `(kit core: X)` names a
+# `## X` heading of the kit core (an exact match, or X followed by " (" and a parenthetical), it holds no
+# backslash and no control byte but LF (the hook's JSON escaper then has nothing to get wrong on any awk), the
+# compaction instructions constant exists in hooks/harness.ts and the reminder hook is registered in hooks/hooks.json
+HD=hooks/harness-digest.txt; KC=templates/marvin/CLAUDE.marvin.md; hs=""
+if [ ! -f "$HD" ]; then hs="$hs $HD missing;"; else
+  [ "$(LC_ALL=C wc -c < "$HD" | tr -d ' ')" -le 1500 ] || hs="$hs $HD is over 1500 bytes;"
+  [ "$(LC_ALL=C tr -d '\000-\011\013-\037\177\\' < "$HD" | LC_ALL=C wc -c | tr -d ' ')" = "$(LC_ALL=C wc -c < "$HD" | tr -d ' ')" ] \
+    || hs="$hs $HD holds a backslash or a control byte other than LF;"
+  if grep -qxF '<!-- user-update-rules:begin -->' "$HD" && grep -qxF '<!-- user-update-rules:end -->' "$HD"; then
+    hemb=$(awk '$0 == "<!-- user-update-rules:end -->" { f = 0 } f { print } $0 == "<!-- user-update-rules:begin -->" { f = 1 }' "$HD")
+    [ -s "$RF" ] && [ "$hemb" = "$(cat "$RF")" ] || hs="$hs $HD's embedded rules block differs from $RF;"
+  else hs="$hs $HD lacks a user-update-rules begin or end marker;"; fi
+  hrefs=$(grep -o '(kit core: [^)]*)' "$HD" | sed 's/^(kit core: //; s/)$//' | sort -u)
+  [ -n "$hrefs" ] || hs="$hs $HD names no kit core section;"
+  while IFS= read -r hr; do
+    [ -n "$hr" ] || continue
+    awk -v t="$hr" '/^## / { h = substr($0, 4); if (h == t || index(h, t " (") == 1) ok = 1 } END { exit !ok }' "$KC" \
+      || hs="$hs $HD names kit core section '$hr' with no matching ## heading in $KC;"
+  done <<EOF2
+$hrefs
+EOF2
+fi
+grep -q 'MARVIN_COMPACT_INSTRUCTIONS' hooks/harness.ts 2>/dev/null || hs="$hs hooks/harness.ts lacks MARVIN_COMPACT_INSTRUCTIONS;"
+grep -qF 'marvin-harness-reminder.sh' hooks/hooks.json || hs="$hs hooks/hooks.json does not register marvin-harness-reminder.sh;"
+[ -z "$hs" ] && pass harness-sync || fail harness-sync "$hs"
+
+# ── 19. hooks-registered: every hook script runs under its event in hooks/hooks.json, the sub-agent
 # hooks scoped to the marvin:* personas, the brief lint to the Agent tool, the Docker lint and the resource gate to Bash, the
 # ticket lint to the tracker-write tools and the persona scope hook to the write, Bash and read tools
 IFS= read -r -d '' HR_PY <<'PY' || true
 import json
 want = {"SessionStart": ["marvin-session-start.sh", "marvin-worktree-sweep.sh", "marvin-docker-sweep.sh", "marvin-runs-sync.sh --session-start"],
         "PostToolUse": ["marvin-context-budget.sh", "marvin-runs-sync.sh --post-tool"],
-        "UserPromptSubmit": ["marvin-context-budget.sh", "marvin-update-gate.sh"],
+        "UserPromptSubmit": ["marvin-context-budget.sh", "marvin-update-gate.sh", "marvin-harness-reminder.sh"],
         "Stop": ["marvin-update-gate.sh", "marvin-runs-sync.sh --stop"], "SubagentStart": ["marvin-subagent-rules.sh"],
         "SubagentStop": ["marvin-subagent-gate.sh", "marvin-worktree-mark.sh", "marvin-runs-sync.sh --subagent-stop"], "PreToolUse": ["marvin-brief-lint.sh", "marvin-docker-lint.sh", "marvin-resource-gate.sh hook", "marvin-ticket-lint.sh", "marvin-persona-scope.sh"]}
 matcher = {"SubagentStart": "^marvin:", "SubagentStop": "^marvin:", "marvin-brief-lint.sh": "Agent|Task",
@@ -269,7 +297,7 @@ PY
 hr=$(python3 -c "$HR_PY" 2>&1)
 [ -z "$hr" ] && pass hooks-registered || fail hooks-registered "$(echo $hr)"
 
-# ── 19. profile-window: the hook lib's default context window is the orchestrator window of EVERY
+# ── 20. profile-window: the hook lib's default context window is the orchestrator window of EVERY
 # `## Profile:` table in the model profile (the hook cannot tell which profile a project runs)
 lw=$(sed -nE 's/^MH_DEFAULT_WINDOW_K=([0-9]+).*/\1/p' scripts/lib/marvin-hook-lib.sh)
 # One line per `## Profile:` heading — the window is empty when the section has no orchestrator row, so
@@ -294,7 +322,7 @@ $pwr
 EOF
 [ -z "$pwf" ] && pass profile-window || fail profile-window "${pwf# }"
 
-# ── 20. profile-parity: every `## Profile:` table in the model profile has the same column header and the
+# ── 21. profile-parity: every `## Profile:` table in the model profile has the same column header and the
 # same five tier rows, so a profile can never silently lack a tier (or a column) another one resolves
 PP_PY=$(cat <<'PY'
 import re, sys
@@ -331,7 +359,7 @@ PY
 pp=$(python3 -c "$PP_PY" "$MP" 2>&1)
 [ -z "$pp" ] && pass profile-parity || fail profile-parity "$pp"
 
-# ── 21. runs-layout: the briefing template carries the per-session run layout literal. The SessionStart
+# ── 22. runs-layout: the briefing template carries the per-session run layout literal. The SessionStart
 # run-state hook (marvin-runs-sync.sh --session-start) creates a project's session folder only when the
 # installed briefing.md carries it, so a template that lost it would silently switch every install back
 # to the flat, checkout-local layout (AOS-224).
@@ -339,7 +367,7 @@ BR=templates/marvin/agents/briefing.md
 if grep -qF '.marvin/runs/<session>/' "$BR" 2>/dev/null; then pass runs-layout
 else fail runs-layout "$BR lacks the per-session layout literal .marvin/runs/<session>/ (the run-state hook gates on it)"; fi
 
-# ── 22. run-patterns: the prune allowlist in briefing.md item 11 quotes the hook lib's session and key
+# ── 23. run-patterns: the prune allowlist in briefing.md item 11 quotes the hook lib's session and key
 # regexes verbatim. The orchestrator validates prune targets by the briefing's copy and the hooks carry by
 # the lib's, so a copy that drifted would prune what the hooks never carry, or refuse what they do (AOS-224).
 rp=""
@@ -350,7 +378,7 @@ for c in MH_SESSION_RE MH_KEY_RE; do
 done
 [ -z "$rp" ] && pass run-patterns || fail run-patterns "${rp# }"
 
-# ── 23. fleet-pairs: every routed fleet event has both halves — the child's sending half in
+# ── 24. fleet-pairs: every routed fleet event has both halves — the child's sending half in
 # fleet-child.md and the master's receiving half in fleet.md, each marked by its **E-<event>** tag
 # exactly once per guide (the kit's dominant defect is a rule written in one half and not the other)
 fp=""
@@ -370,7 +398,7 @@ for t in $tc; do
 done
 [ -z "$fp" ] && pass fleet-pairs || fail fleet-pairs "$fp"
 
-# ── 24. frontmatter-quoting: the free-text PROJECT-INFO keys are quoted scalars in the template, so a
+# ── 25. frontmatter-quoting: the free-text PROJECT-INFO keys are quoted scalars in the template, so a
 # value holding ": " or " #" cannot break the YAML frontmatter (the installer escapes \ and ")
 fq=""
 for k in project description brief owner tracker_coordinates stack dev_command; do
@@ -378,7 +406,7 @@ for k in project description brief owner tracker_coordinates stack dev_command; 
 done
 [ -z "$fq" ] && pass frontmatter-quoting || fail frontmatter-quoting "${fq# }"
 
-# ── 25. marketplace: every `claude plugin marketplace add` that names a Zenosyne-Technologies repo names
+# ── 26. marketplace: every `claude plugin marketplace add` that names a Zenosyne-Technologies repo names
 # the emprove marketplace, the one whose marketplace.json lists marvin and its companions (AOS-297: the
 # install skill's telemetry advice named the kit repo, which has none). Third-party marketplaces are not checked.
 # The docs site counts too: every *.html under docs/ (the local docs/superpowers/ aside) and everything under site/.
@@ -387,7 +415,7 @@ mk=$(grep -rnoiE 'marketplace add +zenosyne-technologies/[A-Za-z0-9._-]+' skills
   | grep -vE ':marketplace add +Zenosyne-Technologies/emprove-marketplace$' | tr '\n' ' ')
 [ -z "$mk" ] && pass marketplace || fail marketplace "marketplace add must name Zenosyne-Technologies/emprove-marketplace: ${mk% }"
 
-# ── 26. codeguard-grading: the one sentence that grades a CodeGuard rule violation is owned by codeguard.md
+# ── 27. codeguard-grading: the one sentence that grades a CodeGuard rule violation is owned by codeguard.md
 # and repeated byte-identical by the Claude security stage and the Codex security lane, so both validators
 # grade a violation alike (AOS-257). A copy that drifted would let one validator FAIL what the other notes.
 CG_SENTENCE="A CodeGuard rule violation is FAIL only when it is itself an exploitable security defect at this stage's must-fix bar; a hygiene-only violation is a note."
@@ -398,7 +426,7 @@ for f in templates/marvin/agents/codeguard.md templates/marvin/agents/validation
 done
 [ -z "$cg" ] && pass codeguard-grading || fail codeguard-grading "${cg# }"
 
-# ── 27. progress-contract: the progress-panel contract has one machine-readable owner (hooks/progress/contract.ts)
+# ── 28. progress-contract: the progress-panel contract has one machine-readable owner (hooks/progress/contract.ts)
 # and one prose owner (progress-panel.md). PERSONAS must equal the agents/*.md `name:` set, each persona's GATE_OF
 # value must appear as the same `| marvin:<name> | <gate> |` row of the markdown table (null = `none`), and every
 # table row must be in contract.ts (AOS-276). The state contract (types/index.d.ts, which imports nothing) declares
@@ -458,7 +486,7 @@ if [ ! -f "$pc" ] || [ ! -f "$pm" ]; then pcf="missing $pc or $pm"; else
 fi
 [ -z "$pcf" ] && pass progress-contract || fail progress-contract "${pcf# }"
 
-# ── 28. persona-avatars: every avatar key a persona declares is one marvin's module would publish (AOS-278):
+# ── 29. persona-avatars: every avatar key a persona declares is one marvin's module would publish (AOS-278):
 # `avatar` in contract.ts COSTUMES, `avatar_motion` in MOTIONS, `avatar_color` a quoted "#RRGGBB" (unquoted, YAML
 # reads the `#` as a comment), `avatar_sprite` a plugin-root-relative file (no `..`, not absolute, no link out of
 # the root) of `<char>: #RRGGBB` palette lines, a blank line, then 1-28 rows of 1-30 cells. Declaring nothing is
@@ -518,11 +546,11 @@ PY
 )
 [ -z "$pav" ] && pass persona-avatars || fail persona-avatars "$pav"
 
-# ── 29. docs-site: the GitHub Pages site in docs/ is exactly what site/ builds to (AOS-299) — no stale,
+# ── 30. docs-site: the GitHub Pages site in docs/ is exactly what site/ builds to (AOS-299) — no stale,
 # missing or orphan output. Fix by running `bash scripts/build-docs.sh` and committing docs/.
 ds=$(bash scripts/build-docs.sh --check 2>&1) && pass docs-site || fail docs-site "$(printf '%s' "$ds" | tr '\n' ' ')"
 
-# ── 30. agentic-lint: the kit dogfoods its own agent-surface lint (AOS-354) — hidden content, secrets,
+# ── 31. agentic-lint: the kit dogfoods its own agent-surface lint (AOS-354) — hidden content, secrets,
 # runtime fetches, unpinned sources and risky settings across everything the plugin ships. Only git-TRACKED
 # files are linted (the gitignored, engine-generated .claude-plugin/types/ is not ours), listed NUL-separated
 # so no name is split; --strict-allow makes a stale allow entry fail too. A deliberate hit goes in
@@ -536,7 +564,7 @@ else
     && pass agentic-lint || fail agentic-lint "findings or stale entries (scripts/lib/agentic-lint-allow.txt): $(printf '%s' "$al" | tr '\n' ' ')"
 fi
 
-# ── 31. persona-tools: every shipped persona declares its least-privilege key (AOS-351) — a `tools:` or
+# ── 32. persona-tools: every shipped persona declares its least-privilege key (AOS-351) — a `tools:` or
 # `disallowedTools:` line in its frontmatter (spec C1: read-only personas use disallowedTools). Failure
 # lists the files.
 pt=""

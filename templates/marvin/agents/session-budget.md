@@ -36,7 +36,7 @@ At level 3, say it plainly at the top of every reply until the user acts:
 - **At an epic or release edge → a fresh session**, with the one-line prompt that resumes.
 - **Units approved** (`sub-sessions.md` *Units and keys*): the next approved unit starts as a sub-session instead of a resume prompt.
 
-Without the plugin's hook, check at milestone close and act on the same table.
+Without the plugin's hook, check at milestone close and act on the same table. A compaction keeps a **Marvin state** section (milestone, epic and plan; each open task's key, step and persona; agents and sub-sessions in flight; open questions; consents and decisions awaiting the user; the last Next) where the host supports mods, and the first prompt after it carries the harness digest.
 
 A fleet child or master, and a sub-session or its orchestrator while one runs, follows its guide's rest rule (`fleet-child.md`, `fleet.md`, `sub-session.md`, `sub-sessions.md`) instead of this level-3 nudge, and writes its handoff where its guide says; the hook emits the fleet and `SUB` messages.
 

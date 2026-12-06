@@ -32,6 +32,8 @@ jobs:
         run: bash scripts/test-hook-lib.sh
       - name: Run update gate tests
         run: bash scripts/test-update-gate.sh
+      - name: Run harness reminder tests
+        run: bash scripts/test-harness-reminder.sh
       - name: Run sub-agent hook tests
         run: bash scripts/test-subagent-hooks.sh
       - name: Run brief lint tests
