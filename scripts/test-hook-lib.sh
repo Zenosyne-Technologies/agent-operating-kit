@@ -393,6 +393,59 @@ done
 F mh_since_compact "$C"; rc 0
 if printf '%s' "$OUT" | grep -Eq '^([1-9]|[1-9][0-9]) 61$'; then ok "n < 100 (capped at 8 MB), k = first message ($OUT)"; else bad "got '$OUT', want '<n<100> 61'"; fi
 
+hd "UP1 mh_user_prompts counts only typed main-thread prompts (string and text-block content)"
+up() { printf '{"parentUuid":"p","isSidechain":false,"type":"user","message":{"role":"user","content":%s},"uuid":"u%d"}\n' "$2" "$RANDOM" >> "$1"; }
+upx() { printf '{"parentUuid":"p","isSidechain":false,%s"type":"user","message":{"role":"user","content":%s},"uuid":"u"}\n' "$2" "$3" >> "$1"; }
+C="$WORK/up1.jsonl"; : > "$C"
+up "$C" '"first prompt"'
+up "$C" '[{"type":"text","text":"second prompt"}]'
+up "$C" '[{"type":"tool_result","tool_use_id":"toolu_1","content":"out"}]'
+up "$C" '[{"type":"tool_result","tool_use_id":"toolu_2","content":"out"}]'
+up "$C" '"<command-name>/model</command-name>\n<command-message>model</command-message>"'
+up "$C" '[{"type":"text","text":"[Request interrupted by user]"}]'
+upx "$C" '"isMeta":true,' '[{"type":"text","text":"Base directory for this skill: x"}]'
+printf '{"isSidechain":true,"type":"user","message":{"role":"user","content":"sub-agent brief"}}\n' >> "$C"
+up "$C" '"<local-command-stdout>Set model</local-command-stdout>"'
+up "$C" '"<local-command-stderr>oops</local-command-stderr>"'
+printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"reply"}]}}\n' >> "$C"
+up "$C" '"third prompt"'
+F mh_user_prompts "$C"; rc 0; eq 3
+F mh_user_prompts "$C" --since-compact; rc 0; eq 3   # no compact_boundary in the file: the overall count (caller asks mh_compactions)
+
+hd "UP2 --since-compact counts after the last main-thread boundary; the compact summary is no prompt"
+C="$WORK/up2.jsonl"; : > "$C"
+up "$C" '"p1"'; up "$C" '"p2"'; boundary "$C"
+upx "$C" '"isCompactSummary":true,' '"This session is being continued from a previous conversation"'
+printf '{"isSidechain":true,"type":"system","subtype":"compact_boundary","content":"Conversation compacted"}\n' >> "$C"
+up "$C" '"p3"'
+F mh_user_prompts "$C"; rc 0; eq 3
+F mh_user_prompts "$C" --since-compact; rc 0; eq 1
+boundary "$C"; F mh_user_prompts "$C" --since-compact; rc 0; eq 0
+
+hd "UP3 unreadable, missing, empty-arg and empty-file inputs"
+F mh_user_prompts "$WORK/none.jsonl"; rc 1
+F mh_user_prompts ""; rc 1
+F mh_user_prompts "$WORK"; rc 1
+: > "$WORK/up3.jsonl"; F mh_user_prompts "$WORK/up3.jsonl"; rc 0; eq 0
+
+hd "UP4 a 20 MB transcript is counted well inside the hook's 10 s timeout"
+C="$WORK/up4.jsonl"; : > "$C"; bigpad=$(head -c 2000 /dev/zero | tr "\0" x)
+for _i in $(seq 100); do printf '{"isSidechain":false,"type":"assistant","message":{"content":[{"type":"text","text":"%s"}]}}\n' "$bigpad"; done > "$WORK/up4.blk"
+up "$C" '"head"'
+for _i in $(seq 100); do cat "$WORK/up4.blk"; done >> "$C"   # 10000 lines, ~20 MB
+up "$C" '"tail"'
+t0=$SECONDS; F mh_user_prompts "$C"; t1=$SECONDS
+rc 0; eq 2
+if [ $((t1 - t0)) -le 5 ]; then ok "$(( $(wc -c < "$C") / 1000000 )) MB in $((t1 - t0)) s"; else bad "took $((t1 - t0)) s"; fi
+
+hd "UG1 mh_ug_ids: the update gate's check ids, one per line; empty on a clean reply"
+F mh_ug_ids $'All done.\n<details>\nfold\n</details>'; rc 0; eq "U1"
+F mh_ug_ids "All done. Nothing folded."; rc 0; eq ""
+F mh_ug_ids $'All done 🚀'; rc 0; eq "U2"
+F mh_ug_ids $'| a | ✅ |\n'; rc 0; eq "U4"
+F mh_ug_ids $'<details>x 🚀'; rc 0; eq "U1
+U2"
+
 hd "EP mh_enabled_plugins: effective enabledPlugins across user < project < local < managed"
 EPR="$WORK/ep"; mkdir -p "$EPR/p/.claude" "$EPR/cfg"; EPT=$(printf '\t')
 epw() { printf '{"enabledPlugins":{"x@m":%s}}' "$2" > "$1"; }

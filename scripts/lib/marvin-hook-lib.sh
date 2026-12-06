@@ -225,6 +225,92 @@ mh_since_compact() {
   return 0
 }
 
+# mh_ug_ids <text> — the update gate's U1–U4 check (user-updates.md), shared by marvin-update-gate.sh and the
+# digest hook: prints the failed ids one per line, nothing when the text passes. rc 0. The awk program is the
+# gate's own, moved here verbatim (MH_UG_AWK).
+# Byte-level (LC_ALL=C): ✅ \342\234\205 · ❌ \342\235\214 · ⚠ \342\232\240 · ⏳ \342\217\263 · ⏭ \342\217\255.
+# "Pictographic" = U+1F000–1FAFF (\360\237[\200-\253]) or U+2600–27BF, U+2B00–2BFF (\342[\230-\236\254-\257]).
+IFS= read -r -d '' MH_UG_AWK <<'AWK' || true
+function lb(s,   i, k, p) {  # bold labels written with the colon inside (**What:**) -> **What**
+  split("What|Impact|Cause|Fix|Needs you?", k, "|")
+  for (i = 1; i <= 5; i++) while ((p = index(s, "**" k[i] ":**")) > 0) s = substr(s, 1, p - 1) "**" k[i] "**" substr(s, p + length(k[i]) + 5)
+  return s }
+function pt(s,   x, p) {  # a table row -> its first cell as a bold point token ("" if no point); other lines are label-normalised
+  if (s !~ /^[ \t]*(>[ \t]*)?\|/) return lb(s)
+  x = s; sub(/^[ \t]*(>[ \t]*)?\|/, "", x); p = index(x, "|"); if (p) x = substr(x, 1, p - 1)
+  gsub(/\*\*/, "", x); sub(/^[ \t]+/, "", x); sub(/[ \t]+$/, "", x); sub(/:$/, "", x); sub(/[ \t]+$/, "", x)
+  if (x == "What" || x == "Impact" || x == "Cause" || x == "Fix" || x == "Needs you?") return "**" x "**"
+  return "" }  # (English labels only feed the order check; the point count is ispoint)
+function hasall(c) { return index(c, "**What**") && index(c, "**Impact**") && index(c, "**Cause**") && index(c, "**Fix**") && index(c, "**Needs you?**") }
+function ispoint(s, nx,   x, y, p) {  # 1 if s is a point line (callers pass only ">" lines or table rows): a bold-led (bulleted) blockquote line, or a table row with a first cell
+  if (s ~ /^[ \t]*(>[ \t]*)?\|/) {  # table row: first cell non-empty, not a separator row, not the header (the row above a separator)
+    y = nx; if (sub(/^[ \t]*(>[ \t]*)?\|/, "", y) && y ~ /^[ \t]*:?-+:?[ \t]*(\|.*)?$/) return 0
+    x = s; sub(/^[ \t]*(>[ \t]*)?\|/, "", x); p = index(x, "|"); if (p) x = substr(x, 1, p - 1)
+    gsub(/[ \t]/, "", x); return x != "" && x !~ /^:?-+:?$/ }
+  x = s; sub(/^[ \t]*>[ \t]*/, "", x); sub(/^[-*][ \t]+/, "", x)
+  return x ~ /^\*\*[^*]+\*\*/ }
+function inorder(c,   k, p, q, r) {
+  split("**What**|**Impact**|**Cause**|**Fix**|**Needs you?**", k, "|"); p = 0
+  for (q = 1; q <= 5; q++) { r = index(substr(c, p + 1), k[q]); if (!r) return 0; p += r }
+  return 1 }
+{ l = $0; sub(/\r$/, "", l)
+  if (l ~ /^[ \t]*(```|~~~)/) { fence = !fence; next }
+  if (fence) next
+  gsub(/`[^`]*`/, "", l)
+  L[++n] = l }
+END {
+  ck = "\342\234\205"; cx = "\342\235\214"; wn = "\342\232\240"; hg = "\342\217\263"; sk = "\342\217\255"
+  qm = "\342\235\223"; TQ = "^" qm " [0-9]+ [^ ].* \342\200\224 [^ ].*$"  # the questions tail line: "❓ <N> <words> — <words>"
+  for (i = 1; i <= n; i++) { l = L[i]
+    if (l ~ TQ) { tl = i; sub("^" qm, "", l) }
+    if (tolower(l) ~ /<details/) u1 = 1
+    t = l; gsub(ck, "", t); gsub(cx, "", t); gsub(wn, "", t)
+    if (t ~ /\360\237[\200-\253]/ || t ~ /\342[\230-\236\254-\257]/) u2 = 1
+    if (l ~ /^[ \t]*>[ \t]*\*\*[ \t]*(\342\232\240|\342\235\214)/) {
+      c = ""; cnt = 0
+      for (j = i + 1; j <= n && L[j] ~ /^[ \t]*>/; j++) { c = c "\n" pt(L[j]); cnt += ispoint(L[j], L[j + 1]) }
+      if (!cnt) { while (j <= n && L[j] ~ /^[ \t]*$/) j++
+        for (; j <= n && L[j] ~ /^[ \t]*(>[ \t]*)?\|/; j++) { c = c "\n" pt(L[j]); cnt += ispoint(L[j], L[j + 1]) } }
+      if (cnt < 5 || (hasall(c) && !inorder(c))) u3 = 1
+      st = i }
+    if (l ~ /^[ \t]*\|/ && (index(l, ck) || index(l, cx) || index(l, wn) || index(l, hg) || index(l, sk))) st = i
+    if (l ~ /^[ \t]*(\*\*[^*]+\*\*:?|#+[ \t]+[^ \t].*)[ \t:]*$/) tl = i }
+  if (u1) print "U1"
+  if (u2) print "U2"
+  if (u3) print "U3"
+  if (st && tl <= st) print "U4" }
+AWK
+mh_ug_ids() { printf '%s\n' "${1:-}" | LC_ALL=C awk "$MH_UG_AWK"; return 0; }
+
+# mh_user_prompts <transcript> [--since-compact] — the number of main-thread user prompts, as one integer:
+# a "type":"user" line that is not a sidechain, meta or compact-summary line, holds no tool_result block, and
+# whose text (a string content or a text block) does not start with <command-name>, <local-command-stdout>,
+# <local-command-stderr> or [Request interrupted. One LC_ALL=C awk pass over the file, no per-line shell
+# loop. --since-compact counts only after the LAST main-thread compact_boundary (MH_COMPACT_PAT); with none
+# in the file it prints the overall count — the caller asks mh_compactions whether one happened. rc 1 when
+# the file is unreadable.
+mh_user_prompts() {
+  [ -n "${1:-}" ] && [ -f "$1" ] && [ -r "$1" ] || return 1
+  local since=0
+  [ "${2:-}" = "--since-compact" ] && since=1
+  LC_ALL=C awk -v since="$since" -v cpat="$MH_COMPACT_PAT" '
+    function nonprompt(s,   i, k, h) {
+      split("<command-name>|<local-command-stdout>|<local-command-stderr>|[Request interrupted", k, "|")
+      for (i = 1; i <= 4; i++) {
+        if (index(s, "\"content\":\"" k[i]) || index(s, "\"text\":\"" k[i])) return 1
+      }
+      return 0 }
+    index($0, "\"isSidechain\":true") { next }
+    since && index($0, cpat) { n = 0; next }
+    !index($0, "\"type\":\"user\"") { next }
+    index($0, "\"isMeta\":true") || index($0, "\"isCompactSummary\":true") { next }
+    index($0, "\"type\":\"tool_result\"") { next }
+    nonprompt($0) { next }
+    { n++ }
+    END { print n + 0 }' "$1" 2>/dev/null || return 1
+  return 0
+}
+
 # mh_last_text <transcript> — the last main-thread assistant text block, decoded. Up to five candidate
 # lines are tried from the end, since a tool_use input may itself hold an unescaped "type":"text".
 mh_last_text() {
