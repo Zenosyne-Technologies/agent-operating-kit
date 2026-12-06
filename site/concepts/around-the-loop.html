@@ -65,14 +65,15 @@
 <h2 id="harness-loop">The harness loop</h2>
 <p>Long sessions drift from the rules. A short digest of them, each line naming its kit-core section, is added to the prompt at three moments. <a href="../start/hooks.html#harness">The hook</a> reads the transcript only and writes nothing.</p>
 <div class="diagram diagram--mid">
-<svg viewBox="0 0 900 250" role="img" aria-label="Harness loop: the harness digest is added to your prompt every N prompts, on the first prompt after a compaction, and when the last reply broke a user-update format rule. A compaction keeps a Marvin state section. A generic sub-agent dispatch gets a one-line advisory.">
+<svg viewBox="0 0 900 250" role="img" aria-label="Harness loop: the harness digest is added to your prompt every N prompts you type, on the first prompt after a compaction, and when the last reply broke a user-update format rule. A compaction keeps a Marvin state section. A generic sub-agent dispatch gets a one-line advisory.">
 <defs>
   <marker id="hlI" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah-ink"/></marker>
 </defs>
 <rect class="static" x="20" y="30" width="230" height="96" rx="8"/>
 <text class="ttl" x="34" y="54">Cadence</text>
-<text class="ds" x="34" y="74">Every N prompts: 3 to 50,</text>
+<text class="ds" x="34" y="74">Every N prompts you type: 3 to 50,</text>
 <text class="ds" x="34" y="89">10 by default, or off.</text>
+<text class="ds" x="34" y="104">Notifications do not count.</text>
 <rect class="static" x="335" y="30" width="230" height="96" rx="8"/>
 <text class="ttl" x="349" y="54">After a compaction</text>
 <text class="ds" x="349" y="74">The summary ends with a Marvin</text>
@@ -93,7 +94,7 @@
 </div>
 <ul>
 <li>Set <code>harness_reminder</code> in <code>PROJECT-INFO.md</code>: 3 to 50, or <code>off</code>. Off also silences the dispatch advisory.</li>
-<li>Without mods, the digest after a compaction is the only thing that keeps the rules in view.</li>
+<li>Without mods, the summary keeps no Marvin state. The SessionStart hook re-adds the kit core and the next prompt carries the digest.</li>
 </ul>
 <p class="hint">On a phone, scroll the diagram sideways.</p>
 
