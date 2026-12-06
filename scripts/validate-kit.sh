@@ -276,7 +276,7 @@ IFS= read -r -d '' HR_PY <<'PY' || true
 import json
 want = {"SessionStart": ["marvin-session-start.sh", "marvin-worktree-sweep.sh", "marvin-docker-sweep.sh", "marvin-runs-sync.sh --session-start"],
         "PostToolUse": ["marvin-context-budget.sh", "marvin-runs-sync.sh --post-tool"],
-        "UserPromptSubmit": ["marvin-context-budget.sh", "marvin-update-gate.sh"],
+        "UserPromptSubmit": ["marvin-context-budget.sh", "marvin-update-gate.sh", "marvin-harness-reminder.sh"],
         "Stop": ["marvin-update-gate.sh", "marvin-runs-sync.sh --stop"], "SubagentStart": ["marvin-subagent-rules.sh"],
         "SubagentStop": ["marvin-subagent-gate.sh", "marvin-worktree-mark.sh", "marvin-runs-sync.sh --subagent-stop"], "PreToolUse": ["marvin-brief-lint.sh", "marvin-docker-lint.sh", "marvin-resource-gate.sh hook", "marvin-ticket-lint.sh", "marvin-persona-scope.sh"]}
 matcher = {"SubagentStart": "^marvin:", "SubagentStop": "^marvin:", "marvin-brief-lint.sh": "Agent|Task",
