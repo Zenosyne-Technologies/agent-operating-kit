@@ -78,6 +78,11 @@ test('harness: the instructions name the kit core, the update formats and the st
   expect(MARVIN_COMPACT_INSTRUCTIONS).not.toContain('{{')
 })
 
+test('harness: open consents and decisions are carried as still awaiting the user, never as granted', () => {
+  expect(MARVIN_COMPACT_INSTRUCTIONS).toContain("the consents and architect decisions still awaiting the user's answer — not granted;")
+  expect(MARVIN_COMPACT_INSTRUCTIONS).not.toContain('pending consents')
+})
+
 test('harness: precompute gets the instructions too', async () => {
   const e: Input = { trigger: 'precompute', messages: MSGS }
   const seen = await run(handler(), host('/repo/h3', true), e)

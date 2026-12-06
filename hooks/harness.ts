@@ -15,7 +15,7 @@ End the summary with a section headed **Marvin state** that lists:
 - each open task with its key, lifecycle step and persona;
 - the agents and sub-sessions in flight;
 - the open questions, by Q number;
-- the pending consents and architect decisions;
+- the consents and architect decisions still awaiting the user's answer — not granted;
 - the last **Next** list.
 
 Leave out chat-style recaps of earlier replies.`
