@@ -393,9 +393,11 @@ done
 F mh_since_compact "$C"; rc 0
 if printf '%s' "$OUT" | grep -Eq '^([1-9]|[1-9][0-9]) 61$'; then ok "n < 100 (capped at 8 MB), k = first message ($OUT)"; else bad "got '$OUT', want '<n<100> 61'"; fi
 
-hd "UP1 mh_user_prompts counts only typed main-thread prompts (string and text-block content)"
+hd "PS1 mh_prompt_stats: \"<typed> <since> <compactions>\" — tool results, commands, meta and sidechain lines never count"
 up() { printf '{"parentUuid":"p","isSidechain":false,"type":"user","message":{"role":"user","content":%s},"uuid":"u%d"}\n' "$2" "$RANDOM" >> "$1"; }
 upx() { printf '{"parentUuid":"p","isSidechain":false,%s"type":"user","message":{"role":"user","content":%s},"uuid":"u"}\n' "$2" "$3" >> "$1"; }
+# upo <file> <fields after message, each ending in a comma> <content> — real transcripts write turnOrigin/origin after message
+upo() { printf '{"parentUuid":"p","isSidechain":false,"promptId":"q","type":"user","message":{"role":"user","content":%s},"uuid":"u",%s"userType":"external"}\n' "$3" "$2" >> "$1"; }
 C="$WORK/up1.jsonl"; : > "$C"
 up "$C" '"first prompt"'
 up "$C" '[{"type":"text","text":"second prompt"}]'
@@ -409,34 +411,83 @@ up "$C" '"<local-command-stdout>Set model</local-command-stdout>"'
 up "$C" '"<local-command-stderr>oops</local-command-stderr>"'
 printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"reply"}]}}\n' >> "$C"
 up "$C" '"third prompt"'
-F mh_user_prompts "$C"; rc 0; eq 3
-F mh_user_prompts "$C" --since-compact; rc 0; eq 3   # no compact_boundary in the file: the overall count (caller asks mh_compactions)
+F mh_prompt_stats "$C"; rc 0; eq "3 3 0"   # no boundary: since is the overall user-role count
 
-hd "UP2 --since-compact counts after the last main-thread boundary; the compact summary is no prompt"
+hd "PS2 since counts after the last main-thread boundary; the compact summary and a sidechain boundary are no input"
 C="$WORK/up2.jsonl"; : > "$C"
 up "$C" '"p1"'; up "$C" '"p2"'; boundary "$C"
 upx "$C" '"isCompactSummary":true,' '"This session is being continued from a previous conversation"'
 printf '{"isSidechain":true,"type":"system","subtype":"compact_boundary","content":"Conversation compacted"}\n' >> "$C"
 up "$C" '"p3"'
-F mh_user_prompts "$C"; rc 0; eq 3
-F mh_user_prompts "$C" --since-compact; rc 0; eq 1
-boundary "$C"; F mh_user_prompts "$C" --since-compact; rc 0; eq 0
+F mh_prompt_stats "$C"; rc 0; eq "3 1 1"
+boundary "$C"; F mh_prompt_stats "$C"; rc 0; eq "3 0 2"
 
-hd "UP3 unreadable, missing, empty-arg and empty-file inputs"
-F mh_user_prompts "$WORK/none.jsonl"; rc 1
-F mh_user_prompts ""; rc 1
-F mh_user_prompts "$WORK"; rc 1
-: > "$WORK/up3.jsonl"; F mh_user_prompts "$WORK/up3.jsonl"; rc 0; eq 0
+hd "PS3 unreadable, missing, empty-arg and empty-file inputs"
+F mh_prompt_stats "$WORK/none.jsonl"; rc 1
+F mh_prompt_stats ""; rc 1
+F mh_prompt_stats "$WORK"; rc 1
+: > "$WORK/up3.jsonl"; F mh_prompt_stats "$WORK/up3.jsonl"; rc 0; eq "0 0 0"
 
-hd "UP4 a 20 MB transcript is counted well inside the hook's 10 s timeout"
+hd "PS4 R6: only typed prompts count toward typed; synthetic turns still count toward since"
+C="$WORK/ps4.jsonl"; : > "$C"
+upo "$C" '"turnOrigin":"human",' '"typed one"'
+upo "$C" '"turnOrigin":"human","origin":{"kind":"human"},' '[{"type":"text","text":"<system-reminder>\nThe session finished.\n</system-reminder>"},{"type":"text","text":"typed two"}]'
+upo "$C" '"origin":{"kind":"human"},' '"typed three"'
+upo "$C" '"turnOrigin":"host_synthetic",' '"<system-reminder>\nThe session finished.\n</system-reminder>"'
+upo "$C" '"turnOrigin":"task_notification","origin":{"kind":"task-notification"},' '"<task-notification>\n<task-id>a</task-id>\n</task-notification>"'
+upo "$C" '"turnOrigin":"peer",' '"a peer message"'
+upo "$C" '"turnOrigin":"sdk",' '"<system-reminder>x</system-reminder>"'
+upo "$C" '"turnOrigin":"host_synthetic","origin":{"kind":"human"},' '"turnOrigin wins over origin"'
+upo "$C" '"turnOrigin":"human",' '"<bash-input>ls</bash-input>"'
+upo "$C" '"turnOrigin":"human",' '"<bash-stdout>out</bash-stdout><bash-stderr></bash-stderr>"'
+upo "$C" '"turnOrigin":"human",' '[{"type":"text","text":"<system-reminder>x</system-reminder>"},{"type":"text","text":"<bash-input>ls</bash-input>"}]'
+upo "$C" '"origin":{"kind":"task-notification"},' '"<task-notification>x</task-notification>"'
+upo "$C" '"origin":{"kind":"plugin"},' '"a plugin turn"'
+up "$C" '"<task-notification>x</task-notification>"'                  # no origin fields: the text decides
+up "$C" '"<system-reminder>x</system-reminder>"'
+up "$C" '[{"type":"text","text":"<task-notification>x</task-notification>"}]'
+up "$C" '"Another Claude session sent a message: hi"'
+F mh_prompt_stats "$C"; rc 0; eq "3 17 0"
+
+hd "PS5 a tool input holding raw user or compact-boundary JSON is neither a prompt nor a compaction"
+C="$WORK/ps5.jsonl"; : > "$C"
+up "$C" '"real prompt"'
+printf '{"parentUuid":"p","isSidechain":false,"message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Write","input":{"type":"user","message":{"role":"user","content":"fake"}}}]},"type":"assistant","uuid":"a1"}\n' >> "$C"
+printf '{"parentUuid":"p","isSidechain":false,"message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Write","input":{"type":"system","subtype":"compact_boundary"}}]},"type":"assistant","uuid":"a2"}\n' >> "$C"
+printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t3","name":"Write","input":{"x":{"type":"user","message":{"content":"fake"}},"y":{"type":"system","subtype":"compact_boundary"}}}]}}\n' >> "$C"
+F mh_prompt_stats "$C"; rc 0; eq "1 1 0"
+printf '{"type":"user","message":{"role":"user","content":"type-first key order"}}\n' >> "$C"
+F mh_prompt_stats "$C"; rc 0; eq "2 2 0"
+
+hd "PS6 a 20 MB transcript is counted well inside the hook's 10 s timeout"
 C="$WORK/up4.jsonl"; : > "$C"; bigpad=$(head -c 2000 /dev/zero | tr "\0" x)
 for _i in $(seq 100); do printf '{"isSidechain":false,"type":"assistant","message":{"content":[{"type":"text","text":"%s"}]}}\n' "$bigpad"; done > "$WORK/up4.blk"
 up "$C" '"head"'
 for _i in $(seq 100); do cat "$WORK/up4.blk"; done >> "$C"   # 10000 lines, ~20 MB
 up "$C" '"tail"'
-t0=$SECONDS; F mh_user_prompts "$C"; t1=$SECONDS
-rc 0; eq 2
+t0=$SECONDS; F mh_prompt_stats "$C"; t1=$SECONDS
+rc 0; eq "2 2 0"
 if [ $((t1 - t0)) -le 5 ]; then ok "$(( $(wc -c < "$C") / 1000000 )) MB in $((t1 - t0)) s"; else bad "took $((t1 - t0)) s"; fi
+
+hd "PT1 mh_prompt_typed: the hook input's own prompt, by the same rule (rc 0 typed, 1 synthetic)"
+ptyped() { MH_IN=$1; mh_prompt_typed; }
+F ptyped '{"prompt":"hello"}'; rc 0
+F ptyped '{"prompt":""}'; rc 0
+F ptyped '{"session_id":"s"}'; rc 0
+F ptyped '{"prompt":"<system-reminder>\nThe session finished.\n</system-reminder>\n\nfix the bug"}'; rc 0
+F ptyped '{"turnOrigin":"human","prompt":"hi"}'; rc 0
+F ptyped '{"prompt":"<task-notification>\n<task-id>x</task-id>\n</task-notification>"}'; rc 1
+F ptyped '{"prompt":"<system-reminder>\nThe session finished.\n</system-reminder>"}'; rc 1
+F ptyped '{"prompt":"<system-reminder>a</system-reminder>\n<system-reminder>b</system-reminder>\n"}'; rc 1
+F ptyped '{"prompt":"<system-reminder>never closed"}'; rc 1
+F ptyped '{"prompt":"<bash-input>ls</bash-input>"}'; rc 1
+F ptyped '{"prompt":"<bash-stdout>x</bash-stdout>"}'; rc 1
+F ptyped '{"prompt":"<bash-stderr>x</bash-stderr>"}'; rc 1
+F ptyped '{"prompt":"Another Claude session sent a message: hi"}'; rc 1
+F ptyped '{"turnOrigin":"task_notification","prompt":"hi"}'; rc 1
+F ptyped '{"origin":{"kind":"peer"},"prompt":"hi"}'; rc 1
+F ptyped '{"turnOrigin":"human","prompt":"<bash-input>ls</bash-input>"}'; rc 1
+if [ -z "$OUT" ]; then ok "prints nothing"; else bad "printed: $OUT"; fi
 
 hd "UG1 mh_ug_ids: the update gate's check ids, one per line; empty on a clean reply"
 F mh_ug_ids $'All done.\n<details>\nfold\n</details>'; rc 0; eq "U1"
@@ -559,6 +610,30 @@ hd "ML26 the 4096-byte marker cap removed — F4c must catch it"
 mutlib fcap "  body=\$(head -c 4096 -- \"\$mk\" 2>/dev/null | tr -d '\\r')" "  body=\$(cat -- \"\$mk\" 2>/dev/null | tr -d '\\r')" f_fcap
 hd "ML27 role= no longer anchored at the line start — F4b must catch it"
 mutlib fstrict "  role=\$(printf '%s\\n' \"\$body\" | sed -nE 's/^role=//p' | head -n 1)" "  role=\$(printf '%s\\n' \"\$body\" | sed -nE 's/^ *role=//p' | head -n 1)" f_fstrict
+
+f_ps1() { F mh_prompt_stats "$WORK/up1.jsonl"; }
+f_ps2() { F mh_prompt_stats "$WORK/up2.jsonl"; }
+f_ps4() { F mh_prompt_stats "$WORK/ps4.jsonl"; }
+f_ps5() { F mh_prompt_stats "$WORK/ps5.jsonl"; }
+f_pt()  { F ptyped '{"prompt":"<system-reminder>\nThe session finished.\n</system-reminder>"}'; }
+hd "ML29 a line's type taken from any type token, not the first — PS5 must catch it"
+mutlib psfirst 'substr(t, 1, 8) == "\"type\":\"" { if (ft == "") ft = t; next }' 'substr(t, 1, 8) == "\"type\":\"" { if (ft == "" || t == "\"type\":\"user\"") ft = t; next }' f_ps5
+hd "ML30 a boundary token anywhere in the line counts — PS5 must catch it"
+mutlib psbound 't == cpat { if (ft == "") ft = t; next }' 't == cpat { ft = t; next }' f_ps5
+hd "ML31 turnOrigin ignored — PS4 must catch it"
+mutlib psorigin 'substr(t, 1, 14) == "\"turnOrigin\":\"" { if (!hto) { hto = 1; to = substr(t, 15, length(t) - 15) }; next }' 'substr(t, 1, 14) == "\"turnOrigin\":\"" { next }' f_ps4
+hd "ML32 origin.kind ignored — PS4 must catch it"
+mutlib pskind 'substr(t, 1, 18) == "\"origin\":{\"kind\":\"" { if (!hok) { hok = 1; ok = substr(t, 19, length(t) - 19) }; next }' 'substr(t, 1, 18) == "\"origin\":{\"kind\":\"" { next }' f_ps4
+hd "ML33 bash input/output counted as typed — PS4 must catch it"
+mutlib psbash '  else if (substr(m, 1, 6) == "<bash-") bash = 1' '  else if (0) bash = 1' f_ps4
+hd "ML34 tool_result lines no longer dropped — PS1 must catch it"
+mutlib pstres "  | LC_ALL=C grep -avF -- '\"type\":\"tool_result\"' 2>/dev/null \\" '  | cat \' f_ps1
+hd "ML35 the prefilter drops boundary lines — PS2 must catch it"
+mutlib psprefilter "  LC_ALL=C grep -aF -e '\"type\":\"user\"' -e '\"subtype\":\"compact_boundary\"' -- \"\$1\" 2>/dev/null \\" "  LC_ALL=C grep -aF -e '\"type\":\"user\"' -- \"\$1\" 2>/dev/null \\" f_ps2
+hd "ML36 since not reset at a boundary — PS2 must catch it"
+mutlib pssince '  if (ft == cpat) { nc++; since = 0; return }' '  if (ft == cpat) { nc++; return }' f_ps2
+hd "ML37 a reminder-only prompt taken as typed — PT1 must catch it"
+mutlib ptrem '          if (r && s == "") exit 1' '          if (0) exit 1' f_pt
 
 printf '\n----\ntest-hook-lib: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]

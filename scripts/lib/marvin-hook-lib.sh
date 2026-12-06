@@ -282,33 +282,73 @@ END {
 AWK
 mh_ug_ids() { printf '%s\n' "${1:-}" | LC_ALL=C awk "$MH_UG_AWK"; return 0; }
 
-# mh_user_prompts <transcript> [--since-compact] — the number of main-thread user prompts, as one integer:
-# a "type":"user" line that is not a sidechain, meta or compact-summary line, holds no tool_result block, and
-# whose text (a string content or a text block) does not start with <command-name>, <local-command-stdout>,
-# <local-command-stderr> or [Request interrupted. One LC_ALL=C awk pass over the file, no per-line shell
-# loop. --since-compact counts only after the LAST main-thread compact_boundary (MH_COMPACT_PAT); with none
-# in the file it prints the overall count — the caller asks mh_compactions whether one happened. rc 1 when
-# the file is unreadable.
-mh_user_prompts() {
+# mh_prompt_stats <transcript> — "<typed> <since> <compactions>" from one read of the file: fixed-string greps
+# keep the user and compact-boundary lines and drop every line with a tool_result block (never an input, and
+# the usual huge line), a grep -o lifts out only the tokens the rule reads (MH_PS_TOKENS, tagged with their
+# line number), and one LC_ALL=C awk (MH_PS_AWK) folds them per line — it never holds a whole transcript line.
+#   compactions — main-thread compact boundaries;
+#   since       — user-role inputs after the last of them (all of them when there is none): a main-thread
+#                 "type":"user" line that is not meta or a compact summary, holds no tool_result block, and
+#                 has no text led by <command-name>, <local-command-stdout>, <local-command-stderr> or
+#                 [Request interrupted;
+#   typed       — those inputs the user typed (ruling R6): turnOrigin "human" (else origin.kind "human"; with
+#                 neither, a content not led by <task-notification>, <system-reminder> or "Another Claude
+#                 session"), and no text block led by <bash-input>, <bash-stdout> or <bash-stderr>.
+# A line's type is its FIRST "type":"…" token: real transcripts put the top-level type before message, so
+# raw JSON in an assistant's tool input never passes as a prompt or a boundary. rc 1 when unreadable.
+MH_PS_TOKENS='"(type|turnOrigin)":"[^"]*"|'"$MH_COMPACT_PAT"'|"(isSidechain|isMeta|isCompactSummary)":true|"origin":\{"kind":"[^"]*"|"(content|text)":(\[\{"type":"text","text":)?"(<command-name>|<local-command-std(out|err)>|\[Request interrupted|<bash-(input|stdout|stderr)>|<task-notification>|<system-reminder>|Another Claude session)'
+IFS= read -r -d '' MH_PS_AWK <<'AWK' || true
+function flush() {
+  if (ln == "" || side) return
+  if (ft == cpat) { nc++; since = 0; return }
+  if (ft != "\"type\":\"user\"" || meta || summ || nonp) return
+  since++
+  if (bash) return
+  if (hto) { if (to == "human") n++; return }
+  if (hok) { if (ok == "human") n++; return }
+  if (!lsyn) n++ }
+{ i = index($0, ":"); l = substr($0, 1, i - 1); t = substr($0, i + 1)
+  if (l != ln) { flush(); ln = l; ft = to = ok = ""; side = meta = summ = nonp = bash = lsyn = hto = hok = 0 } }
+t == "\"isSidechain\":true" { side = 1; next }
+t == "\"isMeta\":true" { meta = 1; next }
+t == "\"isCompactSummary\":true" { summ = 1; next }
+t == cpat { if (ft == "") ft = t; next }
+substr(t, 1, 8) == "\"type\":\"" { if (ft == "") ft = t; next }
+substr(t, 1, 14) == "\"turnOrigin\":\"" { if (!hto) { hto = 1; to = substr(t, 15, length(t) - 15) }; next }
+substr(t, 1, 18) == "\"origin\":{\"kind\":\"" { if (!hok) { hok = 1; ok = substr(t, 19, length(t) - 19) }; next }
+{ if (substr(t, 1, 11) == "\"content\":\"") m = substr(t, 12); else if (substr(t, 1, 10) == "\"content\":") m = substr(t, 35); else m = substr(t, 9)
+  if (m == "<command-name>" || m == "<local-command-stdout>" || m == "<local-command-stderr>" || m == "[Request interrupted") nonp = 1
+  else if (substr(m, 1, 6) == "<bash-") bash = 1
+  else if (substr(t, 1, 10) == "\"content\":") lsyn = 1 }
+END { flush(); print n + 0, since + 0, nc + 0 }
+AWK
+mh_prompt_stats() {
   [ -n "${1:-}" ] && [ -f "$1" ] && [ -r "$1" ] || return 1
-  local since=0
-  [ "${2:-}" = "--since-compact" ] && since=1
-  LC_ALL=C awk -v since="$since" -v cpat="$MH_COMPACT_PAT" '
-    function nonprompt(s,   i, k, h) {
-      split("<command-name>|<local-command-stdout>|<local-command-stderr>|[Request interrupted", k, "|")
-      for (i = 1; i <= 4; i++) {
-        if (index(s, "\"content\":\"" k[i]) || index(s, "\"text\":\"" k[i])) return 1
-      }
-      return 0 }
-    index($0, "\"isSidechain\":true") { next }
-    since && index($0, cpat) { n = 0; next }
-    !index($0, "\"type\":\"user\"") { next }
-    index($0, "\"isMeta\":true") || index($0, "\"isCompactSummary\":true") { next }
-    index($0, "\"type\":\"tool_result\"") { next }
-    nonprompt($0) { next }
-    { n++ }
-    END { print n + 0 }' "$1" 2>/dev/null || return 1
+  LC_ALL=C grep -aF -e '"type":"user"' -e '"subtype":"compact_boundary"' -- "$1" 2>/dev/null \
+  | LC_ALL=C grep -avF -- '"type":"tool_result"' 2>/dev/null \
+  | LC_ALL=C grep -anoE -- "$MH_PS_TOKENS" 2>/dev/null \
+  | LC_ALL=C awk -v cpat="$MH_COMPACT_PAT" "$MH_PS_AWK"
   return 0
+}
+
+# mh_prompt_typed — rc 0 when the hook input's own prompt (MH_IN) is one the user typed, by mh_prompt_stats'
+# rule: a turnOrigin (else origin.kind) other than human is synthetic; so is a prompt led by <bash-input>,
+# <bash-stdout>, <bash-stderr>, <task-notification> or "Another Claude session", or made of nothing but
+# <system-reminder> blocks (typed text after them is typed). No prompt at all is typed. Prints nothing.
+mh_prompt_typed() {
+  local o p
+  o=$(printf '%s' "$MH_IN" | mh_get turnOrigin) || o=$(printf '%s' "$MH_IN" | mh_get origin.kind) || o=""
+  [ -z "$o" ] || [ "$o" = human ] || return 1
+  p=$(printf '%s' "$MH_IN" | mh_get prompt 2>/dev/null) || p=""
+  printf '%s' "$p" | LC_ALL=C awk '
+    { s = s (NR > 1 ? "\n" : "") $0 }
+    END { for (;;) { sub(/^[ \t\r\n]+/, "", s)
+            if (substr(s, 1, 17) != "<system-reminder>") break
+            r = 1; e = index(s, "</system-reminder>"); if (!e) { s = ""; break }
+            s = substr(s, e + 18) }
+          if (r && s == "") exit 1
+          if (s ~ /^<(bash-input|bash-stdout|bash-stderr|task-notification)>/ || index(s, "Another Claude session") == 1) exit 1
+          exit 0 }'
 }
 
 # mh_last_text <transcript> — the last main-thread assistant text block, decoded. Up to five candidate
