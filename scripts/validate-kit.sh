@@ -243,11 +243,14 @@ grep -qF 'hooks/user-update-rules.txt' scripts/marvin-session-start.sh || ss="$s
 
 # ── 18. harness-sync: the harness digest (hooks/harness-digest.txt) stays true to the kit core and the rules block —
 # within 1500 bytes, its embedded user-update rules equal hooks/user-update-rules.txt, every `(kit core: X)` names a
-# `## X` heading of the kit core (an exact match, or X followed by " (" and a parenthetical), the compaction
-# instructions constant exists in hooks/harness.ts and the reminder hook is registered in hooks/hooks.json
+# `## X` heading of the kit core (an exact match, or X followed by " (" and a parenthetical), it holds no
+# backslash and no control byte but LF (the hook's JSON escaper then has nothing to get wrong on any awk), the
+# compaction instructions constant exists in hooks/harness.ts and the reminder hook is registered in hooks/hooks.json
 HD=hooks/harness-digest.txt; KC=templates/marvin/CLAUDE.marvin.md; hs=""
 if [ ! -f "$HD" ]; then hs="$hs $HD missing;"; else
   [ "$(LC_ALL=C wc -c < "$HD" | tr -d ' ')" -le 1500 ] || hs="$hs $HD is over 1500 bytes;"
+  [ "$(LC_ALL=C tr -d '\000-\011\013-\037\177\\' < "$HD" | LC_ALL=C wc -c | tr -d ' ')" = "$(LC_ALL=C wc -c < "$HD" | tr -d ' ')" ] \
+    || hs="$hs $HD holds a backslash or a control byte other than LF;"
   if grep -qxF '<!-- user-update-rules:begin -->' "$HD" && grep -qxF '<!-- user-update-rules:end -->' "$HD"; then
     hemb=$(awk '$0 == "<!-- user-update-rules:end -->" { f = 0 } f { print } $0 == "<!-- user-update-rules:begin -->" { f = 1 }' "$HD")
     [ -s "$RF" ] && [ "$hemb" = "$(cat "$RF")" ] || hs="$hs $HD's embedded rules block differs from $RF;"
