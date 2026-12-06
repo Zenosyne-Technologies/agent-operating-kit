@@ -225,6 +225,132 @@ mh_since_compact() {
   return 0
 }
 
+# mh_ug_ids <text> — the update gate's U1–U4 check (user-updates.md), shared by marvin-update-gate.sh and the
+# digest hook: prints the failed ids one per line, nothing when the text passes. rc 0. The awk program is the
+# gate's own, moved here verbatim (MH_UG_AWK).
+# Byte-level (LC_ALL=C): ✅ \342\234\205 · ❌ \342\235\214 · ⚠ \342\232\240 · ⏳ \342\217\263 · ⏭ \342\217\255.
+# "Pictographic" = U+1F000–1FAFF (\360\237[\200-\253]) or U+2600–27BF, U+2B00–2BFF (\342[\230-\236\254-\257]).
+IFS= read -r -d '' MH_UG_AWK <<'AWK' || true
+function lb(s,   i, k, p) {  # bold labels written with the colon inside (**What:**) -> **What**
+  split("What|Impact|Cause|Fix|Needs you?", k, "|")
+  for (i = 1; i <= 5; i++) while ((p = index(s, "**" k[i] ":**")) > 0) s = substr(s, 1, p - 1) "**" k[i] "**" substr(s, p + length(k[i]) + 5)
+  return s }
+function pt(s,   x, p) {  # a table row -> its first cell as a bold point token ("" if no point); other lines are label-normalised
+  if (s !~ /^[ \t]*(>[ \t]*)?\|/) return lb(s)
+  x = s; sub(/^[ \t]*(>[ \t]*)?\|/, "", x); p = index(x, "|"); if (p) x = substr(x, 1, p - 1)
+  gsub(/\*\*/, "", x); sub(/^[ \t]+/, "", x); sub(/[ \t]+$/, "", x); sub(/:$/, "", x); sub(/[ \t]+$/, "", x)
+  if (x == "What" || x == "Impact" || x == "Cause" || x == "Fix" || x == "Needs you?") return "**" x "**"
+  return "" }  # (English labels only feed the order check; the point count is ispoint)
+function hasall(c) { return index(c, "**What**") && index(c, "**Impact**") && index(c, "**Cause**") && index(c, "**Fix**") && index(c, "**Needs you?**") }
+function ispoint(s, nx,   x, y, p) {  # 1 if s is a point line (callers pass only ">" lines or table rows): a bold-led (bulleted) blockquote line, or a table row with a first cell
+  if (s ~ /^[ \t]*(>[ \t]*)?\|/) {  # table row: first cell non-empty, not a separator row, not the header (the row above a separator)
+    y = nx; if (sub(/^[ \t]*(>[ \t]*)?\|/, "", y) && y ~ /^[ \t]*:?-+:?[ \t]*(\|.*)?$/) return 0
+    x = s; sub(/^[ \t]*(>[ \t]*)?\|/, "", x); p = index(x, "|"); if (p) x = substr(x, 1, p - 1)
+    gsub(/[ \t]/, "", x); return x != "" && x !~ /^:?-+:?$/ }
+  x = s; sub(/^[ \t]*>[ \t]*/, "", x); sub(/^[-*][ \t]+/, "", x)
+  return x ~ /^\*\*[^*]+\*\*/ }
+function inorder(c,   k, p, q, r) {
+  split("**What**|**Impact**|**Cause**|**Fix**|**Needs you?**", k, "|"); p = 0
+  for (q = 1; q <= 5; q++) { r = index(substr(c, p + 1), k[q]); if (!r) return 0; p += r }
+  return 1 }
+{ l = $0; sub(/\r$/, "", l)
+  if (l ~ /^[ \t]*(```|~~~)/) { fence = !fence; next }
+  if (fence) next
+  gsub(/`[^`]*`/, "", l)
+  L[++n] = l }
+END {
+  ck = "\342\234\205"; cx = "\342\235\214"; wn = "\342\232\240"; hg = "\342\217\263"; sk = "\342\217\255"
+  qm = "\342\235\223"; TQ = "^" qm " [0-9]+ [^ ].* \342\200\224 [^ ].*$"  # the questions tail line: "❓ <N> <words> — <words>"
+  for (i = 1; i <= n; i++) { l = L[i]
+    if (l ~ TQ) { tl = i; sub("^" qm, "", l) }
+    if (tolower(l) ~ /<details/) u1 = 1
+    t = l; gsub(ck, "", t); gsub(cx, "", t); gsub(wn, "", t)
+    if (t ~ /\360\237[\200-\253]/ || t ~ /\342[\230-\236\254-\257]/) u2 = 1
+    if (l ~ /^[ \t]*>[ \t]*\*\*[ \t]*(\342\232\240|\342\235\214)/) {
+      c = ""; cnt = 0
+      for (j = i + 1; j <= n && L[j] ~ /^[ \t]*>/; j++) { c = c "\n" pt(L[j]); cnt += ispoint(L[j], L[j + 1]) }
+      if (!cnt) { while (j <= n && L[j] ~ /^[ \t]*$/) j++
+        for (; j <= n && L[j] ~ /^[ \t]*(>[ \t]*)?\|/; j++) { c = c "\n" pt(L[j]); cnt += ispoint(L[j], L[j + 1]) } }
+      if (cnt < 5 || (hasall(c) && !inorder(c))) u3 = 1
+      st = i }
+    if (l ~ /^[ \t]*\|/ && (index(l, ck) || index(l, cx) || index(l, wn) || index(l, hg) || index(l, sk))) st = i
+    if (l ~ /^[ \t]*(\*\*[^*]+\*\*:?|#+[ \t]+[^ \t].*)[ \t:]*$/) tl = i }
+  if (u1) print "U1"
+  if (u2) print "U2"
+  if (u3) print "U3"
+  if (st && tl <= st) print "U4" }
+AWK
+mh_ug_ids() { printf '%s\n' "${1:-}" | LC_ALL=C awk "$MH_UG_AWK"; return 0; }
+
+# mh_prompt_stats <transcript> — "<typed> <since> <compactions>" from one read of the file: fixed-string greps
+# keep the user and compact-boundary lines and drop every line with a tool_result block (never an input, and
+# the usual huge line), a grep -o lifts out only the tokens the rule reads (MH_PS_TOKENS, tagged with their
+# line number), and one LC_ALL=C awk (MH_PS_AWK) folds them per line — it never holds a whole transcript line.
+#   compactions — main-thread compact boundaries;
+#   since       — user-role inputs after the last of them (all of them when there is none): a main-thread
+#                 "type":"user" line that is not meta or a compact summary, holds no tool_result block, and
+#                 has no text led by <command-name>, <local-command-stdout>, <local-command-stderr> or
+#                 [Request interrupted;
+#   typed       — those inputs the user typed (ruling R6): turnOrigin "human" (else origin.kind "human"; with
+#                 neither, a content not led by <task-notification>, <system-reminder> or "Another Claude
+#                 session"), and no text block led by <bash-input>, <bash-stdout> or <bash-stderr>.
+# A line's type is its FIRST "type":"…" token: real transcripts put the top-level type before message, so
+# raw JSON in an assistant's tool input never passes as a prompt or a boundary. rc 1 when unreadable.
+MH_PS_TOKENS='"(type|turnOrigin)":"[^"]*"|'"$MH_COMPACT_PAT"'|"(isSidechain|isMeta|isCompactSummary)":true|"origin":\{"kind":"[^"]*"|"(content|text)":(\[\{"type":"text","text":)?"(<command-name>|<local-command-std(out|err)>|\[Request interrupted|<bash-(input|stdout|stderr)>|<task-notification>|<system-reminder>|Another Claude session)'
+IFS= read -r -d '' MH_PS_AWK <<'AWK' || true
+function flush() {
+  if (ln == "" || side) return
+  if (ft == cpat) { nc++; since = 0; return }
+  if (ft != "\"type\":\"user\"" || meta || summ || nonp) return
+  since++
+  if (bash) return
+  if (hto) { if (to == "human") n++; return }
+  if (hok) { if (ok == "human") n++; return }
+  if (!lsyn) n++ }
+{ i = index($0, ":"); l = substr($0, 1, i - 1); t = substr($0, i + 1)
+  if (l != ln) { flush(); ln = l; ft = to = ok = ""; side = meta = summ = nonp = bash = lsyn = hto = hok = 0 } }
+t == "\"isSidechain\":true" { side = 1; next }
+t == "\"isMeta\":true" { meta = 1; next }
+t == "\"isCompactSummary\":true" { summ = 1; next }
+t == cpat { if (ft == "") ft = t; next }
+substr(t, 1, 8) == "\"type\":\"" { if (ft == "") ft = t; next }
+substr(t, 1, 14) == "\"turnOrigin\":\"" { if (!hto) { hto = 1; to = substr(t, 15, length(t) - 15) }; next }
+substr(t, 1, 18) == "\"origin\":{\"kind\":\"" { if (!hok) { hok = 1; ok = substr(t, 19, length(t) - 19) }; next }
+{ if (substr(t, 1, 11) == "\"content\":\"") m = substr(t, 12); else if (substr(t, 1, 10) == "\"content\":") m = substr(t, 35); else m = substr(t, 9)
+  if (m == "<command-name>" || m == "<local-command-stdout>" || m == "<local-command-stderr>" || m == "[Request interrupted") nonp = 1
+  else if (substr(m, 1, 6) == "<bash-") bash = 1
+  else if (substr(t, 1, 10) == "\"content\":") lsyn = 1 }
+END { flush(); print n + 0, since + 0, nc + 0 }
+AWK
+mh_prompt_stats() {
+  [ -n "${1:-}" ] && [ -f "$1" ] && [ -r "$1" ] || return 1
+  LC_ALL=C grep -aF -e '"type":"user"' -e '"subtype":"compact_boundary"' -- "$1" 2>/dev/null \
+  | LC_ALL=C grep -avF -- '"type":"tool_result"' 2>/dev/null \
+  | LC_ALL=C grep -anoE -- "$MH_PS_TOKENS" 2>/dev/null \
+  | LC_ALL=C awk -v cpat="$MH_COMPACT_PAT" "$MH_PS_AWK"
+  return 0
+}
+
+# mh_prompt_typed — rc 0 when the hook input's own prompt (MH_IN) is one the user typed, by mh_prompt_stats'
+# rule: a turnOrigin (else origin.kind) other than human is synthetic; so is a prompt led by <bash-input>,
+# <bash-stdout>, <bash-stderr>, <task-notification> or "Another Claude session", or made of nothing but
+# <system-reminder> blocks (typed text after them is typed). No prompt at all is typed. Prints nothing.
+mh_prompt_typed() {
+  local o p
+  o=$(printf '%s' "$MH_IN" | mh_get turnOrigin) || o=$(printf '%s' "$MH_IN" | mh_get origin.kind) || o=""
+  [ -z "$o" ] || [ "$o" = human ] || return 1
+  p=$(printf '%s' "$MH_IN" | mh_get prompt 2>/dev/null) || p=""
+  printf '%s' "$p" | LC_ALL=C awk '
+    { s = s (NR > 1 ? "\n" : "") $0 }
+    END { for (;;) { sub(/^[ \t\r\n]+/, "", s)
+            if (substr(s, 1, 17) != "<system-reminder>") break
+            r = 1; e = index(s, "</system-reminder>"); if (!e) { s = ""; break }
+            s = substr(s, e + 18) }
+          if (r && s == "") exit 1
+          if (s ~ /^<(bash-input|bash-stdout|bash-stderr|task-notification)>/ || index(s, "Another Claude session") == 1) exit 1
+          exit 0 }'
+}
+
 # mh_last_text <transcript> — the last main-thread assistant text block, decoded. Up to five candidate
 # lines are tried from the end, since a tool_use input may itself hold an unescaped "type":"text".
 mh_last_text() {

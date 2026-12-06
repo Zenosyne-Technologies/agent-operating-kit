@@ -5,6 +5,9 @@
 # .marvin/agents/briefing.md makes mandatory: a run-report path under .marvin/runs/ (item 11), a FINAL
 # MESSAGE spec naming TRACKER: (item 11), a DoD (item 3), a DATA: line (the Data boundary ingredient);
 # and, at context level ≥ 2, that nothing new may start (.marvin/agents/session-budget.md). Never denies, allows or rewrites (spec H8).
+# On a dispatch to a generic sub-agent (subagent_type general-purpose, Explore, Plan, or none) it adds ONE constant
+# advisory line — dispatch by the named marvin:* personas (kit core: Model-tier dispatch); silenced by
+# harness_reminder: off in .marvin/PROJECT-INFO.md. Other named agents (codex:*, web-fetch, fork) stay silent.
 # Contract: Marvin projects only; sub-agent invocations skipped; never writes; always exits 0; nothing
 # from the brief is echoed — not even the subagent_type.
 set -u
@@ -12,9 +15,18 @@ set -u
 mh_read_stdin || exit 0
 mh_is_subagent_call && exit 0
 case "$(printf '%s' "$MH_IN" | mh_get tool_name)" in Agent|Task) ;; *) exit 0 ;; esac
-st=$(printf '%s' "$MH_IN" | mh_get tool_input.subagent_type) || exit 0
-case "$st" in marvin:*) ;; *) exit 0 ;; esac
+st=$(printf '%s' "$MH_IN" | mh_get tool_input.subagent_type) || st=""
 root=$(mh_root); mh_is_marvin "$root" || exit 0
+case "$st" in
+  marvin:*) ;;
+  general-purpose|Explore|Plan|"")
+    printf '%s' "$MH_IN" | mh_get tool_input.prompt >/dev/null || exit 0   # a real dispatch carries a prompt; malformed input is silence
+    hr=$(mh_fm_value "$(mh_frontmatter "$root" 2>/dev/null)" harness_reminder | tr 'A-Z' 'a-z' | tr -d '[:space:]')
+    [ "$hr" = off ] && exit 0
+    printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"Marvin harness: dispatch by the named marvin:* personas, never a generic sub-agent (kit core: Model-tier dispatch)."}}'
+    exit 0 ;;
+  *) exit 0 ;;
+esac
 brief=$(printf '%s' "$MH_IN" | mh_get tool_input.prompt) || brief=""
 
 miss=""

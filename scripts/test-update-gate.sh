@@ -330,7 +330,8 @@ mutation() {  # mutation <name> <exact line> <replacement> <project> <stdin> —
   local d="$WORK/m-$1" orig rc1
   rm -rf "$d"; mkdir -p "$d/lib"; cp "$LIB" "$d/lib/"
   A="$2" B="$3" awk '$0 == ENVIRON["A"] { print ENVIRON["B"]; next } { print }' "$HOOK" > "$d/hook.sh"
-  if [ ! -f "$HOOK" ] || cmp -s "$d/hook.sh" "$HOOK"; then bad "mutation $1: target line not found — harness is stale"; return; fi
+  A="$2" B="$3" awk '$0 == ENVIRON["A"] { print ENVIRON["B"]; next } { print }' "$LIB" > "$d/lib/marvin-hook-lib.sh"   # the check's awk lives in the lib (MH_UG_AWK)
+  if [ ! -f "$HOOK" ] || { cmp -s "$d/hook.sh" "$HOOK" && cmp -s "$d/lib/marvin-hook-lib.sh" "$LIB"; }; then bad "mutation $1: target line not found — harness is stale"; return; fi
   run "$HOOK" "$4" "$5"; orig=$OUT; rc1=$RC
   run "$d/hook.sh" "$4" "$5"
   if [ "$rc1" != 0 ] || [ "$RC" != 0 ]; then bad "mutation $1: run failed (exit $rc1 / $RC)"; return; fi

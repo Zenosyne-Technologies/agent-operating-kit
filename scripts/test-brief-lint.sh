@@ -55,7 +55,7 @@ hd "B5 no DoD"
 run "$P" "$(pre_in Agent marvin:developer 'FINAL MESSAGE: v, TRACKER:. Report: .marvin/runs/A/r.md')"; assert_out "no DoD"
 
 hd "B6 other agents, other tools, non-Marvin projects — nothing"
-run "$P" "$(pre_in Agent Explore "bad brief")"; assert_empty
+run "$P" "$(pre_in Agent web-fetch "bad brief")"; assert_empty
 run "$P" "$(pre_in Bash marvin:developer "bad brief")"; assert_empty
 mkdir -p "$WORK/plain"; run "$WORK/plain" "$(pre_in Agent marvin:developer "bad brief")"; assert_empty
 
@@ -91,6 +91,36 @@ run "$P" "$(pre_in Agent marvin:developer "$(printf 'DoD: x.\nDATA: read content
 hd "brief-lint: no brief content echoed"
 run "$P" "$(pre_in Agent marvin:developer 'DoD: QWV-SECRET-9. FINAL MESSAGE: v, TRACKER:. Report: .marvin/runs/A/r.md')"; assert_json
 assert_out "no DATA: line"; assert_no "QWV-SECRET-9"; assert_no "marvin:developer"
+
+# --- v0.51.0 (AOS-419): generic sub-agent dispatch advisory ---
+nost() {  # nost <tool> <prompt> — a dispatch with no subagent_type key at all
+  printf '{"session_id":"s","transcript_path":"%s","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"%s","tool_input":{"description":"d","prompt":%s}}' "$T" "$P" "$1" "$(pyjson "$2")"
+}
+transcript 100 120
+hd "G1 a generic dispatch gets the one-line advisory"
+for st in general-purpose Explore Plan ""; do
+  run "$P" "$(pre_in Agent "$st" "anything")"; assert_rc0; assert_json
+  assert_out "never a generic sub-agent"; assert_out "kit core: Model-tier dispatch"; assert_no "permissionDecision"; assert_no "<marvin-harness"; assert_no "anything"
+done
+run "$P" "$(nost Agent "anything")"; assert_rc0; assert_json; assert_out "never a generic sub-agent"; assert_out "kit core: Model-tier dispatch"
+run "$P" "$(nost Task "anything")"; assert_out "never a generic sub-agent"
+
+hd "G2 other named agents stay silent"
+for st in codex:codex-rescue web-fetch fork; do run "$P" "$(pre_in Agent "$st" "anything")"; assert_rc0; assert_empty; done
+
+hd "G3 a marvin:* dispatch keeps today's output"
+run "$P" "$(pre_in Agent marvin:developer "$GOOD")"; assert_empty
+run "$P" "$(pre_in Agent marvin:developer "bare")"; assert_out "Marvin brief lint"; assert_no "never a generic sub-agent"
+
+hd "G4 harness_reminder: off silences only the generic advisory"
+P2="$WORK/p2"; mkdir -p "$P2/.marvin"; printf -- '---\nkit_version: 0.51.0\nharness_reminder:  OFF \n---\n' > "$P2/.marvin/PROJECT-INFO.md"
+run "$P2" "$(pre_in Agent general-purpose "anything" | sed "s#$P#$P2#")"; assert_rc0; assert_empty
+run "$P2" "$(pre_in Agent marvin:developer "bare" | sed "s#$P#$P2#")"; assert_out "Marvin brief lint"
+
+hd "G5 a sub-agent's own dispatch, other tools and non-Marvin projects are silent"
+run "$P" "$(pre_in Agent general-purpose "anything" ',"agent_id":"a1"')"; assert_empty
+run "$WORK/plain" "$(pre_in Agent general-purpose "anything")"; assert_empty
+run "$P" "$(pre_in Bash general-purpose "anything")"; assert_empty
 
 mutation() {  # mutation <name> <exact line> <replacement> <stdin>
   local d="$WORK/m-$1" orig rc1
