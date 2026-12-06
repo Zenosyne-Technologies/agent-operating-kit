@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # test-harness-reminder.sh — behavioural tests for scripts/marvin-harness-reminder.sh (v0.51.0).
-# Pins the cadence (default 10, 3–50, off, loose values), the prompt counted exactly once, the first prompt
-# after a compaction, format drift (U1–U3 only, never U4, never with update_gate off), Marvin-only and
-# sub-agent silence, linked-worktree roots, an unreadable and a 20 MB transcript, valid JSON, constant text
-# (nothing from the prompt or transcript echoed) and exit 0.
+# Pins the cadence (default 10, 3–50, off, loose values; typed prompts only, ruling R6), the prompt counted
+# exactly once, the first prompt after a compaction (a synthetic one included), format drift (U1–U3 only,
+# never U4, never with update_gate off), spoofed tool-input JSON, Marvin-only and sub-agent silence,
+# linked-worktree roots, an unreadable transcript, a 120 MB transcript and a 100 MB tool-result line inside
+# 3 s and a 100 MB typed line inside the timeout,
+# valid JSON, constant text (nothing echoed) and exit 0.
 set -uo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 HOOK="$SCRIPT_DIR/marvin-harness-reminder.sh"
@@ -42,6 +44,9 @@ add_compact() { printf '{"type":"system","subtype":"compact_boundary","isSidecha
 ups_in() { printf '{"session_id":"s","transcript_path":"%s","cwd":"%s","hook_event_name":"UserPromptSubmit","prompt":"CANARYPROMPT"}' "${2-$T}" "$1"; }
 run() { OUT=$(printf '%s' "$3" | CLAUDE_PROJECT_DIR="$2" bash "$1" 2>&1); RC=$?; }   # run <hook> <project> <stdin>
 go()  { run "$HOOK" "$1" "$(ups_in "$1")"; }
+gop() { run "$HOOK" "$1" "$(ups_in "$1" | sed "s|\"prompt\":\"CANARYPROMPT\"|\"prompt\":$2|")"; }   # gop <project> <prompt as a JSON string>
+# syn <origin> <content> — one synthetic user-role line (fields after message, as real transcripts write them)
+syn() { printf '{"parentUuid":"p","isSidechain":false,"type":"user","message":{"role":"user","content":%s},"uuid":"u","turnOrigin":"%s"}\n' "$2" "$1" >> "$T"; }
 
 P="$WORK/p"; mk_project "$P"
 hd "R0 the digest file"
@@ -131,21 +136,44 @@ printf '%s' "$OUT" | python3 -c 'import json,sys; c=json.load(sys.stdin)["hookSp
   && ok "context = marker + digest verbatim" || bad "context differs from the digest"
 assert_out '"hookEventName":"UserPromptSubmit"'
 
-hd "R8 a 20 MB transcript answers inside the 10 s timeout"
-python3 - "$T" <<'PY'
-import sys
-line = '{"type":"assistant","message":{"id":"m","content":[{"type":"text","text":"' + 'a' * 900 + '"}]}}\n'
-user = '{"type":"user","message":{"role":"user","content":"hello"}}\n'
-with open(sys.argv[1], "w") as f:
-    for i in range(9):
-        f.write(user)
-    size = 0
-    while size < 20 * 1024 * 1024:
-        f.write(line); size += len(line)
-PY
-s=$(date +%s); go "$P"; e=$(date +%s)
+hd "R8 R6: the cadence counts typed prompts only; a compaction still rides a synthetic first turn"
+mk_t 8; syn task_notification '"<task-notification>\n<task-id>a</task-id>\n</task-notification>"'; go "$P"; assert_empty   # typed 8 + this = 9
+mk_t 9; syn task_notification '"<task-notification>x</task-notification>"'; syn host_synthetic '"<system-reminder>\nThe session finished.\n</system-reminder>"'; syn peer '"hi"'
+go "$P"; assert_reason cadence   # typed 9 + this = 10, the synthetic lines between do not count
+mk_t 9; gop "$P" '"<task-notification>\n<task-id>a</task-id>\n</task-notification>"'; assert_empty   # a synthetic current prompt never fires the cadence
+mk_t 9; gop "$P" '"<system-reminder>\nThe session finished.\n</system-reminder>"'; assert_empty
+mk_t 9; gop "$P" '"<system-reminder>\nThe session finished.\n</system-reminder>\n\nfix the bug"'; assert_reason cadence   # typed text after a reminder is typed
+mk_t 8; syn human '[{"type":"text","text":"<system-reminder>x</system-reminder>"},{"type":"text","text":"typed"}]'; go "$P"; assert_reason cadence
+mk_t 8; syn human '"<bash-input>ls</bash-input>"'; go "$P"; assert_empty
+mk_t 3; add_compact; gop "$P" '"<task-notification>x</task-notification>"'; assert_reason compaction   # the first turn after a compaction, synthetic
+mk_t 3; add_compact; syn task_notification '"<task-notification>x</task-notification>"'; go "$P"; assert_empty   # that turn already went by
+
+hd "R9 raw JSON in a tool input is neither a prompt nor a compaction"
+mk_t 8; printf '{"parentUuid":"p","isSidechain":false,"message":{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"Write","input":{"type":"user","message":{"role":"user","content":"x"}}}]},"type":"assistant","uuid":"a"}\n' >> "$T"
+go "$P"; assert_empty
+mk_t 3; printf '{"parentUuid":"p","isSidechain":false,"message":{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"Write","input":{"type":"system","subtype":"compact_boundary"}}]},"type":"assistant","uuid":"a"}\n' >> "$T"
+go "$P"; assert_empty
+
+hd "R10 a 120 MB transcript and a 100 MB tool-result line answer inside 3 s; a 100 MB typed line inside the timeout"
+now() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
+mk_t 9; pad=$(head -c 2000 /dev/zero | tr '\0' a)
+for _i in $(seq 100); do printf '{"type":"assistant","message":{"id":"m","content":[{"type":"text","text":"%s"}]}}\n' "$pad"; done > "$WORK/blk"
+for _i in $(seq 600); do cat "$WORK/blk"; done >> "$T"; rm -f "$WORK/blk"   # 600 × 100 lines × ~2 KB ≈ 120 MB
+mb=$(( $(wc -c < "$T") / 1000000 ))
+s=$(now); go "$P"; e=$(now)
 assert_reason cadence
-[ $((e - s)) -lt 10 ] && ok "20 MB in $((e - s)) s" || bad "20 MB took $((e - s)) s"
+[ "$mb" -ge 100 ] && [ $((e - s)) -lt 3000 ] && ok "$mb MB in $((e - s)) ms" || bad "$mb MB took $((e - s)) ms"
+# the usual huge line is a tool result, dropped at grep speed; no real transcript line tops 2 MB, so a 100 MB typed
+# line is pathological — it only has to stay inside the hook's 10 s timeout
+{ printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"'; head -c 100000000 /dev/zero | tr '\0' b; printf '"}]}}\n'; } > "$T"
+s=$(now); go "$P"; e=$(now)
+assert_empty; assert_rc0
+[ $((e - s)) -lt 3000 ] && ok "100 MB tool-result line in $((e - s)) ms" || bad "100 MB tool-result line took $((e - s)) ms"
+{ printf '{"type":"user","message":{"role":"user","content":"'; head -c 100000000 /dev/zero | tr '\0' b; printf '"}}\n'; } > "$T"
+s=$(now); go "$P"; e=$(now)
+assert_empty; assert_rc0
+[ $((e - s)) -lt 8000 ] && ok "100 MB typed line in $((e - s)) ms" || bad "100 MB typed line took $((e - s)) ms"
+: > "$T"
 
 printf '\n%d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" = 0 ]
