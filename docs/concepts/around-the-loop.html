@@ -21,7 +21,7 @@
 <nav aria-label="Contents">
 <ul class="tree">
 <li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
-<li class="tree__section is-current"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html" aria-current="page">Around the loop</a><ul class="tree__headings"><li><a href="#around">The pieces</a></li><li><a href="#questions-flow">How a question travels</a></li><li><a href="#codex-lanes">Codex lanes</a></li></ul></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/sub-sessions.html">Sub-sessions</a></li><li><a href="../concepts/resource-gate.html">Resource gate</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li><li><a href="../concepts/agentic-security.html">Agentic security</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html" aria-current="page">Around the loop</a><ul class="tree__headings"><li><a href="#around">The pieces</a></li><li><a href="#questions-flow">How a question travels</a></li><li><a href="#harness-loop">The harness loop</a></li><li><a href="#codex-lanes">Codex lanes</a></li></ul></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/sub-sessions.html">Sub-sessions</a></li><li><a href="../concepts/resource-gate.html">Resource gate</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li><li><a href="../concepts/agentic-security.html">Agentic security</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li><li><a href="../mods/token-telemetry.html">Token telemetry</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.50.0.html">v0.50.0</a></li><li><a href="../releases/v0.49.0.html">v0.49.0</a></li><li><a href="../releases/v0.48.0.html">v0.48.0</a></li><li><a href="../releases/v0.47.0.html">v0.47.0</a></li><li><a href="../releases/v0.46.1.html">v0.46.1</a></li></ul></li>
@@ -49,7 +49,7 @@
 <article class="card"><h3>Guardrails</h3><p>One DO NOT framework binds every agent, with an escalation chain up to you.</p><p class="cite">Guide: <a href="../reference.html#guardrails"><code>guardrails.md</code></a></p></article>
 <article class="card"><h3>Docker tidying</h3><p>Every Docker resource carries four labels, so throwaways are removed on time.</p><p class="cite">Guide: <a href="../reference.html#tidying"><code>tidying.md</code></a></p></article>
 <article class="card"><h3>Cost and telemetry</h3><p>With the telemetry plugin, spend feeds the cost signal and reports. Without it: n/a, never $0.</p><p class="cite">Guide: <a href="../reference.html#token-economics"><code>token-economics.md</code></a></p></article>
-<article class="card"><h3>User updates</h3><p>Fixed formats: the shipped table, the issue callout, and a Next and Open questions tail.</p><p class="cite">Guide: <a href="../reference.html#user-updates"><code>user-updates.md</code></a></p></article>
+<article class="card"><h3>User updates</h3><p>Fixed formats: the shipped table, the issue callout, and a Next and Open questions tail. A digest <a href="#harness-loop">re-reads them on drift</a>.</p><p class="cite">Guide: <a href="../reference.html#user-updates"><code>user-updates.md</code></a></p></article>
 </div>
 
 <h2 id="questions-flow">How a question travels</h2>
@@ -91,6 +91,41 @@
 <ul>
 <li>A consent gate is still asked in the question prompt. The pane only mirrors it.</li>
 <li>Without mods, the tail keeps its list and ends <code>(questions sidebar unavailable)</code>.</li>
+</ul>
+<p class="hint">On a phone, scroll the diagram sideways.</p>
+
+<h2 id="harness-loop">The harness loop</h2>
+<p>Long sessions drift from the rules. A short digest of them, each line naming its kit-core section, is added to the prompt at three moments. <a href="../start/hooks.html#harness">The hook</a> reads the transcript only and writes nothing.</p>
+<div class="diagram diagram--mid">
+<svg viewBox="0 0 900 250" role="img" aria-label="Harness loop: the harness digest is added to your prompt every N prompts, on the first prompt after a compaction, and when the last reply broke a user-update format rule. A compaction keeps a Marvin state section. A generic sub-agent dispatch gets a one-line advisory.">
+<defs>
+  <marker id="hlI" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah-ink"/></marker>
+</defs>
+<rect class="static" x="20" y="30" width="230" height="96" rx="8"/>
+<text class="ttl" x="34" y="54">Cadence</text>
+<text class="ds" x="34" y="74">Every N prompts: 3 to 50,</text>
+<text class="ds" x="34" y="89">10 by default, or off.</text>
+<rect class="static" x="335" y="30" width="230" height="96" rx="8"/>
+<text class="ttl" x="349" y="54">After a compaction</text>
+<text class="ds" x="349" y="74">The summary ends with a Marvin</text>
+<text class="ds" x="349" y="89">state section; the first prompt after it</text>
+<text class="ds" x="349" y="104">carries the digest.</text>
+<rect class="static" x="650" y="30" width="230" height="96" rx="8"/>
+<text class="ttl" x="664" y="54">On drift</text>
+<text class="ds" x="664" y="74">The last reply broke U1 to U3</text>
+<text class="ds" x="664" y="89">and the update gate is on.</text>
+<path class="gate" d="M135 126V160H450" marker-end="url(#hlI)"/>
+<path class="gate" d="M450 126V156" marker-end="url(#hlI)"/>
+<path class="gate" d="M765 126V160H450" marker-end="url(#hlI)"/>
+<rect class="static" x="270" y="160" width="360" height="70" rx="8"/>
+<text class="ttl" x="284" y="184">Digest added to your prompt</text>
+<text class="ds" x="284" y="204">Constant text, under 1.5 KB.</text>
+<text class="ds" x="284" y="219">Dispatching a generic sub-agent gets a one-line advisory.</text>
+</svg>
+</div>
+<ul>
+<li>Set <code>harness_reminder</code> in <code>PROJECT-INFO.md</code>: 3 to 50, or <code>off</code>. Off also silences the dispatch advisory.</li>
+<li>Without mods, the digest after a compaction is the only thing that keeps the rules in view.</li>
 </ul>
 <p class="hint">On a phone, scroll the diagram sideways.</p>
 

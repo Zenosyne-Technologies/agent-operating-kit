@@ -70,7 +70,7 @@ The site is built from `site/` into `docs/` by `scripts/build-docs.sh`; see [Con
 
 **The docs site is built, not hand-edited.** Its sources live in `site/`, with the page registry in `site/pages.json`; the Releases, Settings, Skills & commands and Guides pages are generated from the repo itself. Edit the source, run `bash scripts/build-docs.sh` and commit `docs/` with the change. `bash scripts/build-docs.sh --check` (validate-kit `docs-site`) fails on any stale, missing or orphan output. Screenshots follow `docs/images/README.md`.
 
-Every PR must pass the static release gate and the twenty-five test suites, plus the two mod gates (`claude plugin validate .`, `claude plugin test .`). CI runs them all on every push to `main`, `develop` and `release/**`, and on every pull request; the mod gates run in their own `mod` job, blocking on Claude Code 2.1.318 and 2.1.330 (pinned), plus a non-blocking `latest` canary:
+Every PR must pass the static release gate and the twenty-six test suites, plus the two mod gates (`claude plugin validate .`, `claude plugin test .`). CI runs them all on every push to `main`, `develop` and `release/**`, and on every pull request; the mod gates run in their own `mod` job, blocking on Claude Code 2.1.318 and 2.1.330 (pinned), plus a non-blocking `latest` canary:
 
 ```
 bash scripts/validate-kit.sh
@@ -99,6 +99,7 @@ bash scripts/test-agentic-lint.sh
 bash scripts/test-persona-scope.sh
 bash scripts/test-kit-manifest.sh
 bash scripts/test-resource-gate.sh
+bash scripts/test-harness-reminder.sh
 claude plugin validate .
 claude plugin test .
 ```
@@ -111,7 +112,7 @@ The static gate's thirty-two checks: known placeholders only · template line bu
 README.md                          this file
 BOOTSTRAP.md                       pointer prompt at the install skill (plugin-less environments)
 CHANGELOG.md                       categorised per-release briefs (Action needed · Added · Changed · Fixed · Removed · Security), newest first — read by /marvin:whats-new
-hooks/*.json                         hook registration — SessionStart runs marvin-session-start.sh, marvin-runs-sync.sh --session-start, marvin-worktree-sweep.sh --hook and marvin-docker-sweep.sh --hook; PostToolUse (Write|Edit|MultiEdit) runs marvin-runs-sync.sh --post-tool; PostToolUse + UserPromptSubmit run marvin-context-budget.sh; UserPromptSubmit + Stop run marvin-update-gate.sh; Stop runs marvin-runs-sync.sh --stop; SubagentStart/SubagentStop (^marvin:) run marvin-subagent-rules.sh / marvin-subagent-gate.sh (+ marvin-worktree-mark.sh --subagent-stop and marvin-runs-sync.sh --subagent-stop); PreToolUse (Agent|Task) runs marvin-brief-lint.sh; PreToolUse (Bash) runs marvin-docker-lint.sh and marvin-resource-gate.sh hook; PreToolUse (tracker-write MCP tools|Bash|Write) runs marvin-ticket-lint.sh; PreToolUse (Write|Edit|MultiEdit|NotebookEdit|Bash|Read|Grep|Glob) runs marvin-persona-scope.sh; `modules` names the hooks module hooks/register.tsx
+hooks/*.json                         hook registration — SessionStart runs marvin-session-start.sh, marvin-runs-sync.sh --session-start, marvin-worktree-sweep.sh --hook and marvin-docker-sweep.sh --hook; PostToolUse (Write|Edit|MultiEdit) runs marvin-runs-sync.sh --post-tool; PostToolUse + UserPromptSubmit run marvin-context-budget.sh; UserPromptSubmit + Stop run marvin-update-gate.sh; UserPromptSubmit runs marvin-harness-reminder.sh; Stop runs marvin-runs-sync.sh --stop; SubagentStart/SubagentStop (^marvin:) run marvin-subagent-rules.sh / marvin-subagent-gate.sh (+ marvin-worktree-mark.sh --subagent-stop and marvin-runs-sync.sh --subagent-stop); PreToolUse (Agent|Task) runs marvin-brief-lint.sh (also the generic sub-agent advisory); PreToolUse (Bash) runs marvin-docker-lint.sh and marvin-resource-gate.sh hook; PreToolUse (tracker-write MCP tools|Bash|Write) runs marvin-ticket-lint.sh; PreToolUse (Write|Edit|MultiEdit|NotebookEdit|Bash|Read|Grep|Glob) runs marvin-persona-scope.sh; `modules` names the hooks module hooks/register.tsx
 scripts/marvin-session-start.sh      SessionStart hook body: version-drift check + the kit manifest line (drift as a count only, or no manifest yet) + the kit core `.marvin/CLAUDE.marvin.md`, the fallback for hosts that run no mods: inline in a `<marvin-kit-core>` block up to 7,168 bytes (the host keeps hook output inline only to 10,000 characters), a directive to Read the file above that (skipped when the hooks module marked the input; regular file, no symlink, ≤32 KB, a read cut off after 0.5 s) + the resource gate's path (`Resource gate: bash '<abs>'`, the line the guides send agents to) + the user-update rules block (only when the Marvin output style is not in effect), silent no-op outside a Marvin project
 scripts/test-session-hook.sh         fixture-per-guard test suite for the SessionStart hook (the kit-core fallback's inline limit, directive, guards and the no-double-inject mark included), incl. inline mutation checks (CI runs it too)
 scripts/marvin-context-budget.sh      PostToolUse + UserPromptSubmit hook body: the context ladder (70/80/90 % of the compaction window) and the 400k/700k budgets, the stricter speaking; never blocks, silent outside a Marvin project
@@ -135,6 +136,9 @@ scripts/marvin-runs-migrate.sh       moves a flat `.marvin/runs/<KEY>/` run fold
 scripts/marvin-docker-sweep.sh       removes throwaway Docker resources of finished agent worktrees behind eight keep guards (D0–D7) (backs the SessionStart Docker sweep and /marvin:clean-worktrees)
 scripts/test-docker-sweep.sh         fixture suite for the Docker sweep against a fake docker, incl. inline mutation checks (CI runs it too)
 hooks/user-update-rules.txt          the user-update rules block, defined once — printed by the SessionStart hook, embedded by the output style
+hooks/harness-digest.txt            the harness digest (≤1500 B): Marvin's rules and the user-update block, each line naming its kit-core section; added by the reminder hook on a cadence, after a compaction and on format drift
+hooks/harness.ts                     the hooks module's compaction hook: a main-loop `session.compact` in a Marvin project adds summarizer instructions so the summary ends with a **Marvin state** section
+hooks/harness.test.ts                harness suite through the engine: instructions on a Marvin main loop, none on sub-agent, non-Marvin or non-mod runs, the single `next` call
 hooks/style-plugins.txt              registry of plugins that inject a competing output style (install/upgrade offer to disable them per user)
 hooks/register.tsx                   the marvin hooks module (named under `modules` in the hook registration); registers the kit core section and the Questions sidebar's parts (its session.start hook also publishes the persona registry)
 hooks/register.test.ts               test that the module hooks the question tools, run by `claude plugin test .` (CI job `mod`, on Claude Code 2.1.318 and 2.1.330)
@@ -171,7 +175,9 @@ scripts/test-update-gate.sh          behavioural suite for the update gate, incl
 scripts/marvin-subagent-gate.sh      SubagentStop hook body: the marvin:* FINAL MESSAGE contract gate
 scripts/marvin-subagent-rules.sh     SubagentStart hook body: the constant marvin:* rules block
 scripts/test-subagent-hooks.sh       behavioural suite for both sub-agent hooks, incl. inline mutation checks (CI runs it too)
-scripts/marvin-brief-lint.sh         PreToolUse hook body: brief lint for marvin:* dispatches plus the wind-down context line
+scripts/marvin-brief-lint.sh         PreToolUse hook body: brief lint for marvin:* dispatches, a one-line advisory for generic sub-agent dispatches, plus the wind-down context line
+scripts/marvin-harness-reminder.sh   UserPromptSubmit hook body: the harness reminder — adds the digest every `harness_reminder` prompts (3–50, `off`, default 10), on the first prompt after a compaction and when the last reply failed U1–U3; stateless, from the transcript
+scripts/test-harness-reminder.sh     behavioural suite for the harness reminder (cadence, count-once, compaction, drift, loose values, huge or unreadable transcript, linked worktree; CI runs it too)
 scripts/test-brief-lint.sh           behavioural suite for the brief lint, incl. inline mutation checks (CI runs it too)
 scripts/marvin-docker-lint.sh        PreToolUse (Bash) hook body: Docker lint — advice on unlabelled Docker resources, compose without -p, throwaway MySQL/MariaDB with binary logging on
 scripts/test-docker-lint.sh          behavioural suite for the Docker lint, incl. inline mutation checks (CI runs it too)

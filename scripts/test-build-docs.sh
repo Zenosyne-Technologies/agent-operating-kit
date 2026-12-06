@@ -1762,7 +1762,7 @@ PY
 
 hd "validate-kit: marketplace scans the whole site"
 # Runs the check's own scan lines (between its header and its verdict) in a fixture tree.
-MK_SCAN=$(sed -n '/^# ── 25\. marketplace/,/^\[ -z "\$mk" \]/p' "$ROOT/scripts/validate-kit.sh" | grep -vE '^#|^\[ -z')
+MK_SCAN=$(sed -n '/^# ── [0-9]*\. marketplace/,/^\[ -z "\$mk" \]/p' "$ROOT/scripts/validate-kit.sh" | grep -vE '^#|^\[ -z')
 MKF="$WORK/mkt"; mkdir -p "$MKF/docs/releases" "$MKF/docs/concepts" "$MKF/site/concepts" "$MKF/skills" "$MKF/templates" "$MKF/commands"
 printf 'claude plugin marketplace add Zenosyne-Technologies/emprove-marketplace\n' > "$MKF/docs/index.html"
 printf 'claude plugin marketplace add Zenosyne-Technologies/agent-operating-kit\n' > "$MKF/docs/releases/v1.html"
