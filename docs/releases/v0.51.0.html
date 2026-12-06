@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="generator" content="marvin build-docs">
+<title>v0.51.0 — Keep the Marvin harness in force - Marvin</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="../index.html">Marvin</a>
+<a class="gh-link" href="https://github.com/Zenosyne-Technologies/agent-operating-kit">GitHub</a>
+</header>
+<div class="layout">
+<aside class="sidebar">
+<details class="toc">
+<summary>Contents</summary>
+<nav aria-label="Contents">
+<ul class="tree">
+<li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/sub-sessions.html">Sub-sessions</a></li><li><a href="../concepts/resource-gate.html">Resource gate</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li><li><a href="../concepts/agentic-security.html">Agentic security</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li><li><a href="../mods/token-telemetry.html">Token telemetry</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.51.0.html" aria-current="page">v0.51.0</a><ul class="tree__headings"><li><a href="#release-upgrade">Upgrade</a></li><li><a href="#release-changes">Changes</a></li></ul></li><li><a href="../releases/v0.50.0.html">v0.50.0</a></li><li><a href="../releases/v0.49.0.html">v0.49.0</a></li><li><a href="../releases/v0.48.0.html">v0.48.0</a></li><li><a href="../releases/v0.47.0.html">v0.47.0</a></li></ul></li>
+</ul>
+</nav>
+</details>
+</aside>
+<main id="main">
+<h1 id="v0-51-0-keep-the-marvin-harness-in-force">v0.51.0 — Keep the Marvin harness in force</h1>
+<p><strong>Consumers:</strong> run <code>/marvin:upgrade-agent-os</code>; optionally set <code>harness_reminder</code> (3–50 or <code>off</code>) in <code>.marvin/PROJECT-INFO.md</code>. See <code>upgrades/v0.51.0.md</code>.</p>
+<p><strong>Why.</strong> In long Marvin sessions, and above all after a compaction, the orchestrator drifted off its harness: plain prose instead of the update formats, a lost working state, work done outside the persona dispatch (epic AOS-416). The kit core is in the system prompt on every turn, so the rules were present but lost to recency: the model copies the latest text, and Claude Code writes the compaction summary with no Marvin instructions. The architect chose approach B on 2026-12-06: compaction instructions, a short digest near the latest turn, a dispatch reminder and a sync check — never the full kit core again (context proportionality).</p>
+<p><strong>What changed.</strong></p>
+<ul>
+<li><strong>Lib (AOS-417).</strong> The update gate's U1–U4 check moved into the hook library as <code>mh_ug_ids</code>, so the gate and the reminder share it. <code>mh_prompt_stats</code> reads a transcript in one prefiltered pass: typed prompts, user-role inputs since the last compaction, compactions. A line's type is its first <code>"type"</code> token, so JSON inside a tool call cannot pose as a prompt or a compaction.</li>
+<li><strong>The reminder (AOS-418).</strong> <code>hooks/harness-digest.txt</code> (1,360 bytes) and <code>scripts/marvin-harness-reminder.sh</code> on UserPromptSubmit, after the update gate. It adds <code>&lt;marvin-harness reason="compaction|drift|cadence"&gt;</code> + the digest, one block per prompt: on the first input after a compaction, after a reply failing U1–U3 (unless <code>update_gate: off</code>), and every N prompts the user typed (<code>harness_reminder</code>, default 10). Stateless, constant text, never writes.</li>
+<li><strong>Dispatch advisory (AOS-419).</strong> The brief lint adds one constant line when the main session dispatches <code>general-purpose</code>, <code>Explore</code>, <code>Plan</code> or an untyped sub-agent. Other plugins' and host helper agents stay silent; it never denies.</li>
+<li><strong>Compaction (AOS-420).</strong> <code>hooks/harness.ts</code> extends the summarizer's instructions on every main-loop compaction (any trigger) in a Marvin project: the summary ends with a <em>Marvin state</em> section. The user's own <code>/compact</code> text comes first; sub-agent compactions, errors and non-Marvin projects pass through unchanged; messages are never touched.</li>
+<li><strong>Sync check (AOS-421).</strong> validate-kit <code>harness-sync</code> fails when the digest is missing, over 1,500 bytes, out of step with <code>hooks/user-update-rules.txt</code>, citing a heading the kit core lacks, or holding a control byte; <code>hooks-registered</code> pins the reminder under UserPromptSubmit.</li>
+<li><strong>Docs (AOS-422).</strong> <code>user-updates.md</code>, <code>session-budget.md</code>, the PROJECT-INFO overrides bullet (no new line), the install, upgrade and project-info skills, <em>The harness loop</em> on <em>Around the loop</em>, the hooks page, README and rule 8.</li>
+</ul>
+<p><strong>Decisions and deviations, flagged for the architect.</strong></p>
+<ul>
+<li><strong>Cadence counts typed prompts only (ruling R6).</strong> Real orchestrator transcripts showed only 10–31 % of user-role lines were typed; the rest were task notifications, session messages and bash lines, so "every 10 prompts" fired three to four times as often. Typed means <code>turnOrigin: human</code>. Headless <code>claude -p</code> and SDK prompts (<code>sdk</code>) never count (R10); compaction and drift digests still fire there.</li>
+<li><strong>Format drift is U1–U3 only</strong>, and only while <code>update_gate</code> is not <code>off</code>; U4 (no tail) is legal too often to trigger.</li>
+<li><strong>Kit-core references name the heading without its parenthetical</strong> (<code>Model-tier dispatch</code> for <code>Model-tier dispatch (MANDATORY)</code>); <code>harness-sync</code> accepts that form and nothing looser (R1).</li>
+<li><strong>Known limit (R8).</strong> A single transcript line of about 200 MB or more still outruns the 10 s hook timeout on macOS grep; the hook then stays silent. No real line exceeds 2 MB.</li>
+<li><strong>Out of scope:</strong> the runtime/host compatibility check waits on the architect's scope answer and gets its own spec.</li>
+</ul>
+<p><strong>Acceptance.</strong></p>
+<ul>
+<li><strong>Documentation (repo rule 10):</strong> README inventory rows for the digest, the reminder, its suite, <code>harness.ts</code> and its test; the suite count (26) and list; the check list (32, <code>harness-sync</code>); rule 8 lists "harness reminder" in <code>CLAUDE.md</code> and <code>AGENTS.md</code>, byte-identical; the PROJECT-INFO template names the key in its overrides bullet (60 lines); the install, upgrade and project-info skills; <code>user-updates.md</code> and <code>session-budget.md</code>; the <em>Around the loop</em> and hooks pages, regenerated.</li>
+<li><strong>Site (repo rule 11):</strong> (a) the harness loop is a workflow change: <em>The harness loop</em> section on <em>Around the loop</em> with its inline diagram and prose; (b) no new mod UI, so no screenshots.</li>
+<li><strong>Gates on <code>release/0.51.0</code></strong> (Claude Code 2.1.332): all 26 <code>scripts/test-*.sh</code> suites pass twice, normally and with SIGPIPE ignored (<code>trap '' PIPE</code>) — persona-scope 2159, migrations 1233, build-docs 735, codex 666, agentic-lint 492, resource-gate 472, hook-lib 357, runs-sync 348, ticket-lint 307, autoupdate 286, docker-lint 257, session-hook 228, worktree-sweep 225, context-budget 216, harness-reminder 194, claude-md-split 163, kit-manifest 151, worktree-mark 137, docker-sweep 119, subagent-hooks 114, placeholder-check 98, update-gate 91, brief-lint 87, whats-new 62, codeguard 41, style-plugins 17. <code>validate-kit.sh</code> (32 checks, both modes), <code>claude plugin validate .</code> (pre-existing warnings only: the root <code>CLAUDE.md</code>, TS7006 in <code>hooks/questions/tools.test.ts</code> (AOS-413), no icon) and <code>claude plugin test .</code> (242 tests) pass. No migration script, so <code>mutate-migrations.sh</code> does not apply.</li>
+<li><strong>Scratch install (repo rule 5):</strong> a fresh <code>git init</code> repo with the Local tracker, installed from the kit's templates: the placeholder check exits 0 and PROJECT-INFO stays at 60 lines with no <code>harness_reminder</code> line. Hook level: 9 prior typed prompts give <code>reason="cadence"</code>, 8 give silence; a compaction gives <code>reason="compaction"</code>; a <code>general-purpose</code> dispatch gets the one line and a complete <code>marvin:developer</code> brief does not. Live, headless (<code>claude -p</code>, haiku): <code>/compact</code> produced a summary ending in a <em>Marvin state</em> section (the hooks module loaded); the next prompt carried <code>reason="compaction"</code>; a <code>general-purpose</code> dispatch carried the advisory. Cadence is not reachable headless (<code>sdk</code> prompts are not typed), so it was replayed on a real desktop transcript cut before each of its 9th–12th typed prompts: the digest fired only before the 10th.</li>
+<li><strong>Reviews:</strong> every story had a task review with spec and quality verdicts (AOS-418 and AOS-420 took one fix round each). The whole-branch review and a separate security review found the per-prompt latency on large transcripts, the cadence counting synthetic turns, a digest line citing the wrong section, a false sentence on the site, a mawk-unsafe escaper and spoofable transcript lines; one fix wave closed them and a scoped re-review approved it.</li>
+<li><strong>Scope</strong> derived with <code>git log v0.50.0..HEAD --no-merges</code> on <code>release/0.51.0</code>.</li>
+</ul>
+<p><strong>Follow-ups.</strong> Filed: AOS-424 (the Settings page lacks a <code>harness_reminder</code> row; the key lives only in the PROJECT-INFO overrides bullet), AOS-425 (hook-lib robustness: <code>mh_compactions</code> spoofable by tool-call JSON, <code>mh_is_subagent_call</code> slow on a late key, the drift digest repeating after tool-only replies, <code>&lt;command-message&gt;</code> lines, a line-size cap for the ≥ 200 MB single-line case), AOS-426 (test hardening: the brief lint's prompt-absent guard, a mawk pin for the escaper test, spec wording). The runtime/host compatibility check waits on the architect's scope answer.</p>
+<section class="release-block release-block--upgrade">
+<h2 id="release-upgrade">Upgrade</h2>
+<p>Consumer-facing: <strong>Marvin keeps its harness in force in long sessions.</strong> A short digest of its rules rejoins the conversation every 10 prompts you type, on the first prompt after a compaction, and after a reply that broke a user-update format rule; every compaction of the main loop keeps a <em>Marvin state</em> section; dispatching a generic sub-agent draws a one-line reminder. Map: <code>docs</code> site page <em>Around the loop → The harness loop</em>.</p>
+<ul>
+<li>Update the plugin, then run <code>/marvin:upgrade-agent-os</code>. The refresh brings the updated <code>user-updates.md</code> and <code>session-budget.md</code>; nothing else to do.</li>
+<li>Optional new key in <code>.marvin/PROJECT-INFO.md</code>: <code>harness_reminder</code> — <code>3</code>–<code>50</code> sets the cadence in typed prompts, <code>off</code> turns off the digest and the generic-dispatch reminder. Absent means 10; no line is added for you.</li>
+<li>The format-drift digest follows <code>update_gate</code>: with <code>update_gate: off</code> it never fires.</li>
+<li>The compaction section needs a host that runs plugin mods; without mods the digest after a compaction carries the rules.</li>
+<li>No migration script.</li>
+</ul>
+</section>
+<section class="release-block release-block--changes">
+<h2 id="release-changes">Changes</h2>
+<h3 id="changes-added">Added</h3>
+<ul>
+<li>Harness digest, <code>hooks/harness-digest.txt</code> (≤ 1,500 bytes): Marvin's core rules in one screen, each line naming its kit-core section, with the user-update rules block verbatim.</li>
+<li><code>scripts/marvin-harness-reminder.sh</code> (UserPromptSubmit): adds the digest every N prompts you type (<code>harness_reminder</code>, 3–50, default 10, <code>off</code>), on the first prompt after a compaction, and after a reply that failed U1–U3 of the update gate (not when <code>update_gate: off</code>). Notifications, session messages and SDK prompts do not count toward the cadence.</li>
+<li><code>hooks/harness.ts</code> (hooks module, <code>session.compact</code>): every main-loop compaction in a Marvin project ends its summary with a <em>Marvin state</em> section — plan, open tasks with key, step and persona, agents and sub-sessions in flight, open questions, consents and decisions still awaiting an answer, the last Next list.</li>
+<li>The brief lint adds one line when the orchestrator dispatches a generic sub-agent (<code>general-purpose</code>, <code>Explore</code>, <code>Plan</code> or none); <code>harness_reminder: off</code> silences it.</li>
+<li>validate-kit check <code>harness-sync</code>: the digest stays under its byte cap, holds the rules block verbatim, cites only real kit-core headings and holds no control byte; <code>hooks-registered</code> pins the reminder under UserPromptSubmit.</li>
+<li><code>scripts/test-harness-reminder.sh</code>, the 26th suite, run by CI; <code>hooks/harness.test.ts</code>.</li>
+<li>Docs site: <em>The harness loop</em> on the <em>Around the loop</em> page; the hooks page lists the reminder.</li>
+</ul>
+<h3 id="changes-changed">Changed</h3>
+<ul>
+<li>The update gate's U1–U4 check moved into the hook library (<code>mh_ug_ids</code>), so the gate and the reminder share one implementation. No behaviour change.</li>
+<li><code>user-updates.md</code> and <code>session-budget.md</code> name the drift digest and what a compaction keeps.</li>
+</ul>
+<h3 id="changes-action-needed">Action needed</h3>
+<ul>
+<li>Run <code>/marvin:upgrade-agent-os</code>. Optionally set <code>harness_reminder</code> (3–50 or <code>off</code>) in <code>.marvin/PROJECT-INFO.md</code>.</li>
+</ul>
+</section>
+
+</main>
+</div>
+<footer class="site-footer"><p>Marvin, the Agentic Operating System.</p></footer>
+<script src="../assets/site.js" defer></script>
+</body>
+</html>
