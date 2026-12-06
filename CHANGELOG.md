@@ -2,6 +2,24 @@
 
 What changed in each Marvin release, newest first, in fixed categories — Action needed is what you must do after upgrading. Ask Marvin "what's new" (`/marvin:whats-new`) for the changes between your project's version and the latest. Full release notes: `docs/release-notes/`.
 
+## [0.51.0] — 2026-12-06
+
+### Added
+- Harness digest, `hooks/harness-digest.txt` (≤ 1,500 bytes): Marvin's core rules in one screen, each line naming its kit-core section, with the user-update rules block verbatim.
+- `scripts/marvin-harness-reminder.sh` (UserPromptSubmit): adds the digest every N prompts you type (`harness_reminder`, 3–50, default 10, `off`), on the first prompt after a compaction, and after a reply that failed U1–U3 of the update gate (not when `update_gate: off`). Notifications, session messages and SDK prompts do not count toward the cadence.
+- `hooks/harness.ts` (hooks module, `session.compact`): every main-loop compaction in a Marvin project ends its summary with a *Marvin state* section — plan, open tasks with key, step and persona, agents and sub-sessions in flight, open questions, consents and decisions still awaiting an answer, the last Next list.
+- The brief lint adds one line when the orchestrator dispatches a generic sub-agent (`general-purpose`, `Explore`, `Plan` or none); `harness_reminder: off` silences it.
+- validate-kit check `harness-sync`: the digest stays under its byte cap, holds the rules block verbatim, cites only real kit-core headings and holds no control byte; `hooks-registered` pins the reminder under UserPromptSubmit.
+- `scripts/test-harness-reminder.sh`, the 26th suite, run by CI; `hooks/harness.test.ts`.
+- Docs site: *The harness loop* on the *Around the loop* page; the hooks page lists the reminder.
+
+### Changed
+- The update gate's U1–U4 check moved into the hook library (`mh_ug_ids`), so the gate and the reminder share one implementation. No behaviour change.
+- `user-updates.md` and `session-budget.md` name the drift digest and what a compaction keeps.
+
+### Action needed
+- Run `/marvin:upgrade-agent-os`. Optionally set `harness_reminder` (3–50 or `off`) in `.marvin/PROJECT-INFO.md`.
+
 ## [0.50.0] — 2026-12-03
 
 ### Added
