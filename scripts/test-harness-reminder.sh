@@ -5,7 +5,7 @@
 # never U4, never with update_gate off), spoofed tool-input JSON, Marvin-only and sub-agent silence,
 # linked-worktree roots, an unreadable transcript, a 120 MB transcript and a 100 MB tool-result line inside
 # 3 s and a 100 MB typed line inside the timeout,
-# valid JSON, constant text (nothing echoed) and exit 0.
+# a digest with JSON-special bytes, valid JSON, constant text (nothing echoed) and exit 0.
 set -uo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 HOOK="$SCRIPT_DIR/marvin-harness-reminder.sh"
@@ -174,6 +174,14 @@ s=$(now); go "$P"; e=$(now)
 assert_empty; assert_rc0
 [ $((e - s)) -lt 8000 ] && ok "100 MB typed line in $((e - s)) ms" || bad "100 MB typed line took $((e - s)) ms"
 : > "$T"
+
+hd "R11 a digest with JSON-special bytes is escaped exactly (backslash, quote, tab, CR)"
+K="$WORK/kit"; mkdir -p "$K/scripts/lib" "$K/hooks"
+cp "$HOOK" "$K/scripts/"; cp "$SCRIPT_DIR/lib/marvin-hook-lib.sh" "$K/scripts/lib/"
+printf 'a\\b "q" c\\\\d\te\r\nline two \\n\n' > "$K/hooks/harness-digest.txt"
+mk_t 9; run "$K/scripts/marvin-harness-reminder.sh" "$P" "$(ups_in "$P")"; assert_reason cadence
+printf '%s' "$OUT" | python3 -c 'import json,sys; c=json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"]; sys.exit(0 if c == "<marvin-harness reason=\"cadence\">\n" + open(sys.argv[1], newline="").read() + "</marvin-harness>" else 1)' "$K/hooks/harness-digest.txt" \
+  && ok "context = marker + digest verbatim" || bad "context differs from the digest"
 
 printf '\n%d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" = 0 ]

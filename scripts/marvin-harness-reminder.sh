@@ -46,6 +46,6 @@ fi
 [ -n "$reason" ] || exit 0
 
 body=$(LC_ALL=C awk 'BEGIN { ORS = "" }
-  { gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); gsub(/\t/, "\\t"); gsub(/\r/, "\\r"); print $0 "\\n" }' "$digest") || exit 0
+  { gsub(/\\/, "&&"); gsub(/"/, "\\\""); gsub(/\t/, "\\t"); gsub(/\r/, "\\r"); print $0 "\\n" }' "$digest") || exit 0
 printf '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"<marvin-harness reason=\\"%s\\">\\n%s</marvin-harness>"}}\n' "$reason" "$body"
 exit 0
