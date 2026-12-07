@@ -66,6 +66,7 @@ secret_hit() {
   tab=$(printf '\t')
   [ -f "$PATS" ] && [ -r "$PATS" ] || return 2
   while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}   # a CRLF checkout must not end every pattern in a CR (AOS-429)
     case "$line" in ''|'#'*) continue ;; esac
     re=${line#*"$tab"}; [ "$re" = "$line" ] && continue
     n=$((n + 1))
@@ -356,7 +357,7 @@ cmd_hook() {
   fm=$(mh_frontmatter "$root") || fm=""
   mh_mode "$fm" resource_gate "block advise off" block >/dev/null; mode=$MH_MODE
   [ "$mode" = off ] && exit 0
-  HG_SPLIT=$(cat "$SELF_DIR/lib/marvin-shell-split.awk" 2>/dev/null) && [ -n "$HG_SPLIT" ] || exit 0
+  HG_SPLIT=$(LC_ALL=C tr -d '\r' 2>/dev/null < "$SELF_DIR/lib/marvin-shell-split.awk") && [ -n "$HG_SPLIT" ] || exit 0   # CRLF-safe (AOS-429)
   NL='
 '; TAB=$(printf '\t')
   export HG_HEAVY HG_LIGHT

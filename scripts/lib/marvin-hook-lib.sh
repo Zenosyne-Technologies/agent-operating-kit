@@ -134,7 +134,8 @@ mh_is_marvin() { [ ! -L "$1/.marvin" ] && [ -d "$1/.marvin" ]; }
 # mh_proot — the Marvin project root for a hook that must not fail open, nor let a sub-agent move the root
 # (C-D11): the main checkout, i.e. the parent of `git rev-parse --git-common-dir`, so a CLAUDE_PROJECT_DIR that
 # is a subdirectory or a linked worktree never becomes the root. From CLAUDE_PROJECT_DIR, then the input's cwd,
-# then $PWD (each when it is an existing absolute directory): the main checkout when it is a Marvin root; else
+# then $PWD (each when it is an existing absolute directory, a drive-letter one through mh_path): the main
+# checkout when it is a Marvin root; else
 # (no git, or a main checkout without .marvin) the nearest ancestor holding .marvin — CLAUDE_PROJECT_DIR itself
 # first. Prints mh_root's answer when none is (the caller's mh_is_marvin then stays silent). Used by the persona
 # scope only; mh_root is unchanged.
@@ -144,6 +145,7 @@ mh_is_marvin() { [ ! -L "$1/.marvin" ] && [ -d "$1/.marvin" ]; }
 mh_proot() {
   local r="${CLAUDE_PROJECT_DIR:-}" b c g all="${1:-}" out="" nl=$'\n'
   for b in "$r" "$(printf '%s' "${MH_IN:-}" | mh_get cwd 2>/dev/null)" "$PWD"; do
+    case "$b" in [A-Za-z]:|[A-Za-z]:[\\/]*) b=$(mh_path "$b") ;; esac   # a Windows spelling (AOS-428)
     case "$b" in /*) [ -d "$b" ] || continue ;; *) continue ;; esac
     g=$(cd "$b" 2>/dev/null && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR && c=$(git rev-parse --git-common-dir 2>/dev/null) \
       && [ -n "$c" ] && cd "$c" 2>/dev/null && pwd -P) && case "$g" in */.git) g=${g%/.git}; mh_is_marvin "$g" && { [ -n "$all" ] || { printf '%s' "$g"; return 0; }; out="$g$nl"; } ;; esac
