@@ -31,10 +31,11 @@
 #   rule 3 — no marvin:* persona reads or overwrites a credential path (security.md *Credential hygiene*;
 #            guardrails.md credential-read), and no Grep or Glob searches from $HOME, / or an ancestor of $HOME.
 # Two guarantee tiers (C-D8, C-D11). Tier A (Write/Edit/MultiEdit/NotebookEdit/Read/Grep/Glob) is complete: a
-# path is normalised (~ expanded, a Windows drive-letter spelling — C:\x, C:/x, and in the cwd, HOME and the
-# root candidates too — turned into /c/x by mh_path (AOS-428), ./ and .. collapsed, every symlink resolved; a
-# Glob pattern's /, ~, drive letter or .. prefix folded into its root), case-folded (ASCII, and non-ASCII through python3 casefold + NFC; without python3 a
-# non-ASCII name that could fold to a guarded name denies, and is unresolvable for a read-only persona), and
+# path is normalised (~ expanded, a Windows drive-letter spelling — C:\x, C:/x on a Windows host only, and in
+# the cwd, HOME and the root candidates too — turned into /c/x by mh_path (AOS-428), ./ and .. collapsed,
+# every symlink resolved; a Glob pattern's /, ~, drive letter or .. prefix folded into its root), case-folded
+# (ASCII, and non-ASCII through python3 casefold + NFC; without python3 a non-ASCII name that could fold to a
+# guarded name denies, and is unresolvable for a read-only persona), and
 # classified relative to the PROJECT root — the main checkout, the parent of the git common dir (mh_proot:
 # CLAUDE_PROJECT_DIR only when it is that, or there is no git), else the part before /.claude/worktrees/; a
 # path under .claude/worktrees/<name>/ re-roots at that worktree; a nested .git inside the project is never a
@@ -117,6 +118,9 @@ else
   esac
   [ -n "$val" ] || [ "$tool" = Grep ] || [ "$tool" = Glob ] || [ "$BIG" = 1 ] || exit 0
 fi
+# PS_WINHOST=1 on a Windows host (Git Bash, MSYS, Cygwin): only there is a drive-letter word (C:\x, C:/x) an
+# absolute path. Elsewhere the shell reads C:/../x as a relative path, so it stays joined to its base (AOS-428).
+PS_WINHOST=0; case "${OSTYPE:-}" in msys*|cygwin*|win32*) PS_WINHOST=1 ;; esac
 PS_ROOTS=$(mh_proot all); root=${PS_ROOTS%%$'\n'*}
 # ps_trackmiss <dir> — prints the main checkout of <dir>'s repo when git tracks its .marvin/PROJECT-INFO.md but
 # the file is missing on disk (C-D17: a sparse checkout or a deletion hides the setting; it fails closed)
@@ -237,7 +241,7 @@ ps_abs() {
   local p=$1 t=${TMPDIR:-/tmp}
   case "$p" in
     '~') p=$HOME ;; '~/'*) p="$HOME/${p#??}" ;;
-    [A-Za-z]:|[A-Za-z]:[\\/]*) p=$(mh_path "$p") ;;   # a Windows drive-letter path is absolute (AOS-428)
+    [A-Za-z]:|[A-Za-z]:[\\/]*) [ "$PS_WINHOST" = 1 ] && p=$(mh_path "$p") ;;   # absolute on a Windows host only (AOS-428)
   esac
   if [ -z "${3:-}" ]; then
     case "$p" in
@@ -468,7 +472,7 @@ ps_sroot() {
 # the path) joined to the path, one level up for each .. after the first wildcard segment
 ps_globroot() {
   local p=$1 r seg up=0 lit=1 IFS=/
-  case "$p" in [A-Za-z]:|[A-Za-z]:[\\/]*) p=$(mh_path "$p") ;; esac   # AOS-428
+  [ "$PS_WINHOST" = 1 ] && case "$p" in [A-Za-z]:|[A-Za-z]:[\\/]*) p=$(mh_path "$p") ;; esac   # AOS-428
   case "$p" in /*) r="" ;; '~') r=$HOME; p="" ;; '~/'*) r=$HOME; p=${p:1} ;; *) r=$2 ;; esac
   set -f
   for seg in $p; do
