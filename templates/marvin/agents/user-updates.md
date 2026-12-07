@@ -22,7 +22,7 @@ Columns are `item | result | where`. `where` names the ticket, commit, file or r
 |---|---|---|
 | AOS-12 cache keys | ✅ documented | AOS-12 comment |
 | AOS-13 export CSV | ❌ validator failed | AOS-13 comment |
-| AOS-14 docs | ⏭️ deferred | `.docs/future/export.md` |
+| AOS-14 docs | ⏭️ deferred | `{{DOCS_LOCATION}}/future/export.md` |
 
 ## Issue / blocker: a callout with five points
 

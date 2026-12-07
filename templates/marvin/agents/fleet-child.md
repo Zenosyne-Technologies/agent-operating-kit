@@ -36,7 +36,7 @@ Every turn ends with a recap whose FIRST line is `FLEET <EPIC-KEY> <event>: <one
 ## Shared files
 
 - `.marvin/MEMORY.md`: read it, never write it — durable findings go on the epic issue (the master folds them in when the epic merges), and so does your handoff.
-- `.docs/` indexes and handbooks are lease-exempt; you settle their conflicts when you merge `develop` in, keeping every row and section from both sides.
+- `{{DOCS_LOCATION}}/` indexes and handbooks are lease-exempt; you settle their conflicts when you merge `develop` in, keeping every row and section from both sides.
 - The program plan is the master's: read it from `develop`, never write it.
 
 ## Budget — compactions before a successor

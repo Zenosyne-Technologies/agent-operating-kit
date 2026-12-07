@@ -3,7 +3,8 @@
 # Pins: a fully rendered install (the REAL templates, rendered here) is clean; each unresolved form is named with
 # its file and line; the by-design dispatch-time placeholders are allowed; runs/ and reports/ are out of scope;
 # CLAUDE.md is in scope; only the kit-written set is scanned (never backups, run state or consumer-owned docs);
-# every {{NAME…}} form is caught; the dispatch-time allowlist is exact and cannot drift; an unreadable file is exit 2,
+# every {{NAME…}} form is caught; the dispatch-time allowlist is exact and cannot drift; the docs estate is scanned
+# under docs_location (AOS-445), never through a symlink; an unreadable file is exit 2,
 # never a false clean; symlinks are never followed; usage errors exit 2; never writes. Mutations at the end.
 set -uo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd); ROOT="$SCRIPT_DIR/.."
@@ -22,19 +23,21 @@ lacks() { if printf '%s\n' "$OUT" | grep -Fq -- "$1"; then bad "unexpected: $1";
 empty() { if [ -z "$OUT" ]; then ok "no output"; else bad "output: $OUT"; fi; }
 
 # render: the real templates, every install-time placeholder replaced; the dispatch-time ones left as shipped.
+# DL is the docs estate root the install writes to (docs_location, AOS-445); .docs unless a test sets it.
 render() {  # render <project dir>
-  rm -rf "$1"; mkdir -p "$1/.marvin" "$1/.docs"
-  cp -R "$ROOT/templates/marvin/." "$1/.marvin/"; cp -R "$ROOT/templates/docs/." "$1/.docs/"
+  local dl="${DL:-.docs}"
+  rm -rf "$1"; mkdir -p "$1/.marvin" "$1/$dl"
+  cp -R "$ROOT/templates/marvin/." "$1/.marvin/"; cp -R "$ROOT/templates/docs/." "$1/$dl/"
   # as the install seeds them: three audience indexes from the one template, which itself never lands in a consumer
-  for aud in developer user admin; do mkdir -p "$1/.docs/handbooks/$aud"; cp "$ROOT/templates/docs/handbooks/audience-index.md" "$1/.docs/handbooks/$aud/index.md"; done
-  rm -f "$1/.docs/handbooks/audience-index.md"
+  for aud in developer user admin; do mkdir -p "$1/$dl/handbooks/$aud"; cp "$ROOT/templates/docs/handbooks/audience-index.md" "$1/$dl/handbooks/$aud/index.md"; done
+  rm -f "$1/$dl/handbooks/audience-index.md"
   cp "$ROOT/templates/pm/jira/tracker-config.md" "$ROOT/templates/pm/jira/stats-collection-brief.md" "$1/.marvin/agents/"
   printf 'see @.marvin/CLAUDE.marvin.md\n' > "$1/CLAUDE.md"
   find "$1" -name '*.md' | while read -r f; do render_file "$f" > "$f.new" && mv "$f.new" "$f"; done
 }
 # every {{NAME…}} form (any text up to the closing braces) becomes x, except the two dispatch-time ones, kept as shipped
 render_file() {  # render_file <file> -> stdout
-  sed -E -e 's/\{\{(PERIOD_DAYS|SCOPE)([^}]*)\}\}/@@\1@@/g' -e 's/\{\{[A-Z][A-Z0-9_]*[^}]*\}\}/x/g' -e 's/@@(PERIOD_DAYS|SCOPE)@@/{{\1}}/g' "$1"
+  sed -E -e "s|\\{\\{DOCS_LOCATION\\}\\}|${DL:-.docs}|g" -e 's/\{\{(PERIOD_DAYS|SCOPE)([^}]*)\}\}/@@\1@@/g' -e 's/\{\{[A-Z][A-Z0-9_]*[^}]*\}\}/x/g' -e 's/@@(PERIOD_DAYS|SCOPE)@@/{{\1}}/g' "$1"
 }
 P="$WORK/p"
 
@@ -111,7 +114,7 @@ render "$P"; printf '\nw {{SCOPE + extra}}\n' >> "$P/.marvin/agents/stats-collec
 
 hd "P12 allowlist drift: what the briefs keep after install-time rendering equals the script's dispatch-time allowlist"
 # install-time names = those the install resolves for the tracker briefs; anything else left over must be allowlisted
-inst='INSTALL_DATE PROJECT_NAME PROJECT_KEY JIRA_SITE_URL GITHUB_REPO TEAM_KEY TEAM_NAME'
+inst='INSTALL_DATE PROJECT_NAME PROJECT_KEY JIRA_SITE_URL GITHUB_REPO TEAM_KEY TEAM_NAME DOCS_LOCATION'
 left=$(for f in "$ROOT"/templates/pm/*/stats-collection-brief.md; do
   render_file "$f" | cat; done | grep -oE '\{\{[A-Z][A-Z0-9_]*' | sort -u | tr -d '{' | tr '\n' ' ')
 allow=$(grep -E "grep -vE ':\[0-9\]\+:" "$SCRIPT" | sed -E 's/.*\(([A-Z_|]+)\)\(.*/\1/' | tr '|' '\n' | sort -u | tr '\n' ' ')
@@ -146,17 +149,36 @@ done
 
 hd "P16 an unreadable templates/docs is exit 2 with a one-line reason — never a quietly narrower scan"
 if [ "$(id -u)" = 0 ]; then ok "running as root (skipped)"; else
-  d="$WORK/m-lsfail"; mkdir -p "$d/scripts"; cp "$SCRIPT" "$d/scripts/s.sh"; cp -R "$ROOT/templates" "$d/templates"
+  d="$WORK/m-lsfail"; mkdir -p "$d/scripts"; cp "$SCRIPT" "$d/scripts/s.sh"; ln -sfn "$SCRIPT_DIR/lib" "$d/scripts/lib"; cp -R "$ROOT/templates" "$d/templates"
   render "$P"; chmod 000 "$d/templates/docs/handbooks/developer"
   OUT=$(bash "$d/scripts/s.sh" "$P" 2>"$WORK/err"); RC=$?; rc 2; empty
   grep -q 'could not list templates/docs' "$WORK/err" && ok "reason names the failure" || bad "no reason: $(cat "$WORK/err")"
   chmod 755 "$d/templates/docs/handbooks/developer"
 fi
 
+hd "P17 docs_location: docs — the seeded set is scanned under docs/, and .docs/ is not the kit's (AOS-445)"
+DL=docs render "$P"; run "$P"; rc 0; empty
+grep -q '^docs_location: docs$' "$P/.marvin/PROJECT-INFO.md" && ok "fixture PROJECT-INFO says docs_location: docs" || bad "fixture lost docs_location"
+printf 'x {{INSTALL_DATE}}\n' >> "$P/docs/index.md"; run "$P"; rc 1; has "unresolved: docs/index.md:"
+DL=docs render "$P"; printf 'x {{INSTALL_DATE}}\n' >> "$P/docs/handbooks/user/index.md"; run "$P"; rc 1; has "unresolved: docs/handbooks/user/index.md:"
+DL=docs render "$P"; mkdir -p "$P/.docs"; printf 'x {{INSTALL_DATE}}\n' > "$P/.docs/index.md"; run "$P"; rc 0; empty
+DL=docs render "$P"; mkdir -p "$P/docs/project-management/issues"; printf 'mine {{PROJECT_KEY}}\n' > "$P/docs/project-management/issues/x.md"; run "$P"; rc 0; empty
+
+hd "P18 a nested docs_location is scanned; a refused one reads as .docs"
+DL=documentation/kit render "$P"; printf 'x {{INSTALL_DATE}}\n' >> "$P/documentation/kit/index.md"; run "$P"; rc 1; has "unresolved: documentation/kit/index.md:"
+render "$P"; printf 'x {{INSTALL_DATE}}\n' >> "$P/.docs/index.md"
+sed -i.bak 's|^docs_location: .*|docs_location: docs/|' "$P/.marvin/PROJECT-INFO.md"; rm -f "$P/.marvin/PROJECT-INFO.md.bak"
+run "$P"; rc 1; has "unresolved: .docs/index.md:"
+
+hd "P19 a symlinked docs root, or one under a symlinked folder, is never followed"
+mkdir -p "$WORK/far/kit"; printf 'out {{INSTALL_DATE}}\n' > "$WORK/far/kit/index.md"
+DL=documentation/kit render "$P"; rm -rf "$P/documentation"; ln -s "$WORK/far" "$P/documentation"; run "$P"; rc 0; empty
+DL=docs render "$P"; rm -rf "$P/docs"; ln -s "$WORK/far/kit" "$P/docs"; run "$P"; rc 0; empty
+
 # ── mutations: break one line of the script in a copy; the named test must then fail ─────────────────
 # The copy lives in $d/scripts/ beside a templates symlink, so its plugin-root derivation still finds templates/docs.
 mutation() {  # mutation <name> <exact line> <replacement> <setup-fn> <expect: clean|hits|lost|exit2>
-  local d="$WORK/m-$1"; mkdir -p "$d/scripts"; ln -sfn "$ROOT/templates" "$d/templates"
+  local d="$WORK/m-$1"; mkdir -p "$d/scripts"; ln -sfn "$ROOT/templates" "$d/templates"; ln -sfn "$SCRIPT_DIR/lib" "$d/scripts/lib"
   A="$2" B="$3" awk '$0 == ENVIRON["A"] { print ENVIRON["B"]; next } { print }' "$SCRIPT" > "$d/scripts/s.sh"
   if cmp -s "$d/scripts/s.sh" "$SCRIPT"; then bad "mutation $1: target line not found — harness is stale"; return; fi
   "$4"; S="$d/scripts/s.sh" run "$P"
@@ -183,7 +205,7 @@ s_lsfail() { render "$P"; local d="$WORK/m-lsfail"; rm -rf "$d/templates"; cp -R
 # target lines are read from the script itself (exact), then edited with a literal first-occurrence replace
 ed() { S="$1" A="$2" B="$3" awk 'BEGIN{s=ENVIRON["S"];a=ENVIRON["A"];i=index(s,a); if(i) s=substr(s,1,i-1) ENVIRON["B"] substr(s,i+length(a)); print s}'; }
 L_ALLOW=$(grep -F "grep -vE ':[0-9]+:" "$SCRIPT"); L_GREP=$(grep -F "xargs -0 grep -noE" "$SCRIPT"); L_FIND=$(grep -F 'find .marvin' "$SCRIPT")
-L_DOCS=$(grep -F 'find .docs' "$SCRIPT"); L_CLAUDE=$(grep -F "printf 'CLAUDE.md" "$SCRIPT"); L_BAD=$(grep -F 'if [ -n "$bad" ]' "$SCRIPT")
+L_DOCS=$(grep -F 'find "$D"' "$SCRIPT"); L_CLAUDE=$(grep -F "printf 'CLAUDE.md" "$SCRIPT"); L_BAD=$(grep -F 'if [ -n "$bad" ]' "$SCRIPT")
 L_AUD=$(grep -F 'handbooks/audience-index.md)' "$SCRIPT"); L_LS=$(grep -F "could not list templates/docs" "$SCRIPT")
 hd "M1 allowlist dropped — P3 must catch it"
 mutation allow "$L_ALLOW" "  | cat \\" s_allow hits
@@ -202,7 +224,7 @@ mutation link "$L_FIND" "$(ed "$L_FIND" '-type f' '\( -type f -o -type l \)')" s
 # (a symlinked .marvin is refused twice — by the [ -L ] guard and by find, which never descends into a symlink; the
 # guard alone is an equivalent mutant, so it has no row.)
 hd "M6 every .docs/ file scanned, not just the seeded set — P10 must catch it"
-mutation owned "$L_DOCS" '  if [ -d .docs ] && [ ! -L .docs ]; then find .docs -type f -print0; fi' s_owned hits
+mutation owned "$L_DOCS" '  if docs_ok; then find "$D" -type f -print0; fi' s_owned hits
 hd "M7 .docs/ dropped altogether — P5 must catch it"
 mutation docs "$L_DOCS" '  :' s_seeded clean
 hd "M8 allowlist terminator dropped (a longer name is allowed) — P11 must catch it"
@@ -214,6 +236,13 @@ hd "M9b audience indexes unmapped (the template path is scanned instead) — P10
 mutation audience "$L_AUD" "$(ed "$L_AUD" 'handbooks/audience-index.md)' 'handbooks/audience-index.md-never)')" s_aud clean
 hd "M9c the templates/docs listing failure ignored — P16 must catch it"
 mutation lsfail "$L_LS" "  || :" s_lsfail exit2
+L_DL=$(grep -F 'D=$(mh_docs_loc' "$SCRIPT"); L_LNK=$(grep -F '[ ! -L "$p" ] || return 1' "$SCRIPT")
+s_dl()   { DL=docs render "$P"; printf 'x {{INSTALL_DATE}}\n' >> "$P/docs/index.md"; }
+s_dlnk() { mkdir -p "$WORK/far/kit"; printf 'out {{INSTALL_DATE}}\n' > "$WORK/far/kit/index.md"; DL=documentation/kit render "$P"; rm -rf "$P/documentation"; ln -s "$WORK/far" "$P/documentation"; }
+hd "M11 docs_location ignored (the root is always .docs) — P17 must catch it"
+mutation docsloc "$L_DL" 'D=.docs' s_dl clean
+hd "M12 a symlinked folder above the docs root followed — P19 must catch it"
+mutation docslink "$L_LNK" "$(ed "$L_LNK" '[ ! -L "$p" ] || return 1' ':')" s_dlnk hits
 hd "M10 a skill without the explicit . root fails P14's check"
 printf 'run bash "${CLAUDE_PLUGIN_ROOT}/scripts/marvin-placeholder-check.sh" from the repo root\n' > "$WORK/skill-mut.md"
 calls_dot "$WORK/skill-mut.md" && bad "mutation skill-root survived" || ok "mutation skill-root caught"

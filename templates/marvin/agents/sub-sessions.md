@@ -34,7 +34,7 @@ With no fleet running, you run each work unit in its own session — its own wor
 
 ## The run sheet
 
-`.docs/plans/subsessions-<milestone>.md`, a document per `document-standard.md`, written only by you and committed on `develop`. Sections: **Units** (key, `area:` set, order) · **Lineage** (each unit's sessions, and why each ended) · **Handoff** (your own). A compacted orchestrator rebuilds from it; the tracker stays the live state.
+`{{DOCS_LOCATION}}/plans/subsessions-<milestone>.md`, a document per `document-standard.md`, written only by you and committed on `develop`. Sections: **Units** (key, `area:` set, order) · **Lineage** (each unit's sessions, and why each ended) · **Handoff** (your own). A compacted orchestrator rebuilds from it; the tracker stays the live state.
 
 ## Receiving half — every doorbell gets an answer
 

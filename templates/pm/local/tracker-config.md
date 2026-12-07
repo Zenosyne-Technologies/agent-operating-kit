@@ -12,7 +12,7 @@ updated: {{INSTALL_DATE}}
 
 Kit target hierarchy: milestone container → feature grouping → work item → sub-item.
 
-Root: `.docs/project-management/` — everything here is committed with the code, so history and blame are the audit trail.
+Root: `{{DOCS_LOCATION}}/project-management/` — everything here is committed with the code, so history and blame are the audit trail.
 
 - **Milestone** → `milestones/{{PROJECT_KEY}}-M<n>.md` (native 4th level).
 - **Epic** = an issue with `type: feature` whose `children:` list names issue keys; each child carries `parent: <epic key>`. No separate file kind.
@@ -46,11 +46,11 @@ Body follows `intake-guide.md` (*Description templates*): `## Scope / ## DoD` (d
 
 ## INDEX.md (at the root)
 
-Two parts: counters (`next_issue: <n>`, `next_milestone: <n>`) and an open-item table `| key | title | type | status | milestone |` listing every item not yet `done`. This is tracker record, not documentation — the uppercase name marks it as NOT a `.docs/` crawl index, and the documentation crawl never descends into `.docs/project-management/` (`document-standard.md`).
+Two parts: counters (`next_issue: <n>`, `next_milestone: <n>`) and an open-item table `| key | title | type | status | milestone |` listing every item not yet `done`. This is tracker record, not documentation — the uppercase name marks it as NOT a `{{DOCS_LOCATION}}/` crawl index, and the documentation crawl never descends into `{{DOCS_LOCATION}}/project-management/` (`document-standard.md`).
 
 ## Release mapping: the note, the tag, and a `release:` field
 
-A release is `.docs/release-notes/v<version>.md` plus its annotated tag — `.marvin/agents/git-strategy.md` owns both and this file restates neither. The tracker's part is one frontmatter field: at the release cut, every issue in the frozen scope gets `release: v<version>` (same shape as `milestone:`, set on exactly the key set the note's `scope:` header records and no wider — so containers do NOT carry it, and the field never drifts from the header rollups read). The tag stays canonical; the field mirrors it, is never edited afterwards, and is omitted while an issue is unreleased. `release:*` LABELS are UNNECESSARY here for the reason `milestone:<slug>` labels are — the field is the real carrier. Milestone and release are independent axes, so an issue commonly carries both fields.
+A release is `{{DOCS_LOCATION}}/release-notes/v<version>.md` plus its annotated tag — `.marvin/agents/git-strategy.md` owns both and this file restates neither. The tracker's part is one frontmatter field: at the release cut, every issue in the frozen scope gets `release: v<version>` (same shape as `milestone:`, set on exactly the key set the note's `scope:` header records and no wider — so containers do NOT carry it, and the field never drifts from the header rollups read). The tag stays canonical; the field mirrors it, is never edited afterwards, and is omitted while an issue is unreleased. `release:*` LABELS are UNNECESSARY here for the reason `milestone:<slug>` labels are — the field is the real carrier. Milestone and release are independent axes, so an issue commonly carries both fields.
 
 ## Operations
 

@@ -9,7 +9,7 @@ created: {{INSTALL_DATE}}
 updated: {{INSTALL_DATE}}
 ---
 
-# `.docs/future/`
+# `{{DOCS_LOCATION}}/future/`
 
 **Belongs here**: an idea, capability or direction that was considered and deliberately put off — with the reason it was deferred and what would have to change for it to come back. Nothing here is a commitment; treat every document in this folder as explicitly NOT scope.
 

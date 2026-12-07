@@ -183,7 +183,7 @@ if [ ! -f "$KC" ] || [ ! -f "$ST" ]; then
   ks=" missing $KC or $ST"
 else
   for p in $(grep -oE '\{\{[A-Z_0-9]+' "$KC" | sed 's/{{//' | sort -u); do
-    case " ESCALATION_MODEL ORCHESTRATOR_MODEL WORKER_MODEL MICRO_MODEL FRONTIER_MODEL FRONTIER_SWAP_OPTION DOCS_ISSUE_LOG_PATH " in
+    case " ESCALATION_MODEL ORCHESTRATOR_MODEL WORKER_MODEL MICRO_MODEL FRONTIER_MODEL FRONTIER_SWAP_OPTION DOCS_ISSUE_LOG_PATH DOCS_LOCATION " in
       *" $p "*) ;; *) ks="$ks (a) $KC: placeholder {{$p}} is not 4b-renderable;";; esac
   done
   nested=$(awk '/^[ ]{0,3}(```|~~~)/ { f = !f; next } !f { gsub(/`[^`]*`/, ""); if ($0 ~ /(^|[[:space:]])@[^[:space:]]/) print FNR }' "$KC")
@@ -572,6 +572,34 @@ for f in agents/*.md; do
   awk 'NR == 1 && $0 == "---" { f = 1; next } f && $0 == "---" { exit } f && /^(tools|disallowedTools):[[:space:]]*[^[:space:]]/ { found = 1 } END { exit !found }' "$f" || pt="$pt $f"
 done
 [ -z "$pt" ] && pass persona-tools || fail persona-tools "no tools:/disallowedTools: in$pt"
+
+# ── 33. docs-paths: every kit path into the docs estate is written {{DOCS_LOCATION}}/<rest> (AOS-445), so an
+# install or upgrade renders it with the project's docs_location. FAILs on a literal `.docs/` anywhere in
+# templates/ outside the exemption list below, and on {{DOCS_LOCATION}} followed by anything but ONE `/`
+# (a `//` or a glued suffix renders `docs//x` or `docsx`; the end of a line is fine — PROJECT-INFO's own key).
+# Exemptions: <file><TAB><exact text that keeps its literal .docs/><TAB><reason>. An entry whose text is gone
+# fails too, so the list cannot go stale.
+DP_EXEMPT='templates/marvin/agents/token-economics.md	(`.marvin/`, else `.docs/`)	the telemetry plugin'"'"'s own fixed lookup order (a pre-v0.21.0 PROJECT-INFO location), not this project'"'"'s estate
+templates/marvin/agents/ticket-filing.md	Local → .docs/project-management/ + project key}}	instruction text inside {{TRACKER_COORDINATES: …}}, replaced whole at install; a nested placeholder would break that form'
+dp=""
+while IFS= read -r f; do
+  [ -f "$f" ] || { dp="$dp exemption names a missing file $f;"; continue; }
+  out=$(DP_EXEMPT="$DP_EXEMPT" F="$f" LC_ALL=C awk '
+    BEGIN { n = split(ENVIRON["DP_EXEMPT"], rows, "\n")
+            for (i = 1; i <= n; i++) { split(rows[i], c, "\t"); if (c[1] == ENVIRON["F"]) { k++; ex[k] = c[2]; seen[k] = 0 } } }
+    { t = $0
+      for (j = 1; j <= k; j++) while ((p = index(t, ex[j])) > 0) { seen[j] = 1; t = substr(t, 1, p - 1) substr(t, p + length(ex[j])) }
+      if (index(t, ".docs/")) print "literal .docs/ at " ENVIRON["F"] ":" NR
+      r = $0
+      while ((p = index(r, "{{DOCS_LOCATION}}")) > 0) {
+        r = substr(r, p + 17)
+        if (r != "" && (substr(r, 1, 1) != "/" || substr(r, 2, 1) == "/")) print "malformed {{DOCS_LOCATION}} at " ENVIRON["F"] ":" NR
+      } }
+    END { for (j = 1; j <= k; j++) if (!seen[j]) print "stale exemption in " ENVIRON["F"] ": " ex[j] }' "$f")
+  [ -n "$out" ] && dp="$dp $out;"
+done < <({ find templates -type f; printf '%s\n' "$DP_EXEMPT" | cut -f1; } | LC_ALL=C sort -u)
+dp=$(printf '%s' "$dp" | tr '\n' ' ')
+[ -z "$dp" ] && pass docs-paths || fail docs-paths "write {{DOCS_LOCATION}}/<rest>, or add the literal to the exemption list with a reason:$dp"
 
 echo "----"
 [ "$fails" -eq 0 ] && echo "validate-kit: ALL CHECKS PASSED" || echo "validate-kit: $fails check(s) FAILED"

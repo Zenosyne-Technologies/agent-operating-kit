@@ -570,6 +570,20 @@ mh_mode() {
   printf '%s' "$MH_MODE"
 }
 
+# mh_docs_loc <frontmatter> — the docs estate root from `docs_location` (AOS-445): the value when it is a
+# bare repo-relative directory (only [A-Za-z0-9._/@+-], no leading or trailing `/`, no `//`, no `..`
+# segment), else `.docs`. Printed with no trailing newline, like mh_mode. Callers join it as `<value>/<rest>`;
+# the form rule is what keeps that join from ever giving `docs//x` or a path outside the repo.
+mh_docs_loc() {
+  local v
+  v=$(mh_fm_value "${1:-}" docs_location)
+  case "$v" in
+    ''|/*|*/|*//*|..|../*|*/..|*/../*) v=.docs ;;
+    *) LC_ALL=C grep -Eqx '[A-Za-z0-9._/@+-]+' <<<"$v" || v=.docs ;;
+  esac
+  printf '%s' "$v"
+}
+
 # mh_runs_root <any checkout dir> — <main checkout>/.marvin/runs, physical. The git common dir is the
 # main checkout's .git from a linked worktree too, so every checkout resolves to the one runs folder.
 # rc 1 for a bare repo, a non-repo, a git too old for --path-format, or a common dir that is not

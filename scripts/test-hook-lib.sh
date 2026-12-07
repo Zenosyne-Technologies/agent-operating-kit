@@ -192,6 +192,28 @@ OUT=$( ( . "$LIBUSE"; mh_mode $'worktree_sweep: bogus' worktree_sweep "off on" o
          v=$(mh_mode $'worktree_sweep: off' worktree_sweep "off on" on); mh_mode $'worktree_sweep: off' worktree_sweep "off on" on >/dev/null
          echo "$v|$MH_MODE|a=$a|after=${MH_MODE_INVALID:-}" ) 2>&1); RC=$?; rc 0; eq "off|off|a=bogus|after="
 
+hd "L9a mh_docs_loc: a bare repo-relative directory, else .docs (AOS-445)"
+docsloc() { OUT=$( ( . "$LIBUSE"; mh_docs_loc "$1" ) 2>&1); RC=$?; }
+CURRENT="docs-loc-default"; docsloc $'other: 1'; rc 0; eq ".docs"
+docsloc $'docs_location:'; rc 0; eq ".docs"
+CURRENT="docs-loc-custom"; docsloc $'docs_location: docs'; rc 0; eq "docs"
+docsloc $'docs_location: "docs" # moved'; rc 0; eq "docs"
+CURRENT="docs-loc-nested"; docsloc $'docs_location: documentation/kit'; rc 0; eq "documentation/kit"
+CURRENT="docs-loc-trailing-slash"; docsloc $'docs_location: docs/'; rc 0; eq ".docs"
+CURRENT="docs-loc-leading-slash"; docsloc $'docs_location: /docs'; rc 0; eq ".docs"
+CURRENT="docs-loc-double-slash"; docsloc $'docs_location: docs//kit'; rc 0; eq ".docs"
+CURRENT="docs-loc-dotdot"; docsloc $'docs_location: ../docs'; rc 0; eq ".docs"
+docsloc $'docs_location: docs/../x'; rc 0; eq ".docs"
+docsloc $'docs_location: docs/..'; rc 0; eq ".docs"
+docsloc $'docs_location: ..'; rc 0; eq ".docs"
+CURRENT="docs-loc-bad-chars"; docsloc $'docs_location: doc`s'; rc 0; eq ".docs"
+docsloc $'docs_location: doc s'; rc 0; eq ".docs"
+docsloc $'docs_location: d\u00e9cs'; rc 0; eq ".docs"
+docsloc $'docs_location: dócs'; rc 0; eq ".docs"
+CURRENT="docs-loc-no-newline"; OUT=$( ( . "$LIBUSE"; mh_docs_loc $'docs_location: docs'; echo "|end" ) 2>&1); eq "docs|end"
+CURRENT="docs-loc-dots-in-name"; docsloc $'docs_location: .docs'; rc 0; eq ".docs"
+docsloc $'docs_location: my..docs'; rc 0; eq "my..docs"
+
 hd "L9b mh_is_key: a ticket key or exactly adhoc"
 isk() { OUT=$( ( . "$LIBUSE"; mh_is_key "$1" && echo yes || echo no ) 2>&1); RC=$?; }
 isk adhoc; eq yes
@@ -656,5 +678,11 @@ mutlib ptrem '          if (r && s == "") exit 1' '          if (0) exit 1' f_pt
 f_proot() { PR 'C:\wp\src' '{}'; }
 hd "ML38 a drive-letter root candidate dropped again — L8b must catch it"
 mutlib proot '    case "$b" in [A-Za-z]:|[A-Za-z]:[\\/]*) b=$(mh_path "$b") ;; esac   # a Windows spelling (AOS-428)' '    :' f_proot
+f_dl_slash() { docsloc $'docs_location: docs//kit'; }
+f_dl_chars() { docsloc $'docs_location: doc`s'; }
+hd "ML39 mh_docs_loc lets a slash form through — docs-loc-double-slash must catch it"
+mutlib dlslash "    ''|/*|*/|*//*|..|../*|*/..|*/../*) v=.docs ;;" "    '') v=.docs ;;" f_dl_slash
+hd "ML40 mh_docs_loc skips the character rule — docs-loc-bad-chars must catch it"
+mutlib dlchars "    *) LC_ALL=C grep -Eqx '[A-Za-z0-9._/@+-]+' <<<\"\$v\" || v=.docs ;;" "    *) : ;;" f_dl_chars
 printf '\n----\ntest-hook-lib: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]
