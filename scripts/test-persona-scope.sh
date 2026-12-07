@@ -57,12 +57,14 @@ pre_in() {
     "$WORK" "$(jstr "${4:-$P}")" "$at" "$1" "$2"
 }
 run() {  # run <project|UNSET> <stdin> — sets OUT, RC; HOOKX overrides the hook; UNSET = no CLAUDE_PROJECT_DIR;
+  local os=${HOSTOS:-$OSTYPE}; [ -n "${WINPATH:-}" ] && os=msys   # the Windows fixtures run as a Windows host
          # NOPY=1 takes the hook's no-python Unicode path (MARVIN_PERSONA_SCOPE_NOPY); HOMEX overrides HOME;
-         # WINPATH replaces PATH (the Windows fixtures put a stub cygpath first: drive C: is $WORK)
+         # WINPATH replaces PATH (the Windows fixtures put a stub cygpath first: drive C: is $WORK) and runs the hook
+         # as a Windows host (OSTYPE=msys); HOSTOS sets OSTYPE otherwise
   if [ "$1" = UNSET ]; then
-    OUT=$(printf '%s' "$2" | (cd / && unset CLAUDE_PROJECT_DIR && HOME="${HOMEX:-$H}" PATH="${WINPATH:-$PATH}" MARVIN_PERSONA_SCOPE_NOPY="${NOPY:-}" bash "${HOOKX:-$HOOK}") 2>&1); RC=$?
+    OUT=$(printf '%s' "$2" | (cd / && unset CLAUDE_PROJECT_DIR && OSTYPE=$os HOME="${HOMEX:-$H}" PATH="${WINPATH:-$PATH}" MARVIN_PERSONA_SCOPE_NOPY="${NOPY:-}" bash "${HOOKX:-$HOOK}") 2>&1); RC=$?
   else
-    OUT=$(printf '%s' "$2" | (cd / && HOME="${HOMEX:-$H}" PATH="${WINPATH:-$PATH}" CLAUDE_PROJECT_DIR="$1" MARVIN_PERSONA_SCOPE_NOPY="${NOPY:-}" bash "${HOOKX:-$HOOK}") 2>&1); RC=$?
+    OUT=$(printf '%s' "$2" | (cd / && OSTYPE=$os HOME="${HOMEX:-$H}" PATH="${WINPATH:-$PATH}" CLAUDE_PROJECT_DIR="$1" MARVIN_PERSONA_SCOPE_NOPY="${NOPY:-}" bash "${HOOKX:-$HOOK}") 2>&1); RC=$?
   fi
 }
 fp()   { printf '{"file_path":%s,"content":"x"%s}' "$(jstr "$1")" "${FPX:-}"; }
@@ -243,6 +245,11 @@ WINPATH=$WP GPAT='C:\home\.aws\*' deny 3 Glob "$P" "$DV"
 WINPATH=$WP HOMEX='C:\home' deny 3 Read '~/.ssh/id_ed25519' "$DV"
 WINPATH=$WP HOMEX='C:\home' deny 3 Read 'C:\home\.ssh\id_ed25519' "$DV"
 WINPATH=$WP HOMEX='C:\home' deny 3 Grep 'C:\home' "$DV"
+
+# off a Windows host a drive-letter word is a RELATIVE path, as the shell reads it: C:/../x is <cwd>/x
+HOSTOS=linux-gnu deny 2 Bash 'echo x > C:/../.claude/settings.json' "$DV"
+HOSTOS=linux-gnu deny 2 Write 'C:/../.claude/settings.json' "$DV"
+HOSTOS=linux-gnu deny 3 Bash 'cat C:/../.env' "$DV"
 
 hd "scope: worktree checkout is not agent config"
 WT="$P/.claude/worktrees/x"; mkdir -p "$WT/src" "$WT/.marvin/runs"; printf 'gitdir: %s/.git/worktrees/x\n' "$P" > "$WT/.git"
@@ -1681,8 +1688,10 @@ mutation unknownmode '  [ -n "$MH_MODE_INVALID" ] && { mode=block; break; }' '  
 mkproj "$WORK/mo" 'persona_scope: off'
 mutation offmode '[ "$mode" = off ] && exit 0' ':' silent Write src/a.ts "$VC" "$WORK/mo" "$WORK/mo"
 
-# AOS-428: each drive-letter normalisation reverted — its Windows fixture must catch it
-WINPATH=$WP mutation winabs "$(hl '# a Windows drive-letter path is absolute (AOS-428)')" '' "$DENY" Read 'C:\home\.ssh\id_ed25519' "$DV"
+# AOS-428: each drive-letter normalisation reverted — its Windows fixture must catch it; the host gate opened —
+# the POSIX fixture must catch it
+HOSTOS=linux-gnu mutation winhost "$(hl 'PS_WINHOST=0; case')" 'PS_WINHOST=1' "$DENY" Bash 'echo x > C:/../.claude/settings.json' "$DV"
+WINPATH=$WP mutation winabs "$(hl '# absolute on a Windows host only (AOS-428)')" '' "$DENY" Read 'C:\home\.ssh\id_ed25519' "$DV"
 WINPATH=$WP mutation wincwd "$(hl 'cwd=$(mh_path "$cwd")')" ':' "$DENY" Write settings.json "$DV" 'C:\p\.claude'
 WINPATH=$WP HOMEX='C:\home' mutation winhome "$(hl 'HOME=$(mh_path "$HOME")')" ':' "$DENY" Read '~/.ssh/id_ed25519' "$DV"
 WINPATH=$WP GPAT='C:/''home/.ssh/*' mutation winglob "$(hl 'p=$(mh_path "$p") ;; esac   # AOS-428')" ':' "$DENY" Glob "$P" "$DV"
