@@ -2,6 +2,17 @@
 
 What changed in each Marvin release, newest first, in fixed categories — Action needed is what you must do after upgrading. Ask Marvin "what's new" (`/marvin:whats-new`) for the changes between your project's version and the latest. Full release notes: `docs/release-notes/`.
 
+## [0.51.2] — 2026-12-07
+
+### Fixed
+- Persona scope: a drive-letter path in a tool call (`C:\…`, `C:/…`) counts as absolute on a Windows host only (`OSTYPE` msys, cygwin or win32). On macOS and Linux it stays relative to its base, as the shell reads it (AOS-428).
+
+### Security
+- v0.51.1 let a `marvin:*` sub-agent on macOS or Linux get past the persona scope with a drive-letter word. `echo x > C:/../.claude/settings.json` writes the project's `.claude/settings.json`, but the hook read it as `/.claude/settings.json` and allowed it; `cat C:/../.env` passed the same way. v0.51.0 and earlier, and Windows hosts, were not affected.
+
+### Action needed
+- Update the plugin if you run v0.51.1. Nothing to run in the project.
+
 ## [0.51.1] — 2026-12-07
 
 ### Fixed
