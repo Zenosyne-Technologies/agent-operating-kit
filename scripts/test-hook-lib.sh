@@ -159,6 +159,24 @@ F mh_path 'C:\Work\\a b'; rc 0; eq "/c/Work/a b"
 F mh_path 'C://Work//x'; rc 0; eq "/c/Work/x"
 F mh_path ''; rc 1
 
+hd "L8b mh_proot: a Windows CLAUDE_PROJECT_DIR or cwd is a root candidate (AOS-428)"
+# A stub cygpath stands in for Git Bash's: drive C: maps to $WORK.
+mkdir -p "$WORK/winbin" "$WORK/wp/.marvin" "$WORK/wp/src" "$WORK/nowhere"
+cat > "$WORK/winbin/cygpath" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-}" = -u ] && shift; [ "${1:-}" = -- ] && shift
+p=${1:-}; r=${p#?:}; r=${r//\\//}; printf '%s%s\n' "$WINROOT" "$r"
+STUB
+chmod +x "$WORK/winbin/cygpath"
+PR() {  # PR <CLAUDE_PROJECT_DIR> <hook input> [all] — mh_proot from a folder outside any project
+  OUT=$( ( cd "$WORK/nowhere" && export WINROOT="$WORK" PATH="$WORK/winbin:$PATH" CLAUDE_PROJECT_DIR="$1" MH_IN="$2"
+           . "$LIBUSE"; mh_proot ${3:-} ) 2>&1); RC=$?; }
+WPX="$WORK/wp"; while :; do case "$WPX" in *//*) WPX=${WPX//\/\//\/} ;; *) break ;; esac; done   # mh_path squeezes // runs
+PR 'C:\wp\src' '{}'; rc 0; eq "$WPX"
+PR 'C:/wp/src' '{}'; rc 0; eq "$WPX"
+PR '' '{"cwd":"C:\\wp\\src"}'; rc 0; eq "$WPX"
+PR 'C:\wp' '{}' all; rc 0; eq "$WPX"
+
 hd "L9 mh_mode: lower-cased when allowed; absent/empty -> default; invalid -> default + MH_MODE_INVALID"
 mode() { OUT=$( ( . "$LIBUSE"; mh_mode "$1" worktree_sweep "off on dry-run" "$2" >/dev/null; echo "$MH_MODE|inv=${MH_MODE_INVALID:-}" ) 2>&1); RC=$?; }   # mode <fm> <default>
 mode $'worktree_sweep: OFF' on; rc 0; eq "off|inv="
@@ -635,5 +653,8 @@ mutlib pssince '  if (ft == cpat) { nc++; since = 0; return }' '  if (ft == cpat
 hd "ML37 a reminder-only prompt taken as typed — PT1 must catch it"
 mutlib ptrem '          if (r && s == "") exit 1' '          if (0) exit 1' f_pt
 
+f_proot() { PR 'C:\wp\src' '{}'; }
+hd "ML38 a drive-letter root candidate dropped again — L8b must catch it"
+mutlib proot '    case "$b" in [A-Za-z]:|[A-Za-z]:[\\/]*) b=$(mh_path "$b") ;; esac   # a Windows spelling (AOS-428)' '    :' f_proot
 printf '\n----\ntest-hook-lib: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]
