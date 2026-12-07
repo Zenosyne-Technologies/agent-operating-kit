@@ -97,6 +97,26 @@ sids=$(awk -v q="'" '/^const SECRETS/ { f = 1; next } f && /^]/ { exit }
   f && index($0, "  [" q) == 1 { s = substr($0, 5); print substr(s, 1, index(s, q) - 1) }' "$STORE" | sort | tr '\n' ' ')
 if [ -n "$sids" ] && [ "$sids" = "$(cat "$D/ids")" ]; then ok "store.ts SECRETS ids = secret-patterns.txt ids"; else bad "store.ts SECRETS ids [$sids] differ from [$(cat "$D/ids")]"; fi
 
+hd "lint: a CRLF secret-patterns.txt still flags the secrets (AOS-429)"   # a Git for Windows autocrlf clone
+CRL="$WORK/crlf-lint"; rm -rf "$CRL"; mkdir -p "$CRL/lib"; cp "$LINT" "$CRL/lint.sh"
+awk '{ printf "%s\r\n", $0 }' "$PATS" > "$CRL/lib/secret-patterns.txt"
+fresh crl; put f.md "ok\n$T_AKIA\n$T_GHP\n"; LINTX="$CRL/lint.sh" run f.md
+assert_rc 1; assert_out 'f.md:2 secret:AKIA'; assert_out 'f.md:3 secret:ghp_'
+awk '!/AOS-429/' "$LINT" > "$CRL/lint-m.sh"   # mutation: the CR strip reverted — the CRLF list must miss again
+if cmp -s "$CRL/lint-m.sh" "$LINT"; then bad "mutation crlf: target line not found — harness is stale"
+else LINTX="$CRL/lint-m.sh" run f.md; if [ "$RC" = 0 ]; then ok "mutation crlf caught"; else bad "mutation crlf survived"; fi; fi
+
+hd "lint: every list a hook or script reads is pinned LF by .gitattributes (AOS-429)"
+ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
+if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  for f in scripts/lib/secret-patterns.txt scripts/lib/marvin-shell-split.awk scripts/lib/agentic-lint-allow.txt \
+           scripts/lib/build_docs.py hooks/harness-digest.txt hooks/user-update-rules.txt hooks/style-plugins.txt \
+           templates/marvin/CLAUDE.marvin.md agents/developer.md skills/install-agent-os/SKILL.md; do
+    a=$(git -C "$ROOT" check-attr eol -- "$f")
+    if [ "$a" = "$f: eol: lf" ]; then ok "$f: eol lf"; else bad "$f not pinned LF: $a"; fi
+  done
+else ok "not a git work tree: .gitattributes pin skipped"; fi
+
 hd "lint: no content echoed"
 fresh ne; put f.md "token here: x\n$T_GHP\n\342\200\213$T_AKIA\n"; run f.md
 assert_rc 1; assert_out 'f.md:2 secret:ghp_'; assert_out 'f.md:3 secret:AKIA'

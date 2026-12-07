@@ -649,6 +649,21 @@ assert_eq "refused: secret patterns unavailable"; assert_rc 3; assert_argv_empty
 printf 'bad\t([unclosed\n' > "$WORK/kit3/scripts/lib/secret-patterns.txt"
 sut "$P" -- run review --prompt-file "$PF"
 assert_eq "refused: secret patterns unavailable"; assert_rc 3; assert_argv_empty
+# a CRLF pattern list (a Git for Windows autocrlf clone) still refuses every secret (AOS-429)
+mkdir -p "$WORK/kit4/scripts/lib" "$WORK/kit4/templates/marvin/agents"
+cp "$SUT_REAL" "$WORK/kit4/scripts/"; cp "$SCRIPT_DIR/lib/marvin-hook-lib.sh" "$WORK/kit4/scripts/lib/"
+cp "$SCRIPT_DIR/../templates/marvin/agents/model-profile-codex.md" "$WORK/kit4/templates/marvin/agents/"
+awk '{ printf "%s\r\n", $0 }' "$SCRIPT_DIR/lib/secret-patterns.txt" > "$WORK/kit4/scripts/lib/secret-patterns.txt"
+SUT="$WORK/kit4/scripts/marvin-codex.sh"
+for s in "$AK" "$GH" "$PEM" "$AS"; do
+  printf 'review this diff\nconfig line: %s\n' "$s" > "$WORK/secret-prompt.md"
+  sut "$P" -- run review --prompt-file "$WORK/secret-prompt.md"
+  assert_eq "$SEC_REFUSED"; assert_rc 3; assert_argv_empty
+done
+awk '!/AOS-429/' "$SUT_REAL" > "$WORK/kit4/scripts/marvin-codex-m.sh"   # mutation: the CR strip reverted
+if cmp -s "$WORK/kit4/scripts/marvin-codex-m.sh" "$SUT_REAL"; then bad "mutation crlf: target line not found — harness is stale"
+else SUT="$WORK/kit4/scripts/marvin-codex-m.sh"; sut "$P" -- run review --prompt-file "$WORK/secret-prompt.md"
+  if [ "$RC" = 3 ]; then bad "mutation crlf survived (still refused)"; else ok "mutation crlf caught"; fi; fi
 SUT=$SUT_REAL
 # guard order: the secret scan runs after the prompt-file guard and before the companion is ever called
 sut "$P" FAKE_SETUP=logged-out -- run review --prompt-file "$WORK/secret-prompt.md"
