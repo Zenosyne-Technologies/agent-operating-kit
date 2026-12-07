@@ -463,6 +463,7 @@ mc_secret_hit() {
   tab=$(printf '\t')
   [ -f "$MC_PATS" ] && [ -r "$MC_PATS" ] || return 2
   while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}   # a CRLF checkout must not end every pattern in a CR (AOS-429)
     case "$line" in ''|'#'*) continue ;; esac
     id=${line%%"$tab"*}; re=${line#*"$tab"}
     [ "$id" = "$line" ] && continue

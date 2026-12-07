@@ -239,6 +239,7 @@ each() { xargs "$@" < "$TMP/text"; }   # each <cmd…> — run over every text f
 
 # ── secret:<id> — one grep -E per shared pattern; only alias:line leaves the pipe
 while IFS= read -r line; do
+  line=${line%$'\r'}   # a CRLF checkout (Git for Windows autocrlf) must not end every pattern in a CR (AOS-429)
   case "$line" in ''|'#'*) continue ;; esac
   id=${line%%"$TAB"*}; re=${line#*"$TAB"}
   [ "$id" = "$line" ] && continue

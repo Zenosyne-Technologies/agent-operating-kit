@@ -2,6 +2,20 @@
 
 What changed in each Marvin release, newest first, in fixed categories — Action needed is what you must do after upgrading. Ask Marvin "what's new" (`/marvin:whats-new`) for the changes between your project's version and the latest. Full release notes: `docs/release-notes/`.
 
+## [0.51.1] — 2026-12-07
+
+### Fixed
+- Persona scope on Windows: `C:\…` and `C:/…` paths in a tool call, the cwd, `HOME`, a Glob pattern and the project-root candidates now go through `mh_path`, so the agent-config rule (`.claude/settings.json`) and the credential rule (`~/.ssh/…`) match them. They failed open before (AOS-428).
+- `mh_proot` accepts a Windows `CLAUDE_PROJECT_DIR` or cwd as a root candidate (AOS-428).
+- CRLF checkouts: the agentic lint, the Codex prompt check and the resource gate strip a trailing CR from each secret pattern, and the resource gate strips CRs from its shell splitter. Before, every pattern missed and the checks passed secrets silently (AOS-429).
+
+### Changed
+- `.gitattributes` pins `scripts/`, `hooks/`, `templates/`, `agents/`, `skills/`, `*.awk` and `*.py` to LF (AOS-429).
+- Docs site: the Windows page names the wider LF pinning and the hooks that compare Windows paths.
+
+### Action needed
+- None. Update the plugin.
+
 ## [0.51.0] — 2026-12-06
 
 ### Added

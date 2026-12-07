@@ -53,15 +53,16 @@ P="$WORK/p"; mkproj "$P" 'persona_scope: block'
 pre_in() {
   local at=""
   [ "${3:-marvin:developer}" = - ] || at=$(printf ',"agent_id":"a1","agent_type":"%s"' "${3:-marvin:developer}")
-  printf '{"session_id":"s","transcript_path":"%s/t.jsonl","cwd":"%s"%s,"hook_event_name":"PreToolUse","tool_name":"%s","tool_input":%s}' \
-    "$WORK" "${4:-$P}" "$at" "$1" "$2"
+  printf '{"session_id":"s","transcript_path":"%s/t.jsonl","cwd":%s%s,"hook_event_name":"PreToolUse","tool_name":"%s","tool_input":%s}' \
+    "$WORK" "$(jstr "${4:-$P}")" "$at" "$1" "$2"
 }
 run() {  # run <project|UNSET> <stdin> — sets OUT, RC; HOOKX overrides the hook; UNSET = no CLAUDE_PROJECT_DIR;
-         # NOPY=1 takes the hook's no-python Unicode path (MARVIN_PERSONA_SCOPE_NOPY)
+         # NOPY=1 takes the hook's no-python Unicode path (MARVIN_PERSONA_SCOPE_NOPY); HOMEX overrides HOME;
+         # WINPATH replaces PATH (the Windows fixtures put a stub cygpath first: drive C: is $WORK)
   if [ "$1" = UNSET ]; then
-    OUT=$(printf '%s' "$2" | (cd / && unset CLAUDE_PROJECT_DIR && HOME="$H" MARVIN_PERSONA_SCOPE_NOPY="${NOPY:-}" bash "${HOOKX:-$HOOK}") 2>&1); RC=$?
+    OUT=$(printf '%s' "$2" | (cd / && unset CLAUDE_PROJECT_DIR && HOME="${HOMEX:-$H}" PATH="${WINPATH:-$PATH}" MARVIN_PERSONA_SCOPE_NOPY="${NOPY:-}" bash "${HOOKX:-$HOOK}") 2>&1); RC=$?
   else
-    OUT=$(printf '%s' "$2" | (cd / && HOME="$H" CLAUDE_PROJECT_DIR="$1" MARVIN_PERSONA_SCOPE_NOPY="${NOPY:-}" bash "${HOOKX:-$HOOK}") 2>&1); RC=$?
+    OUT=$(printf '%s' "$2" | (cd / && HOME="${HOMEX:-$H}" PATH="${WINPATH:-$PATH}" CLAUDE_PROJECT_DIR="$1" MARVIN_PERSONA_SCOPE_NOPY="${NOPY:-}" bash "${HOOKX:-$HOOK}") 2>&1); RC=$?
   fi
 }
 fp()   { printf '{"file_path":%s,"content":"x"%s}' "$(jstr "$1")" "${FPX:-}"; }
@@ -208,6 +209,40 @@ for f in ./.marvin/runs/x/r.md src/../.marvin/runs/x/r.md "$P/.marvin/runs/x/r.m
 deny 2 Write nosuch/../.claude/settings.json "$DV"
 deny 1 Write .marvin/runs/../../src/a.ts "$VC"
 deny 1 Write .marvin/runs/x/../../../src/a.ts "$VC"
+
+hd "scope: Windows drive-letter paths (AOS-428)"
+# A stub cygpath stands in for Git Bash's: drive C: maps to $WORK, so C:\p is the project and C:\home is $HOME.
+# The hook must send every drive-letter spelling through mh_path, the same as the other hooks do.
+mkdir -p "$WORK/winbin"
+cat > "$WORK/winbin/cygpath" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-}" = -u ] && shift; [ "${1:-}" = -- ] && shift
+p=${1:-}; r=${p#?:}; r=${r//\\//}; printf '%s%s\n' "$WINROOT" "$r"
+STUB
+chmod +x "$WORK/winbin/cygpath"
+export WINROOT="$WORK"; WP="$WORK/winbin:$PATH"
+WINPATH=$WP deny 2 Write 'C:\p\.claude\settings.json' "$DV"
+WINPATH=$WP deny 2 Write 'C:/p/.claude/settings.json' "$DV"
+WINPATH=$WP deny 2 NotebookEdit 'C:\p\.claude\n.ipynb' "$DV"
+WINPATH=$WP deny 3 Read 'C:\home\.ssh\id_ed25519' "$DV"
+WINPATH=$WP deny 3 Read 'C:/''home/.ssh/id_ed25519' "$VC"
+WINPATH=$WP deny 3 Grep 'C:\home\.aws' "$DV"
+WINPATH=$WP deny 1 Write 'C:\p\src\a.ts' "$VC"
+WINPATH=$WP allow Write 'C:\p\.marvin\runs\x\r.md' "$VC"
+WINPATH=$WP allow Write 'C:/p/src/a.ts' "$DV"
+# the project root and the cwd themselves in a Windows spelling (mh_proot, the cwd base)
+WINPATH=$WP deny 2 Write 'C:\p\.claude\settings.json' "$DV" 'C:\p' 'C:\p'
+WINPATH=$WP deny 2 Write .claude/settings.json "$DV" 'C:/p' 'C:/p'
+WINPATH=$WP deny 1 Write src/a.ts "$VC" 'C:\p' 'C:\p'
+WINPATH=$WP deny 2 Write settings.json "$DV" 'C:\p\.claude'
+WINPATH=$WP allow Write a.ts "$DV" 'C:\p\src'
+# a Glob pattern rooted at a drive letter
+WINPATH=$WP GPAT='C:/''home/.ssh/*' deny 3 Glob "$P" "$DV"
+WINPATH=$WP GPAT='C:\home\.aws\*' deny 3 Glob "$P" "$DV"
+# HOME in a Windows spelling: ~ and the home folder resolve through it
+WINPATH=$WP HOMEX='C:\home' deny 3 Read '~/.ssh/id_ed25519' "$DV"
+WINPATH=$WP HOMEX='C:\home' deny 3 Read 'C:\home\.ssh\id_ed25519' "$DV"
+WINPATH=$WP HOMEX='C:\home' deny 3 Grep 'C:\home' "$DV"
 
 hd "scope: worktree checkout is not agent config"
 WT="$P/.claude/worktrees/x"; mkdir -p "$WT/src" "$WT/.marvin/runs"; printf 'gitdir: %s/.git/worktrees/x\n' "$P" > "$WT/.git"
@@ -1002,6 +1037,7 @@ if command -v git >/dev/null 2>&1; then
   deny 3 Read '~/.ssh/id_ed25519' "$DV" "$R8" "$R8"; deny 2 Write "$R8/.marvin/PROJECT-INFO.md" "$DV" "$R8" "$R8"
   rm -rf "$R8/.marvin"
   deny 3 Read '~/.ssh/id_ed25519' "$DV" "$R8" "$R8"; deny 3 Read '~/.ssh/id_ed25519' "$DV" "$R8/src" UNSET
+  WINPATH=$WP deny 3 Read '~/.ssh/id_ed25519' "$DV" 'C:\r8' 'C:\r8'   # a Windows spelling of the base (AOS-428)
   deny 2 Write "$R8/.claude/settings.json" "$DV" "$R8" "$R8"; deny 1 Write "$R8/src/b.ts" "$VC" "$R8" "$R8"
   allow Write "$R8/src/b.ts" "$DV" "$R8" "$R8"
   G8 "$R8" checkout -- .marvin
@@ -1645,5 +1681,16 @@ mutation unknownmode '  [ -n "$MH_MODE_INVALID" ] && { mode=block; break; }' '  
 mkproj "$WORK/mo" 'persona_scope: off'
 mutation offmode '[ "$mode" = off ] && exit 0' ':' silent Write src/a.ts "$VC" "$WORK/mo" "$WORK/mo"
 
+# AOS-428: each drive-letter normalisation reverted — its Windows fixture must catch it
+WINPATH=$WP mutation winabs "$(hl '# a Windows drive-letter path is absolute (AOS-428)')" '' "$DENY" Read 'C:\home\.ssh\id_ed25519' "$DV"
+WINPATH=$WP mutation wincwd "$(hl 'cwd=$(mh_path "$cwd")')" ':' "$DENY" Write settings.json "$DV" 'C:\p\.claude'
+WINPATH=$WP HOMEX='C:\home' mutation winhome "$(hl 'HOME=$(mh_path "$HOME")')" ':' "$DENY" Read '~/.ssh/id_ed25519' "$DV"
+WINPATH=$WP GPAT='C:/''home/.ssh/*' mutation winglob "$(hl 'p=$(mh_path "$p") ;; esac   # AOS-428')" ':' "$DENY" Glob "$P" "$DV"
+WINPATH=$WP libmut winproot "$(grep -F -m1 -- '# a Windows spelling (AOS-428)' "$LIB")" ':' "$DENY" Write .claude/settings.json "$DV" 'C:/p' 'C:/p'
+if command -v git >/dev/null 2>&1 && [ -d "$R8" ]; then
+  rm -rf "$R8/.marvin"
+  WINPATH=$WP mutation wintrack "$(hl 'case "$b" in [A-Za-z]:|[A-Za-z]:[\\/]*) b=$(mh_path "$b") ;; esac')" ':' "$DENY" Read '~/.ssh/id_ed25519' "$DV" 'C:\r8' 'C:\r8'
+  G8 "$R8" checkout -- .marvin
+fi
 printf '\n----\ntest-persona-scope: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]

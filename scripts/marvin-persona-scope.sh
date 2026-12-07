@@ -31,8 +31,9 @@
 #   rule 3 — no marvin:* persona reads or overwrites a credential path (security.md *Credential hygiene*;
 #            guardrails.md credential-read), and no Grep or Glob searches from $HOME, / or an ancestor of $HOME.
 # Two guarantee tiers (C-D8, C-D11). Tier A (Write/Edit/MultiEdit/NotebookEdit/Read/Grep/Glob) is complete: a
-# path is normalised (~ expanded, ./ and .. collapsed, every symlink resolved; a Glob pattern's /, ~ or .. prefix
-# folded into its root), case-folded (ASCII, and non-ASCII through python3 casefold + NFC; without python3 a
+# path is normalised (~ expanded, a Windows drive-letter spelling — C:\x, C:/x, and in the cwd, HOME and the
+# root candidates too — turned into /c/x by mh_path (AOS-428), ./ and .. collapsed, every symlink resolved; a
+# Glob pattern's /, ~, drive letter or .. prefix folded into its root), case-folded (ASCII, and non-ASCII through python3 casefold + NFC; without python3 a
 # non-ASCII name that could fold to a guarded name denies, and is unresolvable for a read-only persona), and
 # classified relative to the PROJECT root — the main checkout, the parent of the git common dir (mh_proot:
 # CLAUDE_PROJECT_DIR only when it is that, or there is no git), else the part before /.claude/worktrees/; a
@@ -120,9 +121,10 @@ PS_ROOTS=$(mh_proot all); root=${PS_ROOTS%%$'\n'*}
 # ps_trackmiss <dir> — prints the main checkout of <dir>'s repo when git tracks its .marvin/PROJECT-INFO.md but
 # the file is missing on disk (C-D17: a sparse checkout or a deletion hides the setting; it fails closed)
 ps_trackmiss() {
-  local g c
-  case "$1" in /*) [ -d "$1" ] || return 2 ;; *) return 2 ;; esac   # 2: not a usable base, try the next
-  g=$(cd "$1" 2>/dev/null && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE && c=$(git rev-parse --git-common-dir 2>/dev/null) \
+  local g c b=$1
+  case "$b" in [A-Za-z]:|[A-Za-z]:[\\/]*) b=$(mh_path "$b") ;; esac
+  case "$b" in /*) [ -d "$b" ] || return 2 ;; *) return 2 ;; esac   # 2: not a usable base, try the next
+  g=$(cd "$b" 2>/dev/null && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE && c=$(git rev-parse --git-common-dir 2>/dev/null) \
     && [ -n "$c" ] && cd "$c" 2>/dev/null && pwd -P) || return 2
   case "$g" in */.git) g=${g%/.git} ;; *) return 1 ;; esac
   if [ -e "$g/.marvin/PROJECT-INFO.md" ] || [ -L "$g/.marvin/PROJECT-INFO.md" ]; then return 1; fi
@@ -157,7 +159,9 @@ case "$atype" in
   marvin:researcher) ro=1; rs=1 ;;
 esac
 cwd=""; [ "$BIG" = 1 ] || cwd=$(ps_get cwd) || cwd=""
+case "$cwd" in [A-Za-z]:|[A-Za-z]:[\\/]*) cwd=$(mh_path "$cwd") ;; esac   # AOS-428
 case "$cwd" in /*) ;; *) cwd=$root ;; esac
+case "${HOME:-}" in [A-Za-z]:|[A-Za-z]:[\\/]*) HOME=$(mh_path "$HOME") ;; esac
 V=""   # the rule a call breaks: 1 | 2 | 3 (0 too large, T too complex)
 # the Bash time budget (C-D13): PS_MAXREC path resolutions (ps_tick) or splitter records x 1/8, else
 # PS_MAXSEC seconds — calibrated so the costliest resolution kind stops near 2.5 s on a laptop (run report)
@@ -233,6 +237,7 @@ ps_abs() {
   local p=$1 t=${TMPDIR:-/tmp}
   case "$p" in
     '~') p=$HOME ;; '~/'*) p="$HOME/${p#??}" ;;
+    [A-Za-z]:|[A-Za-z]:[\\/]*) p=$(mh_path "$p") ;;   # a Windows drive-letter path is absolute (AOS-428)
   esac
   if [ -z "${3:-}" ]; then
     case "$p" in
@@ -463,6 +468,7 @@ ps_sroot() {
 # the path) joined to the path, one level up for each .. after the first wildcard segment
 ps_globroot() {
   local p=$1 r seg up=0 lit=1 IFS=/
+  case "$p" in [A-Za-z]:|[A-Za-z]:[\\/]*) p=$(mh_path "$p") ;; esac   # AOS-428
   case "$p" in /*) r="" ;; '~') r=$HOME; p="" ;; '~/'*) r=$HOME; p=${p:1} ;; *) r=$2 ;; esac
   set -f
   for seg in $p; do
