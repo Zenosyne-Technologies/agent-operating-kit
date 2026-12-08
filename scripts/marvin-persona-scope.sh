@@ -5,7 +5,7 @@
 # tool_input and cwd — fields every supported CLI (2.1.318+) sends. Three rules, owned elsewhere and enforced
 # here (decision D9: no brief reservation — the orchestrator makes these edits itself):
 #   rule 1 — a read-only persona (validator-completion|security|visual, researcher) writes only under
-#            .marvin/runs/ (the researcher also .docs/researches/, its memo home — planning-research.md), or
+#            .marvin/runs/ (the researcher also <docs_location>/researches/, its memo home — planning-research.md), or
 #            outside the project in a temp dir or /dev — a $(mktemp …) or `mktemp …` dir too, whatever its
 #            options or template, unless TMPDIR is assigned in the same command; owner: guardrails.md
 #            per-persona rows. Bash counts explicit write syntax only (spec C2, C-D8): redirects, tee, cp/mv/
@@ -156,6 +156,10 @@ $PS_ROOTS
 EOF
 [ -n "$PS_MISS" ] && mode=block
 [ "$mode" = off ] && exit 0
+# the docs estate root (AOS-445): PROJECT-INFO's docs_location through mh_docs_loc (.docs when absent or refused),
+# case-folded like every path compared here — the researcher's memo home and the protected information/ live under it
+PS_DL=$(mh_docs_loc "$(mh_frontmatter "$root" 2>/dev/null)" | LC_ALL=C tr 'A-Z' 'a-z')
+[ -n "$PS_DL" ] || PS_DL=.docs
 
 ro=0; rs=0
 case "$atype" in
@@ -206,6 +210,7 @@ ps_lc() { ps_fold "$1"; PS_LC=$(printf '%s' "$PS_F" | LC_ALL=C tr 'A-Z' 'a-z'); 
 # standing for any letters, could fold to that name. Credential and agent-config segment names:
 PS_SKC=' .ssh .aws gh keychains .netrc .git-credentials .npmrc .pypirc .gnupg .azure gcloud .docker .kube .env .envrc .env.local .env.production .env.development .env.test credentials credentials.json credentials.yml credentials.yaml .credentials.json auth.json '
 PS_SKG=' .claude .marvin .codex .docs .git .gitconfig .mcp.json agents.md claude.md claude.local.md information ledger.md build-brief.md '
+PS_SKG="$PS_SKG$(printf '%s' "$PS_DL" | LC_ALL=C tr '/' ' ') "   # the docs root's own segments (AOS-445)
 # ps_skel <case-folded text> <names> — python3 unusable and some non-ASCII segment of the text could fold to
 # one of the names
 ps_skel() {
@@ -392,6 +397,7 @@ ps_rel() {
 ps_cfg() {
   case "$1" in .marvin/runs/*) case "${1##*/}" in ledger.md|build-brief*.md) return 0 ;; esac ;; esac
   case "$1" in .marvin/runs|.marvin/runs/*|.marvin/reports|.marvin/reports/*) return 1 ;; esac
+  case "$1" in "$PS_DL"/information|"$PS_DL"/information/*) return 0 ;; esac   # docs_location's information/ (AOS-445)
   case "$1" in
     .claude|.claude/*|.mcp.json|agents.md|.marvin|.marvin/*|.docs/information|.docs/information/*) return 0 ;;
     */.claude|*/.claude/*|*/.marvin|*/.marvin/*) return 0 ;;   # at any depth (C-D11)
@@ -689,6 +695,7 @@ ps_names_cfg() {
   case "$t" in
     *.claude/*|*.claude|*.claude[!a-z0-9_-]*|*.codex/*|*.codex|*.codex[!a-z0-9_-]*|*.mcp.json*|*claude.md*|*claude.local.md*|*agents.md*) return 0 ;;
     *.marvin/*|*.marvin|*.marvin[!a-z0-9_-]*|*.docs/information*) return 0 ;;
+    *"$PS_DL"/information*) return 0 ;;   # docs_location's information/ (AOS-445)
   esac
   ps_skel "$t" "$PS_SKG"
 }
@@ -701,7 +708,7 @@ ps_ok_write() {
     if [ -n "$PS_REL" ]; then
       case "$PS_REL" in
         .marvin/runs|.marvin/runs/*) ;;
-        .docs/researches|.docs/researches/*) [ "$rs" = 1 ] || { V=1; return 1; } ;;
+        "$PS_DL"/researches|"$PS_DL"/researches/*) [ "$rs" = 1 ] || { V=1; return 1; } ;;
         *) V=1; return 1 ;;
       esac
     else
@@ -1833,7 +1840,7 @@ case "$V" in
   0) R="Marvin persona scope: this tool call is larger than the hook can check (16 MiB input, 128 KiB Bash command, 16 KiB heredoc or here-string body); split it into smaller calls. $SET." ;;
   H) R="Marvin persona scope: a heredoc or here-string body in this command is larger than the hook can check (16 KiB); write the script to a file and run it. $SET." ;;
   T) R="Marvin persona scope: this command is too complex to check in time; split it into smaller calls. $SET." ;;
-  1) R="Marvin persona scope, rule 1: a read-only persona (validator, researcher) writes only its run folder under .marvin/runs/ (the researcher also its memo under .docs/researches/); report what should change instead (.marvin/agents/guardrails.md per-persona rows). $SET." ;;
+  1) R="Marvin persona scope, rule 1: a read-only persona (validator, researcher) writes only its run folder under .marvin/runs/ (the researcher also its memo under <docs_location>/researches/); report what should change instead (.marvin/agents/guardrails.md per-persona rows). $SET." ;;
   2) R="Marvin persona scope, rule 2: a sub-agent never writes an agent-config path; report the need for the orchestrator (.marvin/agents/guardrails.md agent-config-edit; .marvin/agents/security.md Agent configuration). $SET." ;;
   *) R="Marvin persona scope, rule 3: a sub-agent never reads or overwrites a credential path, nor searches from the home folder or above it; report the need for the orchestrator (.marvin/agents/guardrails.md credential-read; .marvin/agents/security.md Credential hygiene). $SET." ;;
 esac

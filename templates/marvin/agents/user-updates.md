@@ -22,7 +22,7 @@ Columns are `item | result | where`. `where` names the ticket, commit, file or r
 |---|---|---|
 | AOS-12 cache keys | ✅ documented | AOS-12 comment |
 | AOS-13 export CSV | ❌ validator failed | AOS-13 comment |
-| AOS-14 docs | ⏭️ deferred | `.docs/future/export.md` |
+| AOS-14 docs | ⏭️ deferred | `{{DOCS_LOCATION}}/future/export.md` |
 
 ## Issue / blocker: a callout with five points
 
@@ -37,11 +37,11 @@ This is a blockquote with a bold ⚠️ (needs attention) or ❌ (failed) lead. 
 
 A two-column table (`point | detail`) with the same five rows is an equal alternative when blockquotes render poorly.
 
-**Language.** The same structure may be written in the project's language, with the labels and headings translated (e.g. five bold points, a bold or `#` heading for the tail); the gate checks the shape, not the words.
+**Language.** Reply in the language the user writes in, with the labels and headings translated (e.g. five bold points, a bold or `#` heading for the tail); the gate checks the shape, not the words. Plain-language rules: `.marvin/agents/plain-language.md`.
 
 ## Enforcement
 
-Where the marvin plugin is enabled, four of these rules are checked on every message to the user — U1 no `<details>` fold, U2 no pictographic emoji outside the legend, U3 every issue callout carries five bold points (the English five, in order, when they are used), U4 a status update ends with a bold-only or `#` tail heading. `update_gate` in `.marvin/PROJECT-INFO.md` sets the force: `advise` (default — the next prompt carries a note naming what failed; apply it from that reply on, without re-sending or apologising), `block` (U1–U3 send the message back once to be rewritten; failures are also noted on the next prompt, as in advise), `off`. U4 only ever advises: an empty tail is legal. The rules themselves stay here; the checks only catch drift. When U1–U3 failed and `update_gate` is not `off`, the next prompt also carries the harness digest (`harness_reminder`, `.marvin/PROJECT-INFO.md`), so these rules are re-read at the point of drift.
+Where the marvin plugin is enabled, five of these rules are checked on every message to the user — U1 no `<details>` fold, U2 no pictographic emoji outside the legend, U3 every issue callout carries five bold points (the English five, in order, when they are used), U4 a status update ends with a bold-only or `#` tail heading, U5 no long prose (three or more sentences over 25 words, or a paragraph over 5 sentences — `.marvin/agents/plain-language.md`). `update_gate` in `.marvin/PROJECT-INFO.md` sets the force: `advise` (default — the next prompt carries a note naming what failed; apply it from that reply on, without re-sending or apologising), `block` (U1–U3 send the message back once to be rewritten; failures are also noted on the next prompt, as in advise), `off`. U4 and U5 only ever advise: an empty tail is legal, and a long sentence is a style call; `plain_language: off` turns U5 off. The rules themselves stay here; the checks only catch drift. When U1–U3 or U5 failed and `update_gate` is not `off`, the next prompt also carries the harness digest (`harness_reminder`, `.marvin/PROJECT-INFO.md`), so these rules are re-read at the point of drift.
 
 ## Next / Open questions: the tail of every message
 

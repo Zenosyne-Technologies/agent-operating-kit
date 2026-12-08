@@ -69,9 +69,13 @@
 #   any other non-zero (e.g. 255, an unreadable file): no usable report — callers STOP
 #
 # issue-log-path-check: the reported value is `ok` only as a single line of [A-Za-z0-9._/@+-]
-# under `.docs/` with no `..` segment (the install skill's step-2 rule for DOCS_ISSUE_LOG_PATH is
+# under `<docs_location>/` with no `..` segment — docs_location read from PROJECT-INFO through
+# mh_docs_loc, `.docs` when absent or refused (the install skill's step-2 rule for DOCS_ISSUE_LOG_PATH is
 # the owner; this is its code check) — a backtick or newline there would forge an @-import into
 # the auto-loaded kit core once rendered.
+# issue-log-path-fix: printed only after `refused` for a `.docs/<rest>` value while docs_location is not .docs
+# (before v0.52.0 the log always lived in .docs/): `issue_log_path=<docs_location>/<rest>` when that file exists,
+# else `docs_location=.docs` — the one fix the skills name in their STOP.
 set -uo pipefail
 
 SELF="plan-claude-md-split"
@@ -107,10 +111,14 @@ ls "$HIST_DIR"/v*.md > /dev/null 2>&1 || { printf '%s: reference set missing: %s
 cm_state=absent; [ -f "$CM" ] && cm_state=present
 ag_state=absent; { [ -e "$AG" ] || [ -L "$AG" ]; } && ag_state=present
 kit_core=""; [ -f "$KIT_CORE" ] && kit_core="$KIT_CORE"
+# the docs estate root the issue-log path must sit under (AOS-445); the lib's form rule is what keeps it regex-safe
+# shellcheck source=lib/marvin-hook-lib.sh
+. "$SCRIPT_DIR/lib/marvin-hook-lib.sh" || { printf '%s: cannot load the hook lib\n' "$SELF" >&2; exit 5; }
+docs_loc=$(mh_docs_loc "$(mh_frontmatter "$ROOT" 2>/dev/null)")
 
 LC_ALL=C perl -e '
 use strict; use warnings;
-my ($cm_state, $cm, $ag_state, $hist, $kit_core, $mode) = @ARGV;
+my ($cm_state, $cm, $ag_state, $hist, $kit_core, $mode, $docs_loc, $root) = @ARGV;
 my $customised = $mode eq "upgrade";   # mode guard: near-kit/review exist only over a prior install
 
 # ── encoding: migrate-v0.21.0.sh q() exactly (git core.quotePath); named enc — q is a Perl operator
@@ -226,9 +234,13 @@ print "counts: ", join(" ", map { "$_=$cnt{$_}" } qw(kit near-kit review attribu
 print "import: $imp\n";
 print "agents-md: $ag_state\n";
 print "issue-log-path: ", (defined $logpath ? enc($logpath) : "not-found"), "\n";
-my $ilp_ok = defined $logpath && $logpath =~ m{\A\.docs/[A-Za-z0-9._/\@+-]+\z} && $logpath !~ m{(?:\A|/)\.\.(?:/|\z)};
+my $ilp_ok = defined $logpath && $logpath =~ m{\A\Q$docs_loc\E/[A-Za-z0-9._/\@+-]+\z} && $logpath !~ m{(?:\A|/)\.\.(?:/|\z)};
 print "issue-log-path-check: ", (!defined $logpath ? "not-found" : $ilp_ok ? "ok" : "refused"), "\n";
+if (defined $logpath && !$ilp_ok && $docs_loc ne ".docs" && $logpath =~ m{\A\.docs/([A-Za-z0-9._/\@+-]+)\z} && $logpath !~ m{(?:\A|/)\.\.(?:/|\z)}) {
+  my $alt = "$docs_loc/$1";
+  print "issue-log-path-fix: ", (-f "$root/$alt" ? "issue_log_path=$alt" : "docs_location=.docs"), "\n";   # named fix
+}
 print "model-values: ", join(" ", map { "$_=" . (defined $mv{$_} ? enc($mv{$_}) : "not-found") } qw(ESCALATION_MODEL WORKER_MODEL MICRO_MODEL FRONTIER_MODEL)), "\n";
 my $split = $cnt{kit} > 0 || ($imp ne "present" && $cnt{"near-kit"} + $cnt{review} > 0);
 print "result=", ($split ? "split-needed" : "nothing-to-do"), "\n";
-' "$cm_state" "$CM" "$ag_state" "$HIST_DIR" "$kit_core" "$MODE"
+' "$cm_state" "$CM" "$ag_state" "$HIST_DIR" "$kit_core" "$MODE" "$docs_loc" "$ROOT"

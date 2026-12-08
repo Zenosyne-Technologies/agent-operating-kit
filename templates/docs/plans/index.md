@@ -9,7 +9,7 @@ created: {{INSTALL_DATE}}
 updated: {{INSTALL_DATE}}
 ---
 
-# `.docs/plans/`
+# `{{DOCS_LOCATION}}/plans/`
 
 **Belongs here**: a plan for work that has been decided and is not yet finished — milestone plans, implementation plans, migration plans, and the design decisions taken while writing them. A plan whose work has shipped stays here with `status: historical`; it is the record of what was intended.
 

@@ -9,7 +9,7 @@ created: {{INSTALL_DATE}}
 updated: {{INSTALL_DATE}}
 ---
 
-# `.docs/` — documentation index
+# `{{DOCS_LOCATION}}/` — documentation index
 
 **Start every documentation search here.** Descend only into a branch whose description below matches what you need; at a leaf, read the YAML header and open the body only if that header says it is relevant. Never glob, grep-sweep or bulk-read to find a document. These are the estate's conventions in full: every document opens with a YAML header (`doc`, `type`, `status`, `summary`, `updated`, plus whatever a folder additionally requires); every folder is reached only through the index rows on the path to it, one table per `index.md` with one row per child quoting that child's `summary:`; and whoever creates or restructures a document updates its `updated:` and every index row on the path, in the same commit — an unindexed document does not exist.
 
@@ -37,8 +37,8 @@ The four the documentation agent writes, so nobody has to guess: an **architectu
 
 ## Root-level documents
 
-Nothing lives at the root because it is hard to classify — the seven folders above take everything that is a document. The root holds only standing RECORDS that belong to no branch and are appended to over time. A record carries no header, so its row is written by hand rather than quoted from a `summary:`. Its `item` is a LINK whose target is written **relative to THIS file** — never the repo-relative `.docs/…` form the issue-log path carries everywhere else, which would resolve to `.docs/.docs/…` and reach nothing. The row below already carries the default target, so the default install writes nothing into it; a log kept anywhere else gets that cell rewritten by hand, and the row is deleted outright unless the path resolves inside `.docs/` and outside `project-management/` — the always-loaded rules still point at it, and a row for a file this crawl does not own is worse than no row at all.
+Nothing lives at the root because it is hard to classify — the seven folders above take everything that is a document. The root holds only standing RECORDS that belong to no branch and are appended to over time. A record carries no header, so its row is written by hand rather than quoted from a `summary:`. Its `item` is a LINK whose target is written **relative to THIS file** — never the repo-relative `{{DOCS_LOCATION}}/…` form the issue-log path carries everywhere else, which would resolve to `{{DOCS_LOCATION}}/{{DOCS_LOCATION}}/…` and reach nothing. The row below already carries the default target, so the default install writes nothing into it; a log kept anywhere else gets that cell rewritten by hand, and the row is deleted outright unless the path resolves inside `{{DOCS_LOCATION}}/` and outside `project-management/` — the always-loaded rules still point at it, and a row for a file this crawl does not own is worse than no row at all.
 
 | item | what it covers | status | updated |
 |---|---|---|---|
-| [issue log](issue-log.md) | The running log of real bugs found and fixed — one row per defect, filed alongside the tracker issue. Retarget this link if the log is not at `.docs/issue-log.md`; delete the row if that path resolves outside `.docs/`, or inside `project-management/`. | active | {{INSTALL_DATE}} |
+| [issue log](issue-log.md) | The running log of real bugs found and fixed — one row per defect, filed alongside the tracker issue. Retarget this link if the log is not at `{{DOCS_LOCATION}}/issue-log.md`; delete the row if that path resolves outside `{{DOCS_LOCATION}}/`, or inside `project-management/`. | active | {{INSTALL_DATE}} |

@@ -18,11 +18,11 @@ Fleet mode runs several epics at once: one child orchestrator per epic, and this
 
 ## The program plan
 
-`.docs/plans/program-<milestone>.md` (the milestone's slug, as in `milestone:<slug>`), a document per `document-standard.md`, written ONLY by the master and committed on `develop` — no child writes it, so it never conflicts with an epic branch. Sections: **Epics** (in order) · **Dependencies** (mirrored as tracker relations where the tracker has them) · **Leases** · **Merge order** · **Lineage** (each epic's child sessions in order, and why each ended) · **Decision log** · **Handoff** (the master's own, overwritten at each rest point). A decision-log entry: `D<m>`, date and time, epic, the decision in one line, the architect's exact quote, its source (the `FLEET-Q<n>` it answered), the child it was relayed to. The tracker stays the live state; the plan never copies task status.
+`{{DOCS_LOCATION}}/plans/program-<milestone>.md` (the milestone's slug, as in `milestone:<slug>`), a document per `document-standard.md`, written ONLY by the master and committed on `develop` — no child writes it, so it never conflicts with an epic branch. Sections: **Epics** (in order) · **Dependencies** (mirrored as tracker relations where the tracker has them) · **Leases** · **Merge order** · **Lineage** (each epic's child sessions in order, and why each ended) · **Decision log** · **Handoff** (the master's own, overwritten at each rest point). A decision-log entry: `D<m>`, date and time, epic, the decision in one line, the architect's exact quote, its source (the `FLEET-Q<n>` it answered), the child it was relayed to. The tracker stays the live state; the plan never copies task status.
 
 ## Leases
 
-Each epic leases areas — the project's `area:` values (`label-syntax.md`; no new label), plus named contracts (an API, a schema, a shared module) where an area is too coarse. Two epics whose leases overlap never run at once: the later one waits in the plan. `.docs/` indexes and handbooks are lease-exempt. A lease is released when its epic merges.
+Each epic leases areas — the project's `area:` values (`label-syntax.md`; no new label), plus named contracts (an API, a schema, a shared module) where an area is too coarse. Two epics whose leases overlap never run at once: the later one waits in the plan. `{{DOCS_LOCATION}}/` indexes and handbooks are lease-exempt. A lease is released when its epic merges.
 
 ## Starting a child
 

@@ -9,7 +9,7 @@ created: {{INSTALL_DATE}}
 updated: {{INSTALL_DATE}}
 ---
 
-# `.docs/researches/`
+# `{{DOCS_LOCATION}}/researches/`
 
 **Belongs here**: the output of an investigation — its plan-validation and solution-research passes, spikes, and comparisons of options. Findings, risks, a recommendation, and the references that back them. A memo whose question is settled keeps `status: historical` rather than being deleted; the reasoning is the value.
 

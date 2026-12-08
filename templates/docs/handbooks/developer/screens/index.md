@@ -9,9 +9,9 @@ created: {{INSTALL_DATE}}
 updated: {{INSTALL_DATE}}
 ---
 
-# `.docs/handbooks/developer/screens/` — screen catalog
+# `{{DOCS_LOCATION}}/handbooks/developer/screens/` — screen catalog
 
-**Belongs here**: one entry per UI screen — or per distinct state worth reviewing — the product renders: its route (or how a reviewer reaches it), any auth/seed prerequisites, and the breakpoints it must hold. This catalog is the DECLARED surface source for design/visual review — surfaces are declared here, never guessed from a diff. It rides the normal `.docs/` crawl (index → screen → deeper), so a reviewer resolves a changed surface to its entry with one lookup.
+**Belongs here**: one entry per UI screen — or per distinct state worth reviewing — the product renders: its route (or how a reviewer reaches it), any auth/seed prerequisites, and the breakpoints it must hold. This catalog is the DECLARED surface source for design/visual review — surfaces are declared here, never guessed from a diff. It rides the normal `{{DOCS_LOCATION}}/` crawl (index → screen → deeper), so a reviewer resolves a changed surface to its entry with one lookup.
 
 **Does NOT belong here**: implementation detail (→ the developer handbook page for that unit), what CHANGED (the tracker and commit history own that), secrets or internal-only URLs — this is a shareable surface.
 

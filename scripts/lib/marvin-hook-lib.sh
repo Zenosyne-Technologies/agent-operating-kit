@@ -22,7 +22,8 @@ mh_read_stdin() {
 # "key<TAB>value" per scalar member of the object at the path. A wanted string is decoded by streaming
 # runs to stdout, never by growing an awk string, so a 1 MiB message costs one linear pass. The document
 # is held in 4 KiB chunks: awk builds that call strlen() per substr() would go quadratic on one long string. Nesting
-# deeper than 64 is refused.
+# deeper than 64 is refused. mode=each (mh_each) prints, for the array at the path, member <ekey> of each element
+# object, each value NUL-terminated, in one pass; it stops at the first element without it, and after 64.
 IFS= read -r -d '' MH_JSON_AWK <<'AWK' || true
 function hx(h,   i, v, d) { v = 0; h = tolower(h)
   for (i = 1; i <= 4; i++) { d = index("0123456789abcdef", substr(h, i, 1)); if (!d) return -1; v = v * 16 + d - 1 }
@@ -97,7 +98,19 @@ function obj(d, m,   k, hit, c) { pos++; ws()
     ws(); c = ch(pos); pos++
     if (c == "}") { if (m && d == np) exit (mode == "members" ? 0 : 1); return }
     if (c != ",") fail() } }
+function eobj(d,   k, c, got) { pos++; ws(); got = 0   # mode=each: one element object, its <ekey> printed
+  if (ch(pos) == "}") { pos++; return 0 }
+  while (1) { ws(); if (ch(pos) != "\"") fail()
+    k = keystr(); ws(); if (ch(pos) != ":") fail(); pos++; ws(); c = ch(pos)
+    if (!got && k == ekey && c != "{" && c != "[") { got = 1; if (c == "\"") emitstr(); else printf "%s", scalar(); printf "%c", 0 }
+    else value(d + 1, 0)
+    ws(); c = ch(pos); pos++
+    if (c == "}") return got
+    if (c != ",") fail() } }
 function arr(d, m,   i, c) { pos++; ws()
+  if (m && d == np && mode == "each") {
+    for (i = 0; i < 64 && ch(pos) == "{" && eobj(d + 1); i++) { ws(); c = ch(pos); pos++; if (c != ",") exit 0; ws() }
+    exit 0 }
   if (ch(pos) == "]") { pos++; if (m && d == np) exit 1; return }
   i = 0
   while (1) { value(d + 1, m && d < np && seg[d + 1] == i ""); i++
@@ -113,6 +126,9 @@ AWK
 
 mh_json() { LC_ALL=C awk -v mode="$1" -v path="$2" "$MH_JSON_AWK"; }
 mh_get()  { mh_json get "$1"; }
+# mh_each <array path> <key> — that key's value from each element of the array, NUL-terminated, one parse (AOS-439:
+# a MultiEdit's edits.<i>.new_string, which mh_get would re-parse once per edit). rc 0 also when the path is absent.
+mh_each() { LC_ALL=C awk -v mode=each -v path="$1" -v ekey="$2" "$MH_JSON_AWK"; return 0; }
 
 # agent_id marks a sub-agent call; the host emits it before hook_event_name, so only that prefix is
 # searched — an agent_id key inside a later tool_input/tool_response must not silence the main thread.
@@ -227,7 +243,7 @@ mh_since_compact() {
   return 0
 }
 
-# mh_ug_ids <text> — the update gate's U1–U4 check (user-updates.md), shared by marvin-update-gate.sh and the
+# mh_ug_ids <text> — the update gate's U1–U5 check (user-updates.md), shared by marvin-update-gate.sh and the
 # digest hook: prints the failed ids one per line, nothing when the text passes. rc 0. The awk program is the
 # gate's own, moved here verbatim (MH_UG_AWK).
 # Byte-level (LC_ALL=C): ✅ \342\234\205 · ❌ \342\235\214 · ⚠ \342\232\240 · ⏳ \342\217\263 · ⏭ \342\217\255.
@@ -282,7 +298,116 @@ END {
   if (u3) print "U3"
   if (st && tl <= st) print "U4" }
 AWK
-mh_ug_ids() { printf '%s\n' "${1:-}" | LC_ALL=C awk "$MH_UG_AWK"; return 0; }
+# U5 "long prose" (v0.52.0, AOS-437) follows U1–U4: three or more lines from mh_prose_long (two tripped 19.7% of
+# final replies in the AOS-438 calibration, three 13.6%), or any from mh_prose_long_para. mh_ug_ids reads no setting — callers filter U5 (update_gate, plain_language).
+# mh_ug_ids <text> nou5 — U1–U4 only: U5 is not computed at all (the Stop gate, which never acts on U5).
+mh_ug_ids() {
+  local l
+  printf '%s\n' "${1:-}" | LC_ALL=C awk "$MH_UG_AWK"
+  [ "${2:-}" = nou5 ] && return 0
+  l=$(mh_prose_long "${1:-}")
+  case "$l" in *$'\n'*$'\n'*) echo U5 ;;
+    *) [ -z "$(mh_prose_long_para "${1:-}")" ] || echo U5 ;; esac
+  return 0
+}
+
+# The plain-language measure (plain-language.md; v0.52.0 design §3), shared by U5 and the prose lint.
+# mh_prose_long <text> [limit] — one line per sentence over <limit> words (default 25), as "<line>\t<words>",
+# <line> being the 1-based line of the sentence's first word in <text>.
+# mh_prose_long_para <text> [max] — one line per paragraph with more than <max> sentences (default 5), as
+# "<line>\t<sentences>" at the paragraph's first line. A limit that is not a positive integer means the default.
+# Both print numbers only (never the text) and return 0 always. One LC_ALL=C POSIX awk pass (MH_PROSE_AWK):
+#   skipped    — fenced code, inline code, table rows (a line led by `|`, in a callout too), URLs, headings;
+#   callouts   — measured, after the `>` prefix, a list marker and a leading bold label (**What**) are stripped;
+#   quotations — "…", “…”, „…“ and «…» within one line count as one word;
+#   words      — whitespace tokens holding a letter, a digit or a non-ASCII byte (a lone `-` or `|` is none);
+#   boundaries — a token ending in . ! ? 。 ！ ？ (closing ) ] " ' * _ may follow); a blank line, a fence, a
+#                heading or a table row; the start of a list item or of a callout line. A plain line break is
+#                NOT one: hard-wrapped prose stays one sentence. All but the first also end a paragraph.
+#   no-space scripts — a sentence over 60 characters with fewer than 3 spaces (CJK, Thai) is skipped: neither
+#                measured nor counted in its paragraph. 。！？ end a sentence anywhere in a token (no space follows
+#                them in Japanese or Chinese). A trailing CR is stripped from every line.
+#   YAML header — a `---` block opening on line 1 is skipped through its closing `---`; when it never closes,
+#                every line after line 1 is measured as usual (the header is buffered and replayed at the end).
+#   URLs end before a trailing ) ] . , ; : ! ? so a sentence ending in a link keeps its full stop.
+#   long lines — a line over 4096 bytes is not measured (it ends the paragraph, like a table row): the measure is
+#                advice, and the cap bounds the work per line. Each per-line step is also linear (AOS-437
+#                security fix): URLs (us) and the curly quotations (qs) are stripped by index scans, not by a
+#                regex that rescans to the line end from each start; a lone lead byte inside a curly quotation
+#                (invalid UTF-8) no longer stops it closing.
+IFS= read -r -d '' MH_PROSE_AWK <<'AWK' || true
+function cc(t,   n) { n = length(t); return n - gsub(/[\200-\277]/, "", t) }  # UTF-8 characters in t
+function fs() {  # end the sentence
+  if (sw && !(sc > 60 && sw < 4)) { pc++; if (mode == "long" && sw > lim) print sl "\t" sw }
+  sw = 0; sc = 0 }
+function fp() {  # end the paragraph
+  fs(); if (mode == "para" && pc > lim) print pl "\t" pc
+  pc = 0; pl = 0 }
+function us(l,   n, C, out, st, i, s, e, x) {  # strip URLs (scheme://tail) in one pass, same matches as the regex
+  n = split(l, C, ""); out = ""; st = 1   # scheme [A-Za-z][A-Za-z0-9+.-]*; the tail stops at ] space tab ( ) < >
+  for (i = 1; i <= n - 2; i++) {          # and drops a trailing . , ; : ! ?
+    if (C[i] != ":" || C[i + 1] != "/" || C[i + 2] != "/") continue
+    s = i; while (s > st && index(USCH, C[s - 1])) s--
+    while (s < i && !index(UAL, C[s])) s++
+    if (s == i) { i += 2; continue }
+    e = i + 3; x = 0
+    while (e <= n && !index(USTOP, C[e])) { if (!index(UPUN, C[e])) x = e; e++ }
+    if (!x) { i += 2; continue }
+    out = out substr(l, st, s - st); st = x + 1; i = x }
+  return out substr(l, st) }
+function qs(l, o, c1, c2,   out, p, a, b, r) {  # each o…closer span (closer c1, or c2 when given, the first after o) → Q
+  out = ""
+  while ((p = index(l, o))) {
+    r = substr(l, p + length(o)); a = index(r, c1); b = (c2 == "") ? 0 : index(r, c2)
+    if (!a || (b && b < a)) a = b
+    if (!a) break
+    out = out substr(l, 1, p - 1) "Q"; l = substr(r, a + length(c1)) }
+  return out l }
+function tok(t,   e, j) {  # one whitespace token
+  if (t ~ /[A-Za-z0-9\200-\377]/) {
+    if (!sw) sl = LN
+    if (!pl) pl = LN
+    sw++; if (sw < 4) sc += cc(t) + (sw > 1) }
+  for (j = length(t); j > 0 && index("])\"'*_", substr(t, j, 1)); j--) ; e = substr(t, 1, j)
+  if (e ~ /[.!?]$/) fs()
+  else if (e ~ /(\343\200\202|\357\274\201|\357\274\237)$/) fs() }
+function line(l,   i, n, T) {  # one text line (line number in LN)
+  if (l ~ /^[ \t]*(```|~~~)/) { fp(); fence = !fence; return }
+  if (fence) return
+  if (length(l) > 4096) { fp(); return }
+  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); return }
+  if (l ~ /^[ \t]*>/) { fp(); sub(/^[ \t]*(>[ \t]*)+/, "", l)
+    if (l ~ /^\|/) return
+    sub(/^([-*+]|[0-9]+[.)])[ \t]+/, "", l)
+    sub(/^\*\*[^*]+\*\*:?[ \t]*/, "", l) }
+  else if (l ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { fp()
+    sub(/^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/, "", l) }
+  if (index(l, "`")) gsub(/`[^`]*`/, "", l)
+  if (index(l, "://")) l = us(l)
+  if (index(l, "\342\200\236")) l = qs(l, "\342\200\236", "\342\200\234", "\342\200\235")
+  if (index(l, "\342\200\234")) l = qs(l, "\342\200\234", "\342\200\235", "")
+  if (index(l, "\302\253")) l = qs(l, "\302\253", "\302\273", "")
+  if (index(l, "\"")) gsub(/"[^"]*"/, "Q", l)
+  if (l ~ /\343\200\202|\357\274\201|\357\274\237/) gsub(/\343\200\202|\357\274\201|\357\274\237/, "& ", l)
+  n = split(l, T)
+  for (i = 1; i <= n; i++) tok(T[i]) }
+BEGIN { if (lim !~ /^[0-9]+$/ || lim + 0 < 1) lim = (mode == "para") ? 5 : 25
+  lim += 0; UAL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"; USCH = UAL "0123456789+.-"
+  USTOP = "] \t()<>"; UPUN = ".,;:!?" }
+{ l = $0; LN = NR
+  sub(/\r$/, "", l)
+  if (NR == 1 && l == "---") { yh = 1; next }
+  if (yh) { if (l == "---") { yh = 0; split("", H) } else H[NR] = l; next }
+  line(l) }
+END { if (yh) for (LN = 2; LN <= NR; LN++) line(H[LN])
+  fp() }
+AWK
+mh_prose_long()      { printf '%s\n' "${1:-}" | LC_ALL=C awk -v mode=long -v lim="${2:-}" "$MH_PROSE_AWK"; return 0; }
+mh_prose_long_para() { printf '%s\n' "${1:-}" | LC_ALL=C awk -v mode=para -v lim="${2:-}" "$MH_PROSE_AWK"; return 0; }
+
+# mh_plain_on <frontmatter> — rc 0 unless `plain_language` resolves to `off` (absent, empty, `ste` or an unknown
+# value = on; case-insensitive, via mh_mode in a subshell so the caller's MH_MODE globals are untouched). Prints nothing.
+mh_plain_on() { [ "$(mh_mode "${1:-}" plain_language "ste off" ste)" != off ]; }
 
 # mh_prompt_stats <transcript> — "<typed> <since> <compactions>" from one read of the file: fixed-string greps
 # keep the user and compact-boundary lines and drop every line with a tool_result block (never an input, and
@@ -568,6 +693,24 @@ mh_mode() {
     esac
   fi
   printf '%s' "$MH_MODE"
+}
+
+# mh_docs_loc <frontmatter> — the docs estate root from `docs_location` (AOS-445): the value when it is a
+# bare repo-relative directory (only [A-Za-z0-9._/@+-], no leading `-` or `/`, no trailing `/`, no `//`, no `.` or
+# `..` segment, and a first segment that is not `.marvin`, `.claude` or `.git` in any letter case — Marvin's own
+# machinery, agent config and git internals are never the docs estate), else `.docs`. Printed with no trailing
+# newline, like mh_mode. Callers join it as `<value>/<rest>`; the form rule is what keeps that join from ever
+# giving `docs//x` or a path outside the repo, and the reserved-root rule keeps `<docs>/information/` from landing
+# inside an area the persona scope exempts (`.marvin/runs`, `.marvin/reports`).
+mh_docs_loc() {
+  local v
+  v=$(mh_fm_value "${1:-}" docs_location)
+  case "$v" in
+    ''|-*|/*|*/|*//*|.|./*|*/.|*/./*|..|../*|*/..|*/../*) v=.docs ;;
+    *) LC_ALL=C grep -Eqx '[A-Za-z0-9._/@+-]+' <<<"$v" || v=.docs ;;
+  esac
+  case "$(printf '%s' "${v%%/*}" | LC_ALL=C tr 'A-Z' 'a-z')" in .marvin|.claude|.git) v=.docs ;; esac   # reserved roots
+  printf '%s' "$v"
 }
 
 # mh_runs_root <any checkout dir> — <main checkout>/.marvin/runs, physical. The git common dir is the
