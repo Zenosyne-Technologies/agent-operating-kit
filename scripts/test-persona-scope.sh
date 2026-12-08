@@ -2,9 +2,9 @@
 # test-persona-scope.sh — behavioural tests for scripts/marvin-persona-scope.sh (PreToolUse, v0.48.0, AOS-351).
 # Pins: marvin:* sub-agents only (no agent_type = the orchestrator, silent); rule 1 — the read-only personas
 # (validator-completion|security|visual, researcher) write only .marvin/runs/** (the researcher also
-# .docs/researches/**) through Write/Edit/MultiEdit/NotebookEdit or explicit Bash write syntax, test runners
+# <docs_location>/researches/**, .docs by default) through Write/Edit/MultiEdit/NotebookEdit or explicit Bash write syntax, test runners
 # and builds pass; rule 2 — no marvin:* persona writes an agent-config path (.claude/**, .mcp.json, root
-# CLAUDE*.md / AGENTS.md, .marvin/** outside runs/ and reports/, .docs/information/**), classified relative
+# CLAUDE*.md / AGENTS.md, .marvin/** outside runs/ and reports/, <docs_location>/information/**), classified relative
 # to the checkout that holds the path (a worktree under .claude/worktrees/ is product code); rule 3 — no
 # marvin:* persona reads or overwrites a credential path (Read, Grep, Glob, Bash); interpreters near a guarded path fail closed;
 # paths normalise (./, absolute, .., symlinked ancestor); persona_scope block|advise|off, absent or empty =
@@ -146,6 +146,27 @@ for c in 'echo x > .claude/settings.json' 'sed -i s/a/b/ CLAUDE.md' 'rm -rf .mar
   "echo x > '.claude/settings.json'" 'echo x > .cl""aude/settings.json' 'cd .claude && echo x > settings.json' \
   'chmod +x .claude/hooks/h.sh'; do
   deny 2 Bash "$c" "$DV"; done
+
+hd "scope: docs_location: docs moves the researcher's memo home and the protected information/ (AOS-445)"
+PD="$WORK/pd"; mkproj "$PD" $'persona_scope: block\ndocs_location: docs'
+allow Write docs/researches/AOS-1-solution.md "$RS" "$PD" "$PD"
+allow Bash 'cat > docs/researches/AOS-1-validation.md <<EOF
+memo
+EOF' "$RS" "$PD" "$PD"
+deny 1 Write docs/researches/AOS-1-solution.md "$VC" "$PD" "$PD"
+deny 1 Write .docs/researches/AOS-1-solution.md "$RS" "$PD" "$PD"
+deny 2 Write docs/information/x.md "$DV" "$PD" "$PD"
+deny 2 Edit Docs/Information/x.md "$DV" "$PD" "$PD"
+deny 2 Bash 'tee -a docs/information/rules.md' "$DV" "$PD" "$PD"
+deny 2 Write .docs/information/x.md "$DV" "$PD" "$PD"
+deny 2 Bash 'tee -a $X/docs/information/rules.md' "$DV" "$PD" "$PD"
+allow Write docs/plans/p.md "$DV" "$PD" "$PD"
+PN="$WORK/pn"; mkproj "$PN" $'persona_scope: block\ndocs_location: documentation/kit'
+allow Write documentation/kit/researches/r.md "$RS" "$PN" "$PN"
+deny 2 Write documentation/kit/information/x.md "$DV" "$PN" "$PN"
+PR2="$WORK/pr2"; mkproj "$PR2" $'persona_scope: block\ndocs_location: -docs'
+allow Write .docs/researches/r.md "$RS" "$PR2" "$PR2"
+deny 1 Write -docs/researches/r.md "$RS" "$PR2" "$PR2"
 
 hd "scope: rule2 product agents dir allowed"
 for f in agents/foo.md src/agents/x.ts skills/a/SKILL.md; do allow Write "$f" "$DV"; done
@@ -1486,7 +1507,10 @@ libmut() {
   if check "$4"; then bad "mutation $1 survived ($4 still holds)"; else ok "mutation $1 caught"; fi
 }
 mutation runs '        .marvin/runs|.marvin/runs/*) ;;' '        .marvin/runs|.marvin/runs/*) V=1; return 1 ;;' silent Write .marvin/runs/x/r.md "$VC"
-mutation researches '        .docs/researches|.docs/researches/*) [ "$rs" = 1 ] || { V=1; return 1; } ;;' '        .docs/researches|.docs/researches/*) ;;' "$DENY" Write .docs/researches/x.md "$VC"
+mutation researches '        "$PS_DL"/researches|"$PS_DL"/researches/*) [ "$rs" = 1 ] || { V=1; return 1; } ;;' '        "$PS_DL"/researches|"$PS_DL"/researches/*) ;;' "$DENY" Write .docs/researches/x.md "$VC"
+mutation docsloc-researches 'PS_DL=$(mh_docs_loc "$(mh_frontmatter "$root" 2>/dev/null)" | LC_ALL=C tr '"'"'A-Z'"'"' '"'"'a-z'"'"')' 'PS_DL=.docs' silent Write docs/researches/x.md "$RS" "$WORK/pd" "$WORK/pd"
+mutation docsloc-info '  case "$1" in "$PS_DL"/information|"$PS_DL"/information/*) return 0 ;; esac   # docs_location'"'"'s information/ (AOS-445)' '' "$DENY" Write docs/information/x.md "$DV" "$WORK/pd" "$WORK/pd"
+mutation docsloc-infotext '    *"$PS_DL"/information*) return 0 ;;   # docs_location'"'"'s information/ (AOS-445)' '' "$DENY" Bash 'tee -a $X/docs/information/rules.md' "$DV" "$WORK/pd" "$WORK/pd"
 mutation exempt '  case "$1" in .marvin/runs|.marvin/runs/*|.marvin/reports|.marvin/reports/*) return 1 ;; esac' '  :' silent Write .marvin/reports/2026-12-01-stats.json "$DV"
 mutation worktree '        case "$r" in .claude/worktrees/?*/*) r=${r#.claude/worktrees/*/} ;; .claude/worktrees/?*) r=. ;; esac' '        :' silent Write "$WT/src/a.ts" "$DV"
 mutation dotdot "    case \"\$part\" in ''|.) ;; ..) [ \"\$n\" -gt 0 ] && n=\$((n - 1)) ;; *) st[\$n]=\$part; n=\$((n + 1)) ;; esac" "    case \"\$part\" in ''|.) ;; *) st[\$n]=\$part; n=\$((n + 1)) ;; esac" "$DENY" Write nosuch/../CLAUDE.md "$DV"

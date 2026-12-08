@@ -571,14 +571,14 @@ mh_mode() {
 }
 
 # mh_docs_loc <frontmatter> — the docs estate root from `docs_location` (AOS-445): the value when it is a
-# bare repo-relative directory (only [A-Za-z0-9._/@+-], no leading or trailing `/`, no `//`, no `..`
-# segment), else `.docs`. Printed with no trailing newline, like mh_mode. Callers join it as `<value>/<rest>`;
+# bare repo-relative directory (only [A-Za-z0-9._/@+-], no leading `-` or `/`, no trailing `/`, no `//`, no `.` or
+# `..` segment), else `.docs`. Printed with no trailing newline, like mh_mode. Callers join it as `<value>/<rest>`;
 # the form rule is what keeps that join from ever giving `docs//x` or a path outside the repo.
 mh_docs_loc() {
   local v
   v=$(mh_fm_value "${1:-}" docs_location)
   case "$v" in
-    ''|/*|*/|*//*|..|../*|*/..|*/../*) v=.docs ;;
+    ''|-*|/*|*/|*//*|.|./*|*/.|*/./*|..|../*|*/..|*/../*) v=.docs ;;
     *) LC_ALL=C grep -Eqx '[A-Za-z0-9._/@+-]+' <<<"$v" || v=.docs ;;
   esac
   printf '%s' "$v"

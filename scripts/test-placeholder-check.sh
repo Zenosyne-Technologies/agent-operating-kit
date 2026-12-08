@@ -170,6 +170,10 @@ render "$P"; printf 'x {{INSTALL_DATE}}\n' >> "$P/.docs/index.md"
 sed -i.bak 's|^docs_location: .*|docs_location: docs/|' "$P/.marvin/PROJECT-INFO.md"; rm -f "$P/.marvin/PROJECT-INFO.md.bak"
 run "$P"; rc 1; has "unresolved: .docs/index.md:"
 
+render "$P"; printf 'x {{INSTALL_DATE}}\n' >> "$P/.docs/index.md"; mkdir -p "$P/-delete"
+sed -i.bak 's|^docs_location: .*|docs_location: -delete|' "$P/.marvin/PROJECT-INFO.md"; rm -f "$P/.marvin/PROJECT-INFO.md.bak"
+run "$P"; rc 1; has "unresolved: .docs/index.md:"; [ -f "$P/.docs/index.md" ] && ok "a dash value deletes nothing and reads as .docs" || bad "a dash value reached find"
+
 hd "P19 a symlinked docs root, or one under a symlinked folder, is never followed"
 mkdir -p "$WORK/far/kit"; printf 'out {{INSTALL_DATE}}\n' > "$WORK/far/kit/index.md"
 DL=documentation/kit render "$P"; rm -rf "$P/documentation"; ln -s "$WORK/far" "$P/documentation"; run "$P"; rc 0; empty
@@ -205,7 +209,7 @@ s_lsfail() { render "$P"; local d="$WORK/m-lsfail"; rm -rf "$d/templates"; cp -R
 # target lines are read from the script itself (exact), then edited with a literal first-occurrence replace
 ed() { S="$1" A="$2" B="$3" awk 'BEGIN{s=ENVIRON["S"];a=ENVIRON["A"];i=index(s,a); if(i) s=substr(s,1,i-1) ENVIRON["B"] substr(s,i+length(a)); print s}'; }
 L_ALLOW=$(grep -F "grep -vE ':[0-9]+:" "$SCRIPT"); L_GREP=$(grep -F "xargs -0 grep -noE" "$SCRIPT"); L_FIND=$(grep -F 'find .marvin' "$SCRIPT")
-L_DOCS=$(grep -F 'find "$D"' "$SCRIPT"); L_CLAUDE=$(grep -F "printf 'CLAUDE.md" "$SCRIPT"); L_BAD=$(grep -F 'if [ -n "$bad" ]' "$SCRIPT")
+L_DOCS=$(grep -F 'find "./$D"' "$SCRIPT"); L_CLAUDE=$(grep -F "printf 'CLAUDE.md" "$SCRIPT"); L_BAD=$(grep -F 'if [ -n "$bad" ]' "$SCRIPT")
 L_AUD=$(grep -F 'handbooks/audience-index.md)' "$SCRIPT"); L_LS=$(grep -F "could not list templates/docs" "$SCRIPT")
 hd "M1 allowlist dropped — P3 must catch it"
 mutation allow "$L_ALLOW" "  | cat \\" s_allow hits
@@ -224,7 +228,7 @@ mutation link "$L_FIND" "$(ed "$L_FIND" '-type f' '\( -type f -o -type l \)')" s
 # (a symlinked .marvin is refused twice — by the [ -L ] guard and by find, which never descends into a symlink; the
 # guard alone is an equivalent mutant, so it has no row.)
 hd "M6 every .docs/ file scanned, not just the seeded set — P10 must catch it"
-mutation owned "$L_DOCS" '  if docs_ok; then find "$D" -type f -print0; fi' s_owned hits
+mutation owned "$L_DOCS" '  if docs_ok; then find "./$D" -type f -print0; fi' s_owned hits
 hd "M7 .docs/ dropped altogether — P5 must catch it"
 mutation docs "$L_DOCS" '  :' s_seeded clean
 hd "M8 allowlist terminator dropped (a longer name is allowed) — P11 must catch it"

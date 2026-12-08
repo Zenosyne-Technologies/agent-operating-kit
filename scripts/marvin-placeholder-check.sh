@@ -54,7 +54,7 @@ set --
 while IFS= read -r rel; do
   [ -n "$rel" ] || continue
   [ "$#" -eq 0 ] || set -- "$@" -o
-  set -- "$@" -path "$D/$rel"
+  set -- "$@" -path "./$D/$rel"
 done <<EOT
 $mapped
 EOT
@@ -63,7 +63,8 @@ files() {
   if [ -d .marvin ] && [ ! -L .marvin ]; then
     find .marvin \( -path .marvin/runs -o -path .marvin/reports -o -path .marvin/backups \) -prune -o -type f -print0
   fi
-  if docs_ok && [ "$#" -gt 0 ]; then find "$D" -type f \( "$@" \) -print0; fi
+  # "./$D": the root can never be read as a find option (defence in depth — mh_docs_loc already refuses a leading -)
+  if docs_ok && [ "$#" -gt 0 ]; then find "./$D" -type f \( "$@" \) -print0; fi
   if [ -f CLAUDE.md ] && [ ! -L CLAUDE.md ]; then printf 'CLAUDE.md\0'; fi
 }
 { [ -d .marvin ] && [ ! -L .marvin ]; } || docs_ok || { [ -f CLAUDE.md ] && [ ! -L CLAUDE.md ]; } \
@@ -73,6 +74,7 @@ HIT=':[0-9]+:\{\{[A-Z][A-Z0-9_]*([^A-Za-z0-9_])?$'
 raw=$(files "$@" 2>&1 \
   | LC_ALL=C xargs -0 grep -noE '\{\{[A-Z][A-Z0-9_]*([^A-Za-z0-9_]|$)' /dev/null 2>&1 \
   | LC_ALL=C grep -vE ':[0-9]+:\{\{(PERIOD_DAYS|SCOPE)(\}|:)$' \
+  | LC_ALL=C sed 's|^\./||' \
   | LC_ALL=C tr -c '[:print:]\n' '?')
 bad=$(printf '%s\n' "$raw" | LC_ALL=C grep -vE "$HIT" | LC_ALL=C grep -v '^$' | head -n 1)
 if [ -n "$bad" ]; then echo "marvin-placeholder-check.sh: could not read all files: $bad" >&2; exit 2; fi

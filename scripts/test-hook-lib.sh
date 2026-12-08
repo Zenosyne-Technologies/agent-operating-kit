@@ -206,6 +206,14 @@ CURRENT="docs-loc-dotdot"; docsloc $'docs_location: ../docs'; rc 0; eq ".docs"
 docsloc $'docs_location: docs/../x'; rc 0; eq ".docs"
 docsloc $'docs_location: docs/..'; rc 0; eq ".docs"
 docsloc $'docs_location: ..'; rc 0; eq ".docs"
+CURRENT="docs-loc-leading-dash"; docsloc $'docs_location: -delete'; rc 0; eq ".docs"
+docsloc $'docs_location: --foo/bar'; rc 0; eq ".docs"
+docsloc $'docs_location: a/-b'; rc 0; eq "a/-b"
+CURRENT="docs-loc-dot"; docsloc $'docs_location: .'; rc 0; eq ".docs"
+CURRENT="docs-loc-dot-segment"; docsloc $'docs_location: ./x'; rc 0; eq ".docs"
+docsloc $'docs_location: x/./y'; rc 0; eq ".docs"
+docsloc $'docs_location: x/.'; rc 0; eq ".docs"
+docsloc $'docs_location: x/.hidden'; rc 0; eq "x/.hidden"
 CURRENT="docs-loc-bad-chars"; docsloc $'docs_location: doc`s'; rc 0; eq ".docs"
 docsloc $'docs_location: doc s'; rc 0; eq ".docs"
 docsloc $'docs_location: d\u00e9cs'; rc 0; eq ".docs"
@@ -681,7 +689,13 @@ mutlib proot '    case "$b" in [A-Za-z]:|[A-Za-z]:[\\/]*) b=$(mh_path "$b") ;; e
 f_dl_slash() { docsloc $'docs_location: docs//kit'; }
 f_dl_chars() { docsloc $'docs_location: doc`s'; }
 hd "ML39 mh_docs_loc lets a slash form through — docs-loc-double-slash must catch it"
-mutlib dlslash "    ''|/*|*/|*//*|..|../*|*/..|*/../*) v=.docs ;;" "    '') v=.docs ;;" f_dl_slash
+mutlib dlslash "    ''|-*|/*|*/|*//*|.|./*|*/.|*/./*|..|../*|*/..|*/../*) v=.docs ;;" "    '') v=.docs ;;" f_dl_slash
+f_dl_dash() { docsloc $'docs_location: -delete'; }
+f_dl_dot()  { docsloc $'docs_location: x/./y'; }
+hd "ML39b mh_docs_loc lets a leading dash through — docs-loc-leading-dash must catch it"
+mutlib dldash "    ''|-*|/*|*/|*//*|.|./*|*/.|*/./*|..|../*|*/..|*/../*) v=.docs ;;" "    ''|/*|*/|*//*|.|./*|*/.|*/./*|..|../*|*/..|*/../*) v=.docs ;;" f_dl_dash
+hd "ML39c mh_docs_loc lets a . segment through — docs-loc-dot-segment must catch it"
+mutlib dldot "    ''|-*|/*|*/|*//*|.|./*|*/.|*/./*|..|../*|*/..|*/../*) v=.docs ;;" "    ''|-*|/*|*/|*//*|..|../*|*/..|*/../*) v=.docs ;;" f_dl_dot
 hd "ML40 mh_docs_loc skips the character rule — docs-loc-bad-chars must catch it"
 mutlib dlchars "    *) LC_ALL=C grep -Eqx '[A-Za-z0-9._/@+-]+' <<<\"\$v\" || v=.docs ;;" "    *) : ;;" f_dl_chars
 printf '\n----\ntest-hook-lib: %d passed, %d failed\n' "$PASSED" "$FAILED"
