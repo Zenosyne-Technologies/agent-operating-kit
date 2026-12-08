@@ -107,7 +107,7 @@ c_docs_location_from_page_project() {   # session root .docs, but the page's pro
   local f="$PD/.docs/handbooks/user/g.md"; put "$f" "$L30"; run "$P" "$(write_in "$f" "$L30")"; rc0 && empty; }
 ME64="$WORK/me64.md"; ME64J="$WORK/me64.json"   # a page of 64 chunks of ~8 KB (+1), and one MultiEdit re-adding them all
 { for i in $(seq 1 64); do printf 'Chunk %d lead.
-' "$i"; yes '- Short filler item.' | head -n 400; done
+' "$i"; yes 'Short filler item.' | head -n 400 | sed 's/^/- /'; done
   printf 'Chunk 65 lead.
 %s
 ' "$L30"; } > "$ME64"
@@ -118,10 +118,13 @@ e = [{"old_string": "x", "new_string": "Chunk " + c.rstrip("\n")} for c in t]
 open(sys.argv[2], "w").write(json.dumps({"session_id": "s", "hook_event_name": "PostToolUse", "tool_name": "MultiEdit",
   "tool_input": {"file_path": sys.argv[1].replace("me64.md", "p/.docs/handbooks/user/guide.md"), "edits": e}, "tool_response": {}}))
 PY
-c_multiedit_64x8k_fast() {   # 64 edits of 8 KB are read in one JSON pass (AOS-439 security fix): < 5 s; the 65th is not read
+c_multiedit_64x8k_fast() {   # 64 edits of 8 KB are read in one JSON pass (AOS-439 security fix): < 5 s, < 16 parses; the 65th is not read
   local TIMEFORMAT=%R secs; cp "$ME64" "$PG"
   { time run "$P" "$(cat "$ME64J")"; } 2> "$WORK/tm"; secs=$(tail -n 1 "$WORK/tm")
   awk -v s="$secs" 'BEGIN { exit !(s + 0 < 5) }' || { OUT="took $secs s"; return 1; }
+  rc0 && empty || return 1
+  : > "$WORK/parses"; WINPATH=$AP run "$P" "$(cat "$ME64J")"   # one pass, not one per edit (timing alone misses it on fast awks)
+  [ "$(wc -l < "$WORK/parses")" -lt 16 ] || { OUT="$(wc -l < "$WORK/parses") JSON parses"; return 1; }
   rc0 && empty; }
 c_documenter_write_flagged() { local f="$W/.docs/handbooks/user/g.md"; put "$f" "$L30"
   AGENT=marvin:documenter run "$P" "$(AGENT=marvin:documenter write_in "$f" "$L30")"
@@ -158,6 +161,13 @@ p=${1:-}; r=${p#?:}; r=${r//\\//}; printf '%s%s\n' "$WINROOT" "$r"
 STUB
 chmod +x "$WORK/winbin/cygpath"
 export WINROOT="$WORK"; WP="$WORK/winbin:$PATH"
+REALAWK=$(command -v awk); mkdir -p "$WORK/awkbin"   # an awk that counts JSON parses (mode=…) before running the real one
+cat > "$WORK/awkbin/awk" <<STUB
+#!/usr/bin/env bash
+case " \$* " in *" mode="*) printf 'x\n' >> "$WORK/parses" ;; esac
+exec "$REALAWK" "\$@"
+STUB
+chmod +x "$WORK/awkbin/awk"; AP="$WORK/awkbin:$PATH"
 
 CASES="write_30_flagged write_20_silent skips_code_table_url_quote cjk_skipped para_6_flagged non_handbook_md_silent
   php_silent non_marvin_silent plain_off_silent docs_location_custom edit_line_from_file edit_unmatched_line_q
