@@ -284,9 +284,11 @@ END {
 AWK
 # U5 "long prose" (v0.52.0, AOS-437) follows U1–U4: three or more lines from mh_prose_long (two tripped 19.7% of
 # final replies in the AOS-438 calibration, three 13.6%), or any from mh_prose_long_para. mh_ug_ids reads no setting — callers filter U5 (update_gate, plain_language).
+# mh_ug_ids <text> nou5 — U1–U4 only: U5 is not computed at all (the Stop gate, which never acts on U5).
 mh_ug_ids() {
   local l
   printf '%s\n' "${1:-}" | LC_ALL=C awk "$MH_UG_AWK"
+  [ "${2:-}" = nou5 ] && return 0
   l=$(mh_prose_long "${1:-}")
   case "$l" in *$'\n'*$'\n'*) echo U5 ;;
     *) [ -z "$(mh_prose_long_para "${1:-}")" ] || echo U5 ;; esac
@@ -312,6 +314,11 @@ mh_ug_ids() {
 #   YAML header — a `---` block opening on line 1 is skipped through its closing `---`; when it never closes,
 #                every line after line 1 is measured as usual (the header is buffered and replayed at the end).
 #   URLs end before a trailing ) ] . , ; : ! ? so a sentence ending in a link keeps its full stop.
+#   long lines — a line over 4096 bytes is not measured (it ends the paragraph, like a table row): the measure is
+#                advice, and the cap bounds the work per line. Each per-line step is also linear (AOS-437
+#                security fix): URLs (us) and the curly quotations (qs) are stripped by index scans, not by a
+#                regex that rescans to the line end from each start; a lone lead byte inside a curly quotation
+#                (invalid UTF-8) no longer stops it closing.
 IFS= read -r -d '' MH_PROSE_AWK <<'AWK' || true
 function cc(t,   n) { n = length(t); return n - gsub(/[\200-\277]/, "", t) }  # UTF-8 characters in t
 function fs() {  # end the sentence
@@ -320,17 +327,38 @@ function fs() {  # end the sentence
 function fp() {  # end the paragraph
   fs(); if (mode == "para" && pc > lim) print pl "\t" pc
   pc = 0; pl = 0 }
-function tok(t,   e) {  # one whitespace token
+function us(l,   n, C, out, st, i, s, e, x) {  # strip URLs (scheme://tail) in one pass, same matches as the regex
+  n = split(l, C, ""); out = ""; st = 1   # scheme [A-Za-z][A-Za-z0-9+.-]*; the tail stops at ] space tab ( ) < >
+  for (i = 1; i <= n - 2; i++) {          # and drops a trailing . , ; : ! ?
+    if (C[i] != ":" || C[i + 1] != "/" || C[i + 2] != "/") continue
+    s = i; while (s > st && index(USCH, C[s - 1])) s--
+    while (s < i && !index(UAL, C[s])) s++
+    if (s == i) { i += 2; continue }
+    e = i + 3; x = 0
+    while (e <= n && !index(USTOP, C[e])) { if (!index(UPUN, C[e])) x = e; e++ }
+    if (!x) { i += 2; continue }
+    out = out substr(l, st, s - st); st = x + 1; i = x }
+  return out substr(l, st) }
+function qs(l, o, c1, c2,   out, p, a, b, r) {  # each o…closer span (closer c1, or c2 when given, the first after o) → Q
+  out = ""
+  while ((p = index(l, o))) {
+    r = substr(l, p + length(o)); a = index(r, c1); b = (c2 == "") ? 0 : index(r, c2)
+    if (!a || (b && b < a)) a = b
+    if (!a) break
+    out = out substr(l, 1, p - 1) "Q"; l = substr(r, a + length(c1)) }
+  return out l }
+function tok(t,   e, j) {  # one whitespace token
   if (t ~ /[A-Za-z0-9\200-\377]/) {
     if (!sw) sl = LN
     if (!pl) pl = LN
     sw++; if (sw < 4) sc += cc(t) + (sw > 1) }
-  e = t; sub(/[])"'*_]+$/, "", e)
+  for (j = length(t); j > 0 && index("])\"'*_", substr(t, j, 1)); j--) ; e = substr(t, 1, j)
   if (e ~ /[.!?]$/) fs()
   else if (e ~ /(\343\200\202|\357\274\201|\357\274\237)$/) fs() }
 function line(l,   i, n, T) {  # one text line (line number in LN)
   if (l ~ /^[ \t]*(```|~~~)/) { fp(); fence = !fence; return }
   if (fence) return
+  if (length(l) > 4096) { fp(); return }
   if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); return }
   if (l ~ /^[ \t]*>/) { fp(); sub(/^[ \t]*(>[ \t]*)+/, "", l)
     if (l ~ /^\|/) return
@@ -339,16 +367,17 @@ function line(l,   i, n, T) {  # one text line (line number in LN)
   else if (l ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { fp()
     sub(/^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/, "", l) }
   if (index(l, "`")) gsub(/`[^`]*`/, "", l)
-  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^] \t()<>]*[^] \t()<>.,;:!?]/, "", l)
-  if (index(l, "\342\200\236")) gsub(/\342\200\236([^\342]|\342[^\200]|\342\200[^\234\235])*\342\200[\234\235]/, "Q", l)
-  if (index(l, "\342\200\234")) gsub(/\342\200\234([^\342]|\342[^\200]|\342\200[^\235])*\342\200\235/, "Q", l)
-  if (index(l, "\302\253")) gsub(/\302\253([^\302]|\302[^\273])*\302\273/, "Q", l)
+  if (index(l, "://")) l = us(l)
+  if (index(l, "\342\200\236")) l = qs(l, "\342\200\236", "\342\200\234", "\342\200\235")
+  if (index(l, "\342\200\234")) l = qs(l, "\342\200\234", "\342\200\235", "")
+  if (index(l, "\302\253")) l = qs(l, "\302\253", "\302\273", "")
   if (index(l, "\"")) gsub(/"[^"]*"/, "Q", l)
   if (l ~ /\343\200\202|\357\274\201|\357\274\237/) gsub(/\343\200\202|\357\274\201|\357\274\237/, "& ", l)
   n = split(l, T)
   for (i = 1; i <= n; i++) tok(T[i]) }
 BEGIN { if (lim !~ /^[0-9]+$/ || lim + 0 < 1) lim = (mode == "para") ? 5 : 25
-  lim += 0 }
+  lim += 0; UAL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"; USCH = UAL "0123456789+.-"
+  USTOP = "] \t()<>"; UPUN = ".,;:!?" }
 { l = $0; LN = NR
   sub(/\r$/, "", l)
   if (NR == 1 && l == "---") { yh = 1; next }

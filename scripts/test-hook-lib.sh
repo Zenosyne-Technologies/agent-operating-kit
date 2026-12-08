@@ -661,10 +661,38 @@ CURRENT="prose-long-empty"; F mh_prose_long ""; rc 0; eq ""
 F mh_prose_long; rc 0; eq ""
 CURRENT="prose-long-no-final-newline"; F mh_prose_long "$(ws 30)"; rc 0; eq "1${TB}30"
 CURRENT="prose-long-huge-line"
-PL_HUGE=$(awk 'BEGIN { for (i = 0; i < 420000; i++) printf "word " }')   # one 2.1 MB line
-t0=$(date +%s); F mh_prose_long "$PL_HUGE"; t1=$(date +%s); rc 0; eq "1${TB}420000"
+PL_HUGE=$(awk 'BEGIN { for (i = 0; i < 420000; i++) printf "word " }')   # one 2.1 MB line: over the 4096-byte cap
+t0=$(date +%s); F mh_prose_long "$PL_HUGE"; t1=$(date +%s); rc 0; eq ""
 if [ $((t1 - t0)) -lt 5 ]; then ok "finished in $((t1 - t0)) s (< 5 s)"; else bad "took $((t1 - t0)) s"; fi
 unset PL_HUGE
+CURRENT="prose-long-line-cap"   # a line of 4096 bytes is measured, one of 4097 is not (and ends the paragraph)
+PL_CAPB="$(ws 30) "; PL_CAP4096="$PL_CAPB$(printf '%*s' $((4095 - ${#PL_CAPB})) '' | tr ' ' x)."
+F mh_prose_long "$PL_CAP4096"; rc 0; eq "1${TB}31"
+F mh_prose_long "x$PL_CAP4096"; rc 0; eq ""
+F mh_prose_long_para "One. Two. Three.
+x$PL_CAP4096
+Four. Five. Six."; rc 0; eq ""
+
+hd "PL5 mh_prose_long: linear work per line (AOS-437 security fix) — each shape well inside the hook budgets"
+# tmd <fn> <args…> — F, with the wall time in SECS; fast <secs> — SECS under <secs>
+tmd() { local TIMEFORMAT=%R; { time F "$@"; } 2> "$WORK/tm"; SECS=$(tail -n 1 "$WORK/tm"); }
+fast() { awk -v s="$SECS" -v m="$1" 'BEGIN { exit !(s + 0 < m + 0) }'; }
+tcase() { tmd mh_prose_long "$1"; rc 0; if fast 2; then ok "finished in $SECS s (< 2 s)"; else bad "took $SECS s"; fi; }
+# rep <n> <awk string expr> — that string n times (awk: no shell loop, no python)
+rep() { awk -v n="$1" "BEGIN { s = $2; for (i = 0; i < n; i++) printf \"%s\", s }"; }
+PT_URL1="$(rep 60000 '"a"') ://x"                         # 60 KB: one alnum run, then a bare ://
+PT_QOPEN=$(rep 20000 '"\342\200\234"')                    # 20k unmatched “
+PT_QPAIRS=$(rep 20000 '"\342\200\236x\342\200\235"')     # 20k „…” pairs
+PT_URLS=$(rep 120 'sprintf("%4085s ://x\n", "") ' | tr ' ' a | sed 's/a:/ :/')   # 120 lines of 4085 a + " ://x"
+PT_CLOSE=$(rep 120 'sprintf("%4089s", "") "x\n"' | tr ' ' ')')                   # 120 tokens of 4089 ) then x
+PT_QLINES=$(rep 400 'sprintf("%1363s\n", "")' | sed "s/ /$(printf '\342\200\234')/g")   # 400 lines of 1363 unmatched “
+CURRENT="prose-time-url-line"; tcase "$PT_URL1"; eq ""
+CURRENT="prose-time-quote-open"; tcase "$PT_QOPEN"; eq ""
+CURRENT="prose-time-quote-pairs"; tcase "$PT_QPAIRS"; eq ""
+CURRENT="prose-time-url-lines"; tcase "$PT_URLS"; eq "1${TB}240"   # hard-wrapped: one sentence, 2 words a line
+CURRENT="prose-time-closers"; tcase "$PT_CLOSE"; eq "1${TB}120"
+CURRENT="prose-time-quote-lines"; tcase "$PT_QLINES"; eq "1${TB}400"
+CURRENT="prose-quote-first-closer"; F mh_prose_long "$(ws 20) „a” $(ws 10) “b”."; rc 0; eq "1${TB}32"
 
 hd "PP1 mh_prose_long_para: paragraphs over the sentence limit as <first line>TAB<sentences>"
 CURRENT="prose-para-6"; F mh_prose_long_para "$PP_SIX"; rc 0; eq "3${TB}6"
@@ -676,6 +704,8 @@ F mh_prose_long_para ""; rc 0; eq ""
 
 hd "UG2 mh_ug_ids: U5 on three long sentences or a long paragraph (threshold 3, AOS-438 calibration)"
 CURRENT="ug-u5"; F mh_ug_ids "$(ws 30). $(ws 30). $(ws 30)."; rc 0; eq "U5"
+CURRENT="ug-nou5"; F mh_ug_ids "$(ws 30). $(ws 30). $(ws 30)." nou5; rc 0; eq ""
+F mh_ug_ids $'<details>x\n'"$(ws 30). $(ws 30). $(ws 30)." nou5; rc 0; eq "U1"
 F mh_ug_ids "$(ws 30). $(ws 30)."; rc 0; eq ""
 F mh_ug_ids "$(ws 30)."; rc 0; eq ""
 F mh_ug_ids "All done. Nothing folded."; rc 0; eq ""
@@ -880,7 +910,7 @@ mutlib pltable '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); r
 hd "ML47 blank lines, headings and table rows no longer boundaries — prose-long-boundaries must catch it"
 mutlib plskipbd '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); return }' '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) return' f_pl_bound
 hd "ML48 URLs counted — prose-long-skips must catch it"
-mutlib plurl '  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^] \t()<>]*[^] \t()<>.,;:!?]/, "", l)' '  l = l' f_pl_skips
+mutlib plurl '  if (index(l, "://")) l = us(l)' '  l = l' f_pl_skips
 hd "ML49 a table row inside a callout measured — prose-long-skips must catch it"
 mutlib plcotable '    if (l ~ /^\|/) return' '    l = l' f_pl_skips
 hd "ML50 a callout's list marker kept, so its label counts — prose-long-callout must catch it"
@@ -902,15 +932,15 @@ mutlib plend '  if (e ~ /[.!?]$/) fs()' '  if (0) fs()' f_pl_de
 hd "ML58 。！？ no longer end a sentence — prose-long-fullwidth-enders must catch it"
 mutlib plendfw '  else if (e ~ /(\343\200\202|\357\274\201|\357\274\237)$/) fs() }' '  else if (0) fs() }' f_pl_fw
 hd "ML59 a closing ) or ** after the full stop hides it — prose-long-closer must catch it"
-mutlib plcloser "  e = t; sub(/[])\"'*_]+\$/, \"\", e)" '  e = t' f_pl_closer
+mutlib plcloser "  for (j = length(t); j > 0 && index(\"])\\\"'*_\", substr(t, j, 1)); j--) ; e = substr(t, 1, j)" '  e = t' f_pl_closer
 hd "ML60 punctuation-only tokens counted as words — prose-long-punct-not-word must catch it"
 mutlib plword '  if (t ~ /[A-Za-z0-9\200-\377]/) {' '  if (1) {' f_pl_punct
 hd "ML61 a „…“ quotation counted word by word — prose-long-quote-one-word must catch it"
-mutlib plqde '  if (index(l, "\342\200\236")) gsub(/\342\200\236([^\342]|\342[^\200]|\342\200[^\234\235])*\342\200[\234\235]/, "Q", l)' '  l = l' f_pl_quote
+mutlib plqde '  if (index(l, "\342\200\236")) l = qs(l, "\342\200\236", "\342\200\234", "\342\200\235")' '  l = l' f_pl_quote
 hd "ML62 a “…” quotation counted word by word — prose-long-quote-one-word must catch it"
-mutlib plqen '  if (index(l, "\342\200\234")) gsub(/\342\200\234([^\342]|\342[^\200]|\342\200[^\235])*\342\200\235/, "Q", l)' '  l = l' f_pl_quote
+mutlib plqen '  if (index(l, "\342\200\234")) l = qs(l, "\342\200\234", "\342\200\235", "")' '  l = l' f_pl_quote
 hd "ML63 a «…» quotation counted word by word — prose-long-quote-one-word must catch it"
-mutlib plqfr '  if (index(l, "\302\253")) gsub(/\302\253([^\302]|\302[^\273])*\302\273/, "Q", l)' '  l = l' f_pl_quote
+mutlib plqfr '  if (index(l, "\302\253")) l = qs(l, "\302\253", "\302\273", "")' '  l = l' f_pl_quote
 hd "ML64 a \"…\" quotation counted word by word — prose-long-quote-one-word must catch it"
 mutlib plqascii '  if (index(l, "\"")) gsub(/"[^"]*"/, "Q", l)' '  l = l' f_pl_quote
 hd "ML65 no-space sentences (CJK) counted — prose-para-cjk-skipped must catch it"
@@ -933,9 +963,9 @@ f_pl_jpmix()   { F mh_prose_long "$PL_JPMIX"; }
 f_pl_yaml()    { F mh_prose_long "$PL_YAML"; }
 f_pl_yopen()   { F mh_prose_long "$PL_YAML_OPEN"; }
 hd "ML72 a URL swallows the full stop and the link's ) — prose-long-url-end must catch it"
-mutlib plurlend '  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^] \t()<>]*[^] \t()<>.,;:!?]/, "", l)' '  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^ \t]*/, "", l)' f_pl_url
+mutlib plurlend '    while (e <= n && !index(USTOP, C[e])) { if (!index(UPUN, C[e])) x = e; e++ }' '    while (e <= n && !index(USTOP, C[e])) { x = e; e++ }' f_pl_url
 hd "ML73 „…” (Hungarian, Polish) no longer closes — prose-long-quote-one-word must catch it"
-mutlib plqhu '  if (index(l, "\342\200\236")) gsub(/\342\200\236([^\342]|\342[^\200]|\342\200[^\234\235])*\342\200[\234\235]/, "Q", l)' '  if (index(l, "\342\200\236")) gsub(/\342\200\236([^\342]|\342[^\200]|\342\200[^\234])*\342\200\234/, "Q", l)' f_pl_quote
+mutlib plqhu '  if (index(l, "\342\200\236")) l = qs(l, "\342\200\236", "\342\200\234", "\342\200\235")' '  if (index(l, "\342\200\236")) l = qs(l, "\342\200\236", "\342\200\234", "")' f_pl_quote
 hd "ML74 。！？ inside a token no longer end a sentence — prose-long-cjk-inner-enders must catch it"
 mutlib pljpsplit '  if (l ~ /\343\200\202|\357\274\201|\357\274\237/) gsub(/\343\200\202|\357\274\201|\357\274\237/, "& ", l)' '  l = l' f_pl_jpmix
 hd "ML75 the YAML header measured — prose-long-yaml-header must catch it"
@@ -944,5 +974,25 @@ hd "ML76 the YAML header never closes, so it is replayed — prose-long-yaml-hea
 mutlib plyclose '  if (yh) { if (l == "---") { yh = 0; split("", H) } else H[NR] = l; next }' '  if (yh) { H[NR] = l; next }' f_pl_yaml
 hd "ML77 an unclosed header swallows the text — prose-long-yaml-unclosed must catch it"
 mutlib plyopen 'END { if (yh) for (LN = 2; LN <= NR; LN++) line(H[LN])' 'END { if (0) for (LN = 2; LN <= NR; LN++) line(H[LN])' f_pl_yopen
+# security fix (AOS-437): linear per-line work, the 4096-byte line cap, U5 skipped on request
+f_t_urls()  { tmd mh_prose_long "$PT_URLS"; if fast 1; then OUT=fast; else OUT=slow; fi; RC=0; }
+f_t_close() { tmd mh_prose_long "$PT_CLOSE"; if fast 1; then OUT=fast; else OUT=slow; fi; RC=0; }
+f_t_qopen() { tmd mh_prose_long "$PT_QLINES"; if fast 1; then OUT=fast; else OUT=slow; fi; RC=0; }
+f_pl_cap()  { F mh_prose_long "x$PL_CAP4096"; }
+f_pl_qmin() { F mh_prose_long "$(ws 20) „a” $(ws 10) “b”."; }
+f_ug_nou5() { F mh_ug_ids "$(ws 30). $(ws 30). $(ws 30)." nou5; }
+hd "ML78 the URL strip back to the rescanning regex — prose-time-url-lines must catch it (slow)"
+mutlib plurllin '  if (index(l, "://")) l = us(l)' '  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^] \t()<>]*[^] \t()<>.,;:!?]/, "", l)' f_t_urls
+hd "ML79 the closer strip back to the rescanning regex — prose-time-closers must catch it (slow)"
+mutlib plcloselin "  for (j = length(t); j > 0 && index(\"])\\\"'*_\", substr(t, j, 1)); j--) ; e = substr(t, 1, j)" "  e = t; sub(/[])\"'*_]+\$/, \"\", e)" f_t_close
+hd "ML80 the “…” strip back to the rescanning regex — prose-time-quote-lines must catch it (slow)"
+mutlib plqlin '  if (index(l, "\342\200\234")) l = qs(l, "\342\200\234", "\342\200\235", "")' '  if (index(l, "\342\200\234")) gsub(/\342\200\234([^\342]|\342[^\200]|\342\200[^\235])*\342\200\235/, "Q", l)' f_t_qopen
+hd "ML81 a line over 4096 bytes measured — prose-long-line-cap must catch it"
+mutlib plcap '  if (length(l) > 4096) { fp(); return }' '  l = l' f_pl_cap
+hd "ML82 a quotation closed at the later of its two closers — prose-quote-first-closer must catch it"
+mutlib plqmin '    if (!a || (b && b < a)) a = b' '    if (!a) a = b' f_pl_qmin
+hd "ML83 nou5 ignored, U5 computed anyway — ug-nou5 must catch it"
+mutlib ugnou5 '  [ "${2:-}" = nou5 ] && return 0' '  :' f_ug_nou5
+
 printf '\n----\ntest-hook-lib: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]
