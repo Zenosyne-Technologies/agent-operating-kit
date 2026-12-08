@@ -697,8 +697,11 @@ mh_mode() {
 
 # mh_docs_loc <frontmatter> — the docs estate root from `docs_location` (AOS-445): the value when it is a
 # bare repo-relative directory (only [A-Za-z0-9._/@+-], no leading `-` or `/`, no trailing `/`, no `//`, no `.` or
-# `..` segment), else `.docs`. Printed with no trailing newline, like mh_mode. Callers join it as `<value>/<rest>`;
-# the form rule is what keeps that join from ever giving `docs//x` or a path outside the repo.
+# `..` segment, and a first segment that is not `.marvin`, `.claude` or `.git` in any letter case — Marvin's own
+# machinery, agent config and git internals are never the docs estate), else `.docs`. Printed with no trailing
+# newline, like mh_mode. Callers join it as `<value>/<rest>`; the form rule is what keeps that join from ever
+# giving `docs//x` or a path outside the repo, and the reserved-root rule keeps `<docs>/information/` from landing
+# inside an area the persona scope exempts (`.marvin/runs`, `.marvin/reports`).
 mh_docs_loc() {
   local v
   v=$(mh_fm_value "${1:-}" docs_location)
@@ -706,6 +709,7 @@ mh_docs_loc() {
     ''|-*|/*|*/|*//*|.|./*|*/.|*/./*|..|../*|*/..|*/../*) v=.docs ;;
     *) LC_ALL=C grep -Eqx '[A-Za-z0-9._/@+-]+' <<<"$v" || v=.docs ;;
   esac
+  case "$(printf '%s' "${v%%/*}" | LC_ALL=C tr 'A-Z' 'a-z')" in .marvin|.claude|.git) v=.docs ;; esac   # reserved roots
   printf '%s' "$v"
 }
 

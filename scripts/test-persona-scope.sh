@@ -167,6 +167,14 @@ deny 2 Write documentation/kit/information/x.md "$DV" "$PN" "$PN"
 PR2="$WORK/pr2"; mkproj "$PR2" $'persona_scope: block\ndocs_location: -docs'
 allow Write .docs/researches/r.md "$RS" "$PR2" "$PR2"
 deny 1 Write -docs/researches/r.md "$RS" "$PR2" "$PR2"
+# a reserved first segment (.marvin, .claude, .git, any case) is refused → .docs: the protection is as before (AOS-445)
+PRV="$WORK/prv"; mkproj "$PRV" $'persona_scope: block\ndocs_location: .marvin/runs'
+allow Write .docs/researches/r.md "$RS" "$PRV" "$PRV"
+deny 2 Write .docs/information/x.md "$DV" "$PRV" "$PRV"
+deny 2 Bash 'tee -a .docs/information/rules.md' "$DV" "$PRV" "$PRV"
+PRC="$WORK/prc"; mkproj "$PRC" $'persona_scope: block\ndocs_location: .Marvin/Reports'
+allow Write .docs/researches/r.md "$RS" "$PRC" "$PRC"
+deny 2 Write .docs/information/x.md "$DV" "$PRC" "$PRC"
 
 hd "scope: rule2 product agents dir allowed"
 for f in agents/foo.md src/agents/x.ts skills/a/SKILL.md; do allow Write "$f" "$DV"; done
@@ -1511,6 +1519,7 @@ mutation researches '        "$PS_DL"/researches|"$PS_DL"/researches/*) [ "$rs" 
 mutation docsloc-researches 'PS_DL=$(mh_docs_loc "$(mh_frontmatter "$root" 2>/dev/null)" | LC_ALL=C tr '"'"'A-Z'"'"' '"'"'a-z'"'"')' 'PS_DL=.docs' silent Write docs/researches/x.md "$RS" "$WORK/pd" "$WORK/pd"
 mutation docsloc-info '  case "$1" in "$PS_DL"/information|"$PS_DL"/information/*) return 0 ;; esac   # docs_location'"'"'s information/ (AOS-445)' '' "$DENY" Write docs/information/x.md "$DV" "$WORK/pd" "$WORK/pd"
 mutation docsloc-infotext '    *"$PS_DL"/information*) return 0 ;;   # docs_location'"'"'s information/ (AOS-445)' '' "$DENY" Bash 'tee -a $X/docs/information/rules.md' "$DV" "$WORK/pd" "$WORK/pd"
+libmut docsloc-reserved "  case \"\$(printf '%s' \"\${v%%/*}\" | LC_ALL=C tr 'A-Z' 'a-z')\" in .marvin|.claude|.git) v=.docs ;; esac   # reserved roots" '  :' silent Write .docs/researches/r.md "$RS" "$WORK/prv" "$WORK/prv"
 mutation exempt '  case "$1" in .marvin/runs|.marvin/runs/*|.marvin/reports|.marvin/reports/*) return 1 ;; esac' '  :' silent Write .marvin/reports/2026-12-01-stats.json "$DV"
 mutation worktree '        case "$r" in .claude/worktrees/?*/*) r=${r#.claude/worktrees/*/} ;; .claude/worktrees/?*) r=. ;; esac' '        :' silent Write "$WT/src/a.ts" "$DV"
 mutation dotdot "    case \"\$part\" in ''|.) ;; ..) [ \"\$n\" -gt 0 ] && n=\$((n - 1)) ;; *) st[\$n]=\$part; n=\$((n + 1)) ;; esac" "    case \"\$part\" in ''|.) ;; *) st[\$n]=\$part; n=\$((n + 1)) ;; esac" "$DENY" Write nosuch/../CLAUDE.md "$DV"

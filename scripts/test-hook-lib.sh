@@ -230,6 +230,18 @@ docsloc $'docs_location: d\u00e9cs'; rc 0; eq ".docs"
 docsloc $'docs_location: dócs'; rc 0; eq ".docs"
 CURRENT="docs-loc-no-newline"; OUT=$( ( . "$LIBUSE"; mh_docs_loc $'docs_location: docs'; echo "|end" ) 2>&1); eq "docs|end"
 CURRENT="docs-loc-dots-in-name"; docsloc $'docs_location: .docs'; rc 0; eq ".docs"
+CURRENT="docs-loc-reserved-marvin"; docsloc $'docs_location: .marvin'; rc 0; eq ".docs"
+docsloc $'docs_location: .marvin/runs'; rc 0; eq ".docs"
+docsloc $'docs_location: .marvin/reports'; rc 0; eq ".docs"
+CURRENT="docs-loc-reserved-case"; docsloc $'docs_location: .Marvin/Runs'; rc 0; eq ".docs"
+docsloc $'docs_location: .GIT'; rc 0; eq ".docs"
+CURRENT="docs-loc-reserved-claude"; docsloc $'docs_location: .claude'; rc 0; eq ".docs"
+docsloc $'docs_location: .claude/x'; rc 0; eq ".docs"
+CURRENT="docs-loc-reserved-git"; docsloc $'docs_location: .git'; rc 0; eq ".docs"
+docsloc $'docs_location: .git/docs'; rc 0; eq ".docs"
+CURRENT="docs-loc-reserved-not-prefix"; docsloc $'docs_location: .marvinx'; rc 0; eq ".marvinx"
+docsloc $'docs_location: docs/.marvin'; rc 0; eq "docs/.marvin"
+docsloc $'docs_location: .github/docs'; rc 0; eq ".github/docs"
 docsloc $'docs_location: my..docs'; rc 0; eq "my..docs"
 
 hd "L9b mh_is_key: a ticket key or exactly adhoc"
@@ -883,6 +895,11 @@ hd "ML39b mh_docs_loc lets a leading dash through — docs-loc-leading-dash must
 mutlib dldash "    ''|-*|/*|*/|*//*|.|./*|*/.|*/./*|..|../*|*/..|*/../*) v=.docs ;;" "    ''|/*|*/|*//*|.|./*|*/.|*/./*|..|../*|*/..|*/../*) v=.docs ;;" f_dl_dash
 hd "ML39c mh_docs_loc lets a . segment through — docs-loc-dot-segment must catch it"
 mutlib dldot "    ''|-*|/*|*/|*//*|.|./*|*/.|*/./*|..|../*|*/..|*/../*) v=.docs ;;" "    ''|-*|/*|*/|*//*|..|../*|*/..|*/../*) v=.docs ;;" f_dl_dot
+f_dl_rsv()  { docsloc $'docs_location: .Marvin/Runs'; }
+hd "ML40b mh_docs_loc accepts a reserved first segment — docs-loc-reserved-case must catch it"
+mutlib dlrsv "  case \"\$(printf '%s' \"\${v%%/*}\" | LC_ALL=C tr 'A-Z' 'a-z')\" in .marvin|.claude|.git) v=.docs ;; esac   # reserved roots" '  :' f_dl_rsv
+hd "ML40c mh_docs_loc reserved check case-sensitive — docs-loc-reserved-case must catch it"
+mutlib dlrsvcase "  case \"\$(printf '%s' \"\${v%%/*}\" | LC_ALL=C tr 'A-Z' 'a-z')\" in .marvin|.claude|.git) v=.docs ;; esac   # reserved roots" '  case "${v%%/*}" in .marvin|.claude|.git) v=.docs ;; esac' f_dl_rsv
 hd "ML40 mh_docs_loc skips the character rule — docs-loc-bad-chars must catch it"
 mutlib dlchars "    *) LC_ALL=C grep -Eqx '[A-Za-z0-9._/@+-]+' <<<\"\$v\" || v=.docs ;;" "    *) : ;;" f_dl_chars
 
