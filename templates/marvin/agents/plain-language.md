@@ -51,7 +51,7 @@ Never translate. Plain language works in the language the text already has.
 
 A hook measures drift. It only advises: it never blocks work and never fails a check.
 
-- Update gate check U5 counts sentences over 25 words in a chat reply. It trips on two or more of them, or on any paragraph over 5 sentences.
+- Update gate check U5 counts sentences over 25 words in a chat reply. It trips on three or more of them, or on any paragraph over 5 sentences.
 - The prose lint counts the same in the text of one write to a page under `{{DOCS_LOCATION}}/handbooks/`. It names the file and line, never the sentence.
 - Both skip code fences, inline code, table rows, URLs, headings and a leading header block. Both also skip a long sentence in a script without spaces, such as Chinese, because they cannot count it.
 - The 20-word step limit is a rule only. No hook measures it.
