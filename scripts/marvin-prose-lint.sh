@@ -3,9 +3,11 @@
 # Acts only on a Markdown page under <docs_location>/handbooks/ (docs_location via mh_docs_loc, default .docs)
 # whose project root — the part of the path before that — is a Marvin project with plain_language not off.
 # A sub-agent worktree is its own root, and sub-agent writes are advised too (the documenter is the usual writer).
-# Measures ONLY the text this write added: Write the whole content (base line 1); Edit each new_string, MultiEdit
-# each edits.<i>.new_string (i < 64), placed at the first file line holding the text's first non-blank line
-# (grep -F), `?` when none does. Long sentences (mh_prose_long, 25 words) and long paragraphs (mh_prose_long_para,
+# Reports ONLY the text this write added: Write measures the whole content (it is the whole file). Edit (new_string)
+# and MultiEdit (edits.<i>.new_string, i < 64) place each new text at the first file line holding its first non-blank
+# line (grep -F); the FILE is then measured once, in its own context (fences, its real YAML header), and only
+# findings inside a placed text's line range are kept, at their file line. A text found nowhere is measured alone
+# and reported at line `?`. No shell loop runs per text line (a 500k-line new_string stays inside the timeout). Long sentences (mh_prose_long, 25 words) and long paragraphs (mh_prose_long_para,
 # 5 sentences) become `<rel>:<line> — <n> words` / `<rel>:<line> — <n> sentences in one paragraph`, <rel> being
 # <docs_location>/handbooks/… or `this page` when it fails the path charset. On any finding: one
 # hookSpecificOutput.additionalContext (the model-facing PostToolUse field) — a constant lead line, up to 10
@@ -36,59 +38,63 @@ sz=$(wc -c < "$p" 2>/dev/null) || exit 0
 case "$rel" in *[!A-Za-z0-9._/@+-]*|*/../*|*/..) rel="this page" ;; esac   # GUARD:rel
 
 CAP=10   # GUARD:cap
-FOUND=""; NF=0; WS=$' \t\r'
-add() { NF=$((NF + 1)); [ "$NF" -le "$CAP" ] && FOUND="$FOUND\\n$1"; return 0; }
 
-# measure <text> <base line> <offset> — file line of text line n is base + n - offset; base `?` stays `?`
-measure() {
-  local ln n at
-  while IFS='	' read -r ln n; do
-    [ -n "$ln" ] || continue
-    if [ "$2" = '?' ]; then at='?'; else at=$(($2 + ln - $3)); fi
-    add "$rel:$at — $n words"
-  done <<EOF
-$(mh_prose_long "$1")
-EOF
-  while IFS='	' read -r ln n; do
-    [ -n "$ln" ] || continue
-    if [ "$2" = '?' ]; then at='?'; else at=$(($2 + ln - $3)); fi
-    add "$rel:$at — $n sentences in one paragraph"
-  done <<EOF
-$(mh_prose_long_para "$1")
-EOF
+# fmt <unit> <ranges> — "<line>\t<n>" findings on stdin to "<rel>:<line> — <n> <unit>". <ranges> is `?` (report
+# line ?), `all` (keep every line) or "s1 e1 s2 e2 …" (keep a finding whose line falls in one of those ranges)
+fmt() {
+  awk -F'\t' -v rel="$rel" -v u="$1" -v r="$2" 'BEGIN { nr = split(r, R, " ") }
+    $1 != "" { at = $1
+      if (r == "?") at = "?"
+      else if (r != "all") { keep = 0
+        for (i = 1; i < nr; i += 2) if ($1 + 0 >= R[i] + 0 && $1 + 0 <= R[i + 1] + 0) keep = 1
+        if (!keep) next   # GUARD:range
+      }
+      print rel ":" at " — " $2 " " u }'
 }
+# findings <text> <ranges> — the long sentences, then the long paragraphs, of <text>
+findings() { mh_prose_long "$1" | fmt words "$2"; mh_prose_long_para "$1" | fmt "sentences in one paragraph" "$2"; }
 
-# placed <text> — measure an Edit's new text at the file line where its first non-blank line now sits
-placed() {
-  local t=$1 k=0 first="" l base
-  while IFS= read -r l || [ -n "$l" ]; do
-    k=$((k + 1))
-    case "$l" in *[!"$WS"]*) first=$l; break ;; esac
-  done <<EOF
-$t
-EOF
-  [ -n "$first" ] || return 0
+ALL=""; RANGES=""; LASTT=""; LASTS=1
+# place <text> — add the file line range an Edit's new text now fills to RANGES, or its own findings at line `?`
+place() {
+  local t=$1 kn k n first base
+  kn=$(printf '%s\n' "$t" | awk '!k && /[^ \t\r]/ { k = NR } END { print k + 0, NR }')
+  k=${kn% *}; n=${kn#* }
+  [ "$k" -gt 0 ] 2>/dev/null || return 0
+  first=$(printf '%s\n' "$t" | sed -n "${k}p")
   base=$(grep -nF -m 1 -e "$first" -- "$p" 2>/dev/null); base=${base%%:*}   # GUARD:lookup
   case "$base" in ''|*[!0-9]*) base="" ;; esac
   [ -n "$base" ] || base='?'   # GUARD:unmatched
-  measure "$t" "$base" "$k"
+  if [ "$base" = '?' ]; then ALL="$ALL$(findings "$t" '?')
+"; return 0; fi
+  LASTT=$t; LASTS=$((base - k + 1))
+  RANGES="$RANGES $((base - k + 1)) $((base - k + n))"
 }
 
 if [ "$tool" = Write ]; then
   t=$(printf '%s' "$MH_IN" | mh_get tool_input.content) || exit 0
-  measure "$t" 1 1
-elif [ "$tool" = MultiEdit ]; then
-  i=0
-  while [ "$i" -lt 64 ] && t=$(printf '%s' "$MH_IN" | mh_get "tool_input.edits.$i.new_string"); do
-    placed "$t"; i=$((i + 1))
-  done
+  ALL=$(findings "$t" all)
 else
-  t=$(printf '%s' "$MH_IN" | mh_get tool_input.new_string) || exit 0
-  placed "$t"
+  if [ "$tool" = MultiEdit ]; then
+    i=0
+    while [ "$i" -lt 64 ] && t=$(printf '%s' "$MH_IN" | mh_get "tool_input.edits.$i.new_string"); do
+      place "$t"; i=$((i + 1))
+    done
+  else
+    t=$(printf '%s' "$MH_IN" | mh_get tool_input.new_string) || exit 0
+    place "$t"
+  fi
+  if [ -n "$RANGES" ]; then
+    src=$(cat -- "$p" 2>/dev/null)   # GUARD:filectx
+    ALL="$(findings "$src" "${RANGES# }")
+$ALL"
+  fi
 fi
 
-[ "$NF" -gt 0 ] || exit 0
-[ "$NF" -gt "$CAP" ] && FOUND="$FOUND\\n(+$((NF - CAP)) more)"
+# the first CAP findings, then `(+<k> more)`, joined as JSON \n escapes (one awk pass, no loop per finding)
+FOUND=$(printf '%s\n' "$ALL" | awk -v cap="$CAP" 'NF { n++; if (n <= cap) s = s "\\n" $0 }
+  END { if (n > cap) s = s "\\n(+" (n - cap) " more)"; printf "%s", s }')
+[ -n "$FOUND" ] || exit 0
 printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"%s%s"}}\n' \
   'Marvin plain-language check (.marvin/agents/plain-language.md): the text you just wrote has long sentences or paragraphs. Split what you can; list the rest as note lines in your run report, never as a FAIL.' \
   "$FOUND"

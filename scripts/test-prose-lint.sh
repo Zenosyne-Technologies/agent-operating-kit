@@ -88,6 +88,16 @@ c_docs_location_custom() { local f="$PD/documentation/handbooks/user/g.md" g="$P
   run "$PD" "$(write_in "$f" "$L30")"; rc0 && json_ok && has 'documentation/handbooks/user/g.md:1 — 30 words'; }
 c_edit_line_from_file() { cp "$EDF" "$PG"; run "$P" "$(edit_in "$PG" "$(printf 'Unique lead sentence.\n%s' "$L30")")"
   rc0 && json_ok && has '.docs/handbooks/user/guide.md:41 — 30 words' && [ "$(nfind)" = 1 ]; }
+c_edit_in_fence_silent() { local code="" i   # an Edit of code lines inside a fence: measured in the file's context
+  for i in $(seq 1 12); do code="${code}echo one two three four five
+"; done
+  printf '# Guide\n\n```bash\n%s```\n\nShort tail.\n' "$code" > "$PG"
+  run "$P" "$(edit_in "$PG" "${code%
+}")"; rc0 && empty; }
+c_edit_hr_led_flagged() { local t   # a new_string led by a `---` rule is no YAML header inside the file
+  printf '# Guide\n\nIntro line.\n\n---\n\n%s\n\nTail.\n' "$L30" > "$PG"
+  t=$(printf -- '---\n\n%s' "$L30"); run "$P" "$(edit_in "$PG" "$t")"
+  rc0 && json_ok && has '.docs/handbooks/user/guide.md:7 — 30 words' && [ "$(nfind)" = 1 ]; }
 c_edit_unmatched_line_q() { cp "$EDF" "$PG"; run "$P" "$(edit_in "$PG" "$(printf 'Nowhere lead.\n%s' "$L30")")"
   rc0 && json_ok && has '.docs/handbooks/user/guide.md:? — 30 words'; }
 c_multiedit_two_edits() { cp "$EDF" "$PG"
@@ -131,7 +141,7 @@ export WINROOT="$WORK"; WP="$WORK/winbin:$PATH"
 
 CASES="write_30_flagged write_20_silent skips_code_table_url_quote cjk_skipped para_6_flagged non_handbook_md_silent
   php_silent non_marvin_silent plain_off_silent docs_location_custom edit_line_from_file edit_unmatched_line_q
-  multiedit_two_edits documenter_write_flagged windows_path crlf_content_same_count json_valid_no_echo
+  multiedit_two_edits edit_in_fence_silent edit_hr_led_flagged documenter_write_flagged windows_path crlf_content_same_count json_valid_no_echo
   cap_10_plus_more over_1mb_silent missing_file_silent bad_json_exit_0 other_tool_silent odd_path_this_page"
 
 [ -f "$HOOK" ] || { hd "hook present"; bad "missing: $HOOK"; }
@@ -153,10 +163,12 @@ mutate() {
   M="$m" R="$r" awk 'index($0, ENVIRON["M"]) { print ENVIRON["R"]; next } { print }' "$src" > "$dst"
   H="$HOOK"; "c_$c" || { bad "mutation $name: unmutated case $c fails"; return; }
   H="$d/marvin-prose-lint.sh"
-  if "c_$c"; then bad "mutation survived: $name ($c still passes)"; else ok "mutation caught: $name ($c)"; fi
+  if "c_$c"; then bad "mutation survived: $name ($c still passes)"
+  elif printf '%s' "$OUT" | grep -Eq 'syntax error|command not found|unexpected (EOF|token)'; then bad "mutation $name: mutant crashed — harness is stale"
+  else ok "mutation caught: $name ($c)"; fi
   H="$HOOK"
 }
-MUTATIONS="tool md marvin plain docsloc winpath exists size lookup unmatched cap rel"
+MUTATIONS="tool md marvin plain docsloc winpath exists size lookup unmatched range filectx cap rel"
 if [ -f "$HOOK" ]; then
   hd "M tool filter reverted";            mutate tool    '# GUARD:tool'    ':'                       other_tool_silent
   hd "M .md filter reverted";             mutate md      '# GUARD:md'      ':'                       php_silent
@@ -168,6 +180,8 @@ if [ -f "$HOOK" ]; then
   hd "M 1 MB cap reverted";               mutate size    '# GUARD:size'    ':'                       over_1mb_silent
   hd "M Edit line lookup dropped";        mutate lookup  '# GUARD:lookup'  'base=1'                  edit_line_from_file
   hd "M unmatched Edit reported as 1";    mutate unmatched '# GUARD:unmatched' '[ -n "$base" ] || base=1' edit_unmatched_line_q
+  hd "M Edit range filter dropped";      mutate range   '# GUARD:range'   '        keep = 1'       edit_line_from_file
+  hd "M Edit text measured alone";        mutate filectx '# GUARD:filectx' 'src=$(i=1; while [ "$i" -lt "$LASTS" ]; do echo; i=$((i + 1)); done; echo "$LASTT")' edit_in_fence_silent
   hd "M finding cap raised";              mutate cap     '# GUARD:cap'     'CAP=1000'                cap_10_plus_more
   hd "M path charset check reverted";     mutate rel     '# GUARD:rel'     ':'                       odd_path_this_page
   hd "M sub-agent writes skipped";        mutate subagent 'mh_read_stdin || exit 0' 'mh_read_stdin || exit 0; mh_is_subagent_call && exit 0' documenter_write_flagged
