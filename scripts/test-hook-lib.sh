@@ -61,6 +61,16 @@ hd "J8 members lists the scalar members of an object"
 J '{"enabledPlugins":{"a@m":true,"b@m":false,"c@m":{"x":1}},"other":1}' members enabledPlugins; rc 0
 eq "$(printf 'a@m\ttrue\nb@m\tfalse')"
 
+hd "J8b mh_each: one key from each element object, NUL-terminated, until one lacks it, at most 64 (AOS-439)"
+EA=(); each() { EA=(); while IFS= read -r -d '' x; do EA+=("$x"); done < <(printf '%s' "$1" | ( . "$LIBUSE"; mh_each "$2" "$3" )); OUT="${#EA[@]}:${EA[*]:-}"; }
+CURRENT="each-basic"; each '{"t":{"e":[{"o":"a","n":"x\ny"},{"n":"z\u00e9","o":"q"},{"o":"b"},{"n":"never"}]}}' t.e n; eq "2:x${NL:-$'\n'}y zé"
+CURRENT="each-empty"; each '{"t":{"e":[]}}' t.e n; eq "0:"
+each '{"t":{}}' t.e n; eq "0:"
+each '{"t":{"e":{"n":"x"}}}' t.e n; eq "0:"
+CURRENT="each-cap-64"; EJ=$(awk 'BEGIN { printf "{\"e\":["; for (i = 0; i < 70; i++) printf "%s{\"n\":\"%d\"}", (i ? "," : ""), i; print "]}" }')
+each "$EJ" e n; eq "64:$(echo $(seq 0 63))"
+CURRENT="each-first-key-wins"; each '{"e":[{"n":"a","n":"b"},{"n":{"x":1}},{"n":"c"}]}' e n; eq "1:a"
+
 hd "J9 a 1 MiB string decodes in one pass, in under 10 s"
 big=$(awk 'BEGIN { printf "{\"m\": \""; for (i = 0; i < 350000; i++) printf "ab\\n"; print "\"}" }')   # no python dependency
 SECONDS=0; J "$big" get m; t=$SECONDS; rc 0
@@ -981,6 +991,12 @@ f_t_qopen() { tmd mh_prose_long "$PT_QLINES"; if fast 1; then OUT=fast; else OUT
 f_pl_cap()  { F mh_prose_long "x$PL_CAP4096"; }
 f_pl_qmin() { F mh_prose_long "$(ws 20) „a” $(ws 10) “b”."; }
 f_ug_nou5() { F mh_ug_ids "$(ws 30). $(ws 30). $(ws 30)." nou5; }
+f_each_cap() { each "$EJ" e n; RC=0; }
+f_each_stop() { each '{"t":{"e":[{"o":"a","n":"x"},{"o":"b"},{"n":"never"}]}}' t.e n; RC=0; }
+hd "ML84 mh_each past 64 elements — each-cap-64 must catch it"
+mutlib eachcap '    for (i = 0; i < 64 && ch(pos) == "{" && eobj(d + 1); i++) { ws(); c = ch(pos); pos++; if (c != ",") exit 0; ws() }' '    for (i = 0; i < 1000 && ch(pos) == "{" && eobj(d + 1); i++) { ws(); c = ch(pos); pos++; if (c != ",") exit 0; ws() }' f_each_cap
+hd "ML85 mh_each goes on past an element without the key — each-basic must catch it"
+mutlib eachstop '    for (i = 0; i < 64 && ch(pos) == "{" && eobj(d + 1); i++) { ws(); c = ch(pos); pos++; if (c != ",") exit 0; ws() }' '    for (i = 0; i < 64 && ch(pos) == "{"; i++) { eobj(d + 1); ws(); c = ch(pos); pos++; if (c != ",") exit 0; ws() }' f_each_stop
 hd "ML78 the URL strip back to the rescanning regex — prose-time-url-lines must catch it (slow)"
 mutlib plurllin '  if (index(l, "://")) l = us(l)' '  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^] \t()<>]*[^] \t()<>.,;:!?]/, "", l)' f_t_urls
 hd "ML79 the closer strip back to the rescanning regex — prose-time-closers must catch it (slow)"

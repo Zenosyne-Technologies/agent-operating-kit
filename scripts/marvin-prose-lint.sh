@@ -2,9 +2,12 @@
 # marvin-prose-lint.sh — PostToolUse (Write|Edit|MultiEdit) plain-language advisory on handbook writes (AOS-439).
 # Acts only on a Markdown page under <docs_location>/handbooks/ (docs_location via mh_docs_loc, default .docs)
 # whose project root — the part of the path before that — is a Marvin project with plain_language not off.
+# Both settings come from that project's PROJECT-INFO. The circle (docs_location is needed to find the root) is
+# broken in two steps: the session root's docs_location only proposes the root; the root's own docs_location must
+# then be the same value, else silence (the page is not in that project's handbooks).
 # A sub-agent worktree is its own root, and sub-agent writes are advised too (the documenter is the usual writer).
 # Reports ONLY the text this write added: Write measures the whole content (it is the whole file). Edit (new_string)
-# and MultiEdit (edits.<i>.new_string, i < 64) place each new text at the first file line holding its first non-blank
+# and MultiEdit (edits.<i>.new_string, i < 64, all read in one JSON pass by mh_each) place each new text at the first file line holding its first non-blank
 # line (grep -F); the FILE is then measured once, in its own context (fences, its real YAML header), and only
 # findings inside a placed text's line range are kept, at their file line. A text found nowhere is measured alone
 # and reported at line `?`. No shell loop runs per text line (a 500k-line new_string stays inside the timeout). Long sentences (mh_prose_long, 25 words) and long paragraphs (mh_prose_long_para,
@@ -22,7 +25,7 @@ case "$tool" in Write|Edit|MultiEdit) ;; *) exit 0 ;; esac   # GUARD:tool
 fp=$(printf '%s' "$MH_IN" | mh_get tool_input.file_path) || exit 0
 case "$fp" in *.[mM][dD]) ;; *) exit 0 ;; esac   # GUARD:md
 fm=$(mh_frontmatter "$(mh_root)") || fm=""
-docs=$(mh_docs_loc "$fm")   # GUARD:docsloc
+docs=$(mh_docs_loc "$fm")   # GUARD:docsloc — the session root's value: it only proposes the project root
 p=$(mh_path "$fp") || exit 0   # GUARD:winpath
 # in scope: a page below /<docs>/handbooks/. No GUARD marker: an out-of-scope path's root below is the file itself,
 # which mh_is_marvin always refuses, so reverting this line alone is an equivalent mutant (the suite pins the behaviour).
@@ -31,6 +34,7 @@ proj=${p%%"/$docs/handbooks/"*}
 rel="$docs/handbooks/${p#*"/$docs/handbooks/"}"
 [ -n "$proj" ] && mh_is_marvin "$proj" || exit 0   # GUARD:marvin
 pfm=$(mh_frontmatter "$proj") || pfm=""
+[ "$(mh_docs_loc "$pfm")" = "$docs" ] || exit 0   # GUARD:samedocs — the page's project has the same docs_location
 mh_plain_on "$pfm" || exit 0   # GUARD:plain
 [ -f "$p" ] && [ -r "$p" ] || exit 0   # GUARD:exists
 sz=$(wc -c < "$p" 2>/dev/null) || exit 0
@@ -54,7 +58,7 @@ fmt() {
 # findings <text> <ranges> — the long sentences, then the long paragraphs, of <text>
 findings() { mh_prose_long "$1" | fmt words "$2"; mh_prose_long_para "$1" | fmt "sentences in one paragraph" "$2"; }
 
-ALL=""; RANGES=""; LASTT=""; LASTS=1
+ALL=""; RANGES=""
 # place <text> — add the file line range an Edit's new text now fills to RANGES, or its own findings at line `?`
 place() {
   local t=$1 kn k n first base
@@ -67,7 +71,6 @@ place() {
   [ -n "$base" ] || base='?'   # GUARD:unmatched
   if [ "$base" = '?' ]; then ALL="$ALL$(findings "$t" '?')
 "; return 0; fi
-  LASTT=$t; LASTS=$((base - k + 1))
   RANGES="$RANGES $((base - k + 1)) $((base - k + n))"
 }
 
@@ -75,11 +78,8 @@ if [ "$tool" = Write ]; then
   t=$(printf '%s' "$MH_IN" | mh_get tool_input.content) || exit 0
   ALL=$(findings "$t" all)
 else
-  if [ "$tool" = MultiEdit ]; then
-    i=0
-    while [ "$i" -lt 64 ] && t=$(printf '%s' "$MH_IN" | mh_get "tool_input.edits.$i.new_string"); do
-      place "$t"; i=$((i + 1))
-    done
+  if [ "$tool" = MultiEdit ]; then   # one JSON pass for all edits; trailing newlines dropped as $(…) would
+    while IFS= read -r -d '' t; do place "${t%"${t##*[!$'\n']}"}"; done < <(printf '%s' "$MH_IN" | mh_each tool_input.edits new_string)   # GUARD:edits
   else
     t=$(printf '%s' "$MH_IN" | mh_get tool_input.new_string) || exit 0
     place "$t"

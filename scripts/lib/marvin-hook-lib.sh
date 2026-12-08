@@ -22,7 +22,8 @@ mh_read_stdin() {
 # "key<TAB>value" per scalar member of the object at the path. A wanted string is decoded by streaming
 # runs to stdout, never by growing an awk string, so a 1 MiB message costs one linear pass. The document
 # is held in 4 KiB chunks: awk builds that call strlen() per substr() would go quadratic on one long string. Nesting
-# deeper than 64 is refused.
+# deeper than 64 is refused. mode=each (mh_each) prints, for the array at the path, member <ekey> of each element
+# object, each value NUL-terminated, in one pass; it stops at the first element without it, and after 64.
 IFS= read -r -d '' MH_JSON_AWK <<'AWK' || true
 function hx(h,   i, v, d) { v = 0; h = tolower(h)
   for (i = 1; i <= 4; i++) { d = index("0123456789abcdef", substr(h, i, 1)); if (!d) return -1; v = v * 16 + d - 1 }
@@ -97,7 +98,19 @@ function obj(d, m,   k, hit, c) { pos++; ws()
     ws(); c = ch(pos); pos++
     if (c == "}") { if (m && d == np) exit (mode == "members" ? 0 : 1); return }
     if (c != ",") fail() } }
+function eobj(d,   k, c, got) { pos++; ws(); got = 0   # mode=each: one element object, its <ekey> printed
+  if (ch(pos) == "}") { pos++; return 0 }
+  while (1) { ws(); if (ch(pos) != "\"") fail()
+    k = keystr(); ws(); if (ch(pos) != ":") fail(); pos++; ws(); c = ch(pos)
+    if (!got && k == ekey && c != "{" && c != "[") { got = 1; if (c == "\"") emitstr(); else printf "%s", scalar(); printf "%c", 0 }
+    else value(d + 1, 0)
+    ws(); c = ch(pos); pos++
+    if (c == "}") return got
+    if (c != ",") fail() } }
 function arr(d, m,   i, c) { pos++; ws()
+  if (m && d == np && mode == "each") {
+    for (i = 0; i < 64 && ch(pos) == "{" && eobj(d + 1); i++) { ws(); c = ch(pos); pos++; if (c != ",") exit 0; ws() }
+    exit 0 }
   if (ch(pos) == "]") { pos++; if (m && d == np) exit 1; return }
   i = 0
   while (1) { value(d + 1, m && d < np && seg[d + 1] == i ""); i++
@@ -113,6 +126,9 @@ AWK
 
 mh_json() { LC_ALL=C awk -v mode="$1" -v path="$2" "$MH_JSON_AWK"; }
 mh_get()  { mh_json get "$1"; }
+# mh_each <array path> <key> — that key's value from each element of the array, NUL-terminated, one parse (AOS-439:
+# a MultiEdit's edits.<i>.new_string, which mh_get would re-parse once per edit). rc 0 also when the path is absent.
+mh_each() { LC_ALL=C awk -v mode=each -v path="$1" -v ekey="$2" "$MH_JSON_AWK"; return 0; }
 
 # agent_id marks a sub-agent call; the host emits it before hook_event_name, so only that prefix is
 # searched — an agent_id key inside a later tool_input/tool_response must not silence the main thread.

@@ -103,6 +103,26 @@ c_edit_unmatched_line_q() { cp "$EDF" "$PG"; run "$P" "$(edit_in "$PG" "$(printf
 c_multiedit_two_edits() { cp "$EDF" "$PG"
   run "$P" "$(multi_in "$PG" "$(printf 'Unique lead sentence.\n%s' "$L30")" "$(printf 'Tail two lead.\n%s' "$L31")")"
   rc0 && json_ok && has '.docs/handbooks/user/guide.md:41 — 30 words' && has '.docs/handbooks/user/guide.md:43 — 31 words' && [ "$(nfind)" = 2 ]; }
+c_docs_location_from_page_project() {   # session root .docs, but the page's project keeps its docs elsewhere
+  local f="$PD/.docs/handbooks/user/g.md"; put "$f" "$L30"; run "$P" "$(write_in "$f" "$L30")"; rc0 && empty; }
+ME64="$WORK/me64.md"; ME64J="$WORK/me64.json"   # a page of 64 chunks of ~8 KB (+1), and one MultiEdit re-adding them all
+{ for i in $(seq 1 64); do printf 'Chunk %d lead.
+' "$i"; yes '- Short filler item.' | head -n 400; done
+  printf 'Chunk 65 lead.
+%s
+' "$L30"; } > "$ME64"
+python3 - "$ME64" "$ME64J" <<'PY'
+import json, sys
+t = open(sys.argv[1]).read().split("Chunk ")[1:]
+e = [{"old_string": "x", "new_string": "Chunk " + c.rstrip("\n")} for c in t]
+open(sys.argv[2], "w").write(json.dumps({"session_id": "s", "hook_event_name": "PostToolUse", "tool_name": "MultiEdit",
+  "tool_input": {"file_path": sys.argv[1].replace("me64.md", "p/.docs/handbooks/user/guide.md"), "edits": e}, "tool_response": {}}))
+PY
+c_multiedit_64x8k_fast() {   # 64 edits of 8 KB are read in one JSON pass (AOS-439 security fix): < 5 s; the 65th is not read
+  local TIMEFORMAT=%R secs; cp "$ME64" "$PG"
+  { time run "$P" "$(cat "$ME64J")"; } 2> "$WORK/tm"; secs=$(tail -n 1 "$WORK/tm")
+  awk -v s="$secs" 'BEGIN { exit !(s + 0 < 5) }' || { OUT="took $secs s"; return 1; }
+  rc0 && empty; }
 c_documenter_write_flagged() { local f="$W/.docs/handbooks/user/g.md"; put "$f" "$L30"
   AGENT=marvin:documenter run "$P" "$(AGENT=marvin:documenter write_in "$f" "$L30")"
   rc0 && json_ok && has '.docs/handbooks/user/g.md:1 — 30 words'; }
@@ -141,6 +161,7 @@ export WINROOT="$WORK"; WP="$WORK/winbin:$PATH"
 
 CASES="write_30_flagged write_20_silent skips_code_table_url_quote cjk_skipped para_6_flagged non_handbook_md_silent
   php_silent non_marvin_silent plain_off_silent docs_location_custom edit_line_from_file edit_unmatched_line_q
+  docs_location_from_page_project multiedit_64x8k_fast
   multiedit_two_edits edit_in_fence_silent edit_hr_led_flagged documenter_write_flagged windows_path crlf_content_same_count json_valid_no_echo
   cap_10_plus_more over_1mb_silent missing_file_silent bad_json_exit_0 other_tool_silent odd_path_this_page"
 
@@ -168,7 +189,7 @@ mutate() {
   else ok "mutation caught: $name ($c)"; fi
   H="$HOOK"
 }
-MUTATIONS="tool md marvin plain docsloc winpath exists size lookup unmatched range filectx cap rel"
+MUTATIONS="tool md marvin plain docsloc samedocs winpath exists size lookup unmatched range filectx cap rel edits"
 if [ -f "$HOOK" ]; then
   hd "M tool filter reverted";            mutate tool    '# GUARD:tool'    ':'                       other_tool_silent
   hd "M .md filter reverted";             mutate md      '# GUARD:md'      ':'                       php_silent
@@ -181,7 +202,9 @@ if [ -f "$HOOK" ]; then
   hd "M Edit line lookup dropped";        mutate lookup  '# GUARD:lookup'  'base=1'                  edit_line_from_file
   hd "M unmatched Edit reported as 1";    mutate unmatched '# GUARD:unmatched' '[ -n "$base" ] || base=1' edit_unmatched_line_q
   hd "M Edit range filter dropped";      mutate range   '# GUARD:range'   '        keep = 1'       edit_line_from_file
-  hd "M Edit text measured alone";        mutate filectx '# GUARD:filectx' 'src=$(i=1; while [ "$i" -lt "$LASTS" ]; do echo; i=$((i + 1)); done; echo "$LASTT")' edit_in_fence_silent
+  hd "M Edit measured without its fences"; mutate filectx '# GUARD:filectx' 'src=$(sed "s/^\`\`\`.*//" -- "$p")' edit_in_fence_silent
+  hd "M page project's docs_location not re-read"; mutate samedocs '# GUARD:samedocs' ':' docs_location_from_page_project
+  hd "M MultiEdit re-parsed once per edit"; mutate edits '# GUARD:edits' '    i=0; while [ "$i" -lt 64 ] && t=$(printf "%s" "$MH_IN" | mh_get "tool_input.edits.$i.new_string"); do place "$t"; i=$((i + 1)); done' multiedit_64x8k_fast
   hd "M finding cap raised";              mutate cap     '# GUARD:cap'     'CAP=1000'                cap_10_plus_more
   hd "M path charset check reverted";     mutate rel     '# GUARD:rel'     ':'                       odd_path_this_page
   hd "M sub-agent writes skipped";        mutate subagent 'mh_read_stdin || exit 0' 'mh_read_stdin || exit 0; mh_is_subagent_call && exit 0' documenter_write_flagged
