@@ -227,7 +227,7 @@ mh_since_compact() {
   return 0
 }
 
-# mh_ug_ids <text> — the update gate's U1–U4 check (user-updates.md), shared by marvin-update-gate.sh and the
+# mh_ug_ids <text> — the update gate's U1–U5 check (user-updates.md), shared by marvin-update-gate.sh and the
 # digest hook: prints the failed ids one per line, nothing when the text passes. rc 0. The awk program is the
 # gate's own, moved here verbatim (MH_UG_AWK).
 # Byte-level (LC_ALL=C): ✅ \342\234\205 · ❌ \342\235\214 · ⚠ \342\232\240 · ⏳ \342\217\263 · ⏭ \342\217\255.
@@ -282,7 +282,77 @@ END {
   if (u3) print "U3"
   if (st && tl <= st) print "U4" }
 AWK
-mh_ug_ids() { printf '%s\n' "${1:-}" | LC_ALL=C awk "$MH_UG_AWK"; return 0; }
+# U5 "long prose" (v0.52.0, AOS-437) follows U1–U4: two or more lines from mh_prose_long, or any from
+# mh_prose_long_para. mh_ug_ids reads no setting — callers filter U5 (update_gate, plain_language).
+mh_ug_ids() {
+  local l
+  printf '%s\n' "${1:-}" | LC_ALL=C awk "$MH_UG_AWK"
+  l=$(mh_prose_long "${1:-}")
+  case "$l" in *$'\n'*) echo U5 ;;
+    *) [ -z "$(mh_prose_long_para "${1:-}")" ] || echo U5 ;; esac
+  return 0
+}
+
+# The plain-language measure (plain-language.md; v0.52.0 design §3), shared by U5 and the prose lint.
+# mh_prose_long <text> [limit] — one line per sentence over <limit> words (default 25), as "<line>\t<words>",
+# <line> being the 1-based line of the sentence's first word in <text>.
+# mh_prose_long_para <text> [max] — one line per paragraph with more than <max> sentences (default 5), as
+# "<line>\t<sentences>" at the paragraph's first line. A limit that is not a positive integer means the default.
+# Both print numbers only (never the text) and return 0 always. One LC_ALL=C POSIX awk pass (MH_PROSE_AWK):
+#   skipped    — fenced code, inline code, table rows (a line led by `|`, in a callout too), URLs, headings;
+#   callouts   — measured, after the `>` prefix, a list marker and a leading bold label (**What**) are stripped;
+#   quotations — "…", “…”, „…“ and «…» within one line count as one word;
+#   words      — whitespace tokens holding a letter, a digit or a non-ASCII byte (a lone `-` or `|` is none);
+#   boundaries — a token ending in . ! ? 。 ！ ？ (closing ) ] " ' * _ may follow); a blank line, a fence, a
+#                heading or a table row; the start of a list item or of a callout line. A plain line break is
+#                NOT one: hard-wrapped prose stays one sentence. All but the first also end a paragraph.
+#   no-space scripts — a sentence over 60 characters with fewer than 3 spaces (CJK, Thai) is skipped: neither
+#                measured nor counted in its paragraph. A trailing CR is stripped from every line.
+IFS= read -r -d '' MH_PROSE_AWK <<'AWK' || true
+function cc(t,   n) { n = length(t); return n - gsub(/[\200-\277]/, "", t) }  # UTF-8 characters in t
+function fs() {  # end the sentence
+  if (sw && !(sc > 60 && sw < 4)) { pc++; if (mode == "long" && sw > lim) print sl "\t" sw }
+  sw = 0; sc = 0 }
+function fp() {  # end the paragraph
+  fs(); if (mode == "para" && pc > lim) print pl "\t" pc
+  pc = 0; pl = 0 }
+function tok(t,   e) {  # one whitespace token
+  if (t ~ /[A-Za-z0-9\200-\377]/) {
+    if (!sw) sl = NR
+    if (!pl) pl = NR
+    sw++; if (sw < 4) sc += cc(t) + (sw > 1) }
+  e = t; sub(/[])"'*_]+$/, "", e)
+  if (e ~ /[.!?]$/) fs()
+  else if (e ~ /(\343\200\202|\357\274\201|\357\274\237)$/) fs() }
+BEGIN { if (lim !~ /^[0-9]+$/ || lim + 0 < 1) lim = (mode == "para") ? 5 : 25
+  lim += 0 }
+{ l = $0
+  sub(/\r$/, "", l)
+  if (l ~ /^[ \t]*(```|~~~)/) { fp(); fence = !fence; next }
+  if (fence) next
+  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); next }
+  if (l ~ /^[ \t]*>/) { fp(); sub(/^[ \t]*(>[ \t]*)+/, "", l)
+    if (l ~ /^\|/) next
+    sub(/^([-*+]|[0-9]+[.)])[ \t]+/, "", l)
+    sub(/^\*\*[^*]+\*\*:?[ \t]*/, "", l) }
+  else if (l ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { fp()
+    sub(/^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/, "", l) }
+  if (index(l, "`")) gsub(/`[^`]*`/, "", l)
+  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^ \t]*/, "", l)
+  if (index(l, "\342\200\236")) gsub(/\342\200\236([^\342]|\342[^\200]|\342\200[^\234])*\342\200\234/, "Q", l)
+  if (index(l, "\342\200\234")) gsub(/\342\200\234([^\342]|\342[^\200]|\342\200[^\235])*\342\200\235/, "Q", l)
+  if (index(l, "\302\253")) gsub(/\302\253([^\302]|\302[^\273])*\302\273/, "Q", l)
+  if (index(l, "\"")) gsub(/"[^"]*"/, "Q", l)
+  n = split(l, T)
+  for (i = 1; i <= n; i++) tok(T[i]) }
+END { fp() }
+AWK
+mh_prose_long()      { printf '%s\n' "${1:-}" | LC_ALL=C awk -v mode=long -v lim="${2:-}" "$MH_PROSE_AWK"; return 0; }
+mh_prose_long_para() { printf '%s\n' "${1:-}" | LC_ALL=C awk -v mode=para -v lim="${2:-}" "$MH_PROSE_AWK"; return 0; }
+
+# mh_plain_on <frontmatter> — rc 0 unless `plain_language` resolves to `off` (absent, empty, `ste` or an unknown
+# value = on; case-insensitive, via mh_mode in a subshell so the caller's MH_MODE globals are untouched). Prints nothing.
+mh_plain_on() { [ "$(mh_mode "${1:-}" plain_language "ste off" ste)" != off ]; }
 
 # mh_prompt_stats <transcript> — "<typed> <since> <compactions>" from one read of the file: fixed-string greps
 # keep the user and compact-boundary lines and drop every line with a tool_result block (never an input, and

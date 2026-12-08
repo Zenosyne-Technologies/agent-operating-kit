@@ -545,6 +545,133 @@ F mh_ug_ids $'| a | ✅ |\n'; rc 0; eq "U4"
 F mh_ug_ids $'<details>x 🚀'; rc 0; eq "U1
 U2"
 
+# ── plain-language measure (AOS-437): mh_prose_long / mh_prose_long_para / mh_plain_on, U5 in mh_ug_ids ──
+ws() { local i s=""; for ((i = 1; i <= $1; i++)); do s="$s w$i"; done; printf '%s' "${s# }"; }   # ws <n> — n words, no full stop
+TB=$'\t'; NL=$'\n'
+GP="Die Prüfung läuft über alle Dateien im großen Verzeichnis heute"                            # 10 German words
+JP8="日本語の文章です"                                                                           # 8 characters, no space
+PL_SKIPS="Short intro.
+
+\`\`\`
+$(ws 40)
+\`\`\`
+
+Text \`$(ws 40)\` end.
+
+| $(ws 40) |
+
+> | $(ws 40) |
+
+# $(ws 40)
+
+https://example.com/a/b
+
+$(ws 22) https://a.example/x https://b.example/y http://c.example/z ftp://d.example/w."
+PL_CALLOUT="> **What** $(ws 30)
+> - **Impact** $(ws 30)"
+PL_BOUND="$(ws 15)
+
+$(ws 15)
+# Heading
+$(ws 15)
+| a | b |
+$(ws 15)
+\`\`\`
+code
+\`\`\`
+$(ws 15)
+- $(ws 15)
+- $(ws 15)
+> $(ws 15)
+> $(ws 15)"
+PL_BULLETS=""; for _i in 1 2 3 4 5 6 7 8 9 10; do PL_BULLETS="$PL_BULLETS- $(ws 6)$NL"; done
+PL_WRAP="Intro.
+
+$(ws 10)
+$(ws 10)
+$(ws 10)."
+PL_CRLF=$(printf '%s.\r\n%s.\r\n%s\r\n\r\n%s\r' "$(ws 20)" "$(ws 20)" "$(ws 15)" "$(ws 15)")
+PL_QUOTE="$(ws 24) \"$(ws 10)\".
+
+$(ws 24) “$(ws 10)”.
+
+$(ws 24) „$(ws 10)“.
+
+$(ws 24) «$(ws 10)»."
+PL_DE="$GP $GP $GP. $GP $GP $GP."
+PL_FW="$(ws 30)！ $(ws 30)？"
+PL_JP="$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8。"
+PL_JPPARA=""; for _i in 1 2 3 4 5 6; do PL_JPPARA="$PL_JPPARA$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8。$NL"; done
+PL_CLOSER="$(ws 20) (see notes.) $(ws 20) **done.** $(ws 20)."
+PL_PUNCT="$(ws 24) - & | done."
+PP_SIX="Intro.
+
+One two. Three four. Five six.
+Seven eight. Nine ten. Eleven twelve."
+PP_FIVE="Intro.
+
+One two. Three four. Five six.
+Seven eight. Nine ten."
+PP_LIST=""; for _i in 1 2 3 4 5 6; do PP_LIST="$PP_LIST- One two.$NL"; done
+
+hd "PL1 mh_prose_long: sentences over the limit as <line>TAB<words>"
+CURRENT="prose-long-30"; F mh_prose_long "$(ws 30)."; rc 0; eq "1${TB}30"
+CURRENT="prose-long-20"; F mh_prose_long "$(ws 20)."; rc 0; eq ""
+CURRENT="prose-long-hard-wrap"; F mh_prose_long "$PL_WRAP"; rc 0; eq "3${TB}30"
+CURRENT="prose-long-bullets-split"; F mh_prose_long "$PL_BULLETS"; rc 0; eq ""
+CURRENT="prose-long-limit-arg"; F mh_prose_long "$(ws 20)." 10; rc 0; eq "1${TB}20"
+F mh_prose_long "$(ws 20)." x; rc 0; eq ""
+F mh_prose_long "$(ws 30)." 0; rc 0; eq "1${TB}30"
+
+hd "PL2 mh_prose_long: skipped regions, callouts, quotations, boundaries"
+CURRENT="prose-long-skips"; F mh_prose_long "$PL_SKIPS"; rc 0; eq ""
+CURRENT="prose-long-callout"; F mh_prose_long "$PL_CALLOUT"; rc 0; eq "1${TB}30${NL}2${TB}30"
+CURRENT="prose-long-quote-one-word"; F mh_prose_long "$PL_QUOTE"; rc 0; eq ""
+CURRENT="prose-long-boundaries"; F mh_prose_long "$PL_BOUND"; rc 0; eq ""
+CURRENT="prose-long-crlf"; F mh_prose_long "$PL_CRLF"; rc 0; eq ""
+CURRENT="prose-long-closer"; F mh_prose_long "$PL_CLOSER"; rc 0; eq ""
+CURRENT="prose-long-punct-not-word"; F mh_prose_long "$PL_PUNCT"; rc 0; eq ""
+
+hd "PL3 mh_prose_long: other languages"
+CURRENT="prose-long-non-english"; F mh_prose_long "$PL_DE"; rc 0; eq "1${TB}30${NL}1${TB}30"
+CURRENT="prose-long-fullwidth-enders"; F mh_prose_long "$PL_FW"; rc 0; eq "1${TB}30${NL}1${TB}30"
+CURRENT="prose-long-cjk-skipped"; F mh_prose_long "$PL_JP"; rc 0; eq ""
+
+hd "PL4 mh_prose_long: edge inputs, rc 0 always"
+CURRENT="prose-long-empty"; F mh_prose_long ""; rc 0; eq ""
+F mh_prose_long; rc 0; eq ""
+CURRENT="prose-long-no-final-newline"; F mh_prose_long "$(ws 30)"; rc 0; eq "1${TB}30"
+CURRENT="prose-long-huge-line"
+PL_HUGE=$(awk 'BEGIN { for (i = 0; i < 420000; i++) printf "word " }')   # one 2.1 MB line
+t0=$(date +%s); F mh_prose_long "$PL_HUGE"; t1=$(date +%s); rc 0; eq "1${TB}420000"
+if [ $((t1 - t0)) -lt 5 ]; then ok "finished in $((t1 - t0)) s (< 5 s)"; else bad "took $((t1 - t0)) s"; fi
+unset PL_HUGE
+
+hd "PP1 mh_prose_long_para: paragraphs over the sentence limit as <first line>TAB<sentences>"
+CURRENT="prose-para-6"; F mh_prose_long_para "$PP_SIX"; rc 0; eq "3${TB}6"
+F mh_prose_long_para "$PP_FIVE"; rc 0; eq ""
+CURRENT="prose-para-list-split"; F mh_prose_long_para "$PP_LIST"; rc 0; eq ""
+CURRENT="prose-para-cjk-skipped"; F mh_prose_long_para "$PL_JPPARA"; rc 0; eq ""
+CURRENT="prose-para-limit-arg"; F mh_prose_long_para "One. Two. Three." 2; rc 0; eq "1${TB}3"
+F mh_prose_long_para ""; rc 0; eq ""
+
+hd "UG2 mh_ug_ids: U5 on two long sentences or a long paragraph"
+CURRENT="ug-u5"; F mh_ug_ids "$(ws 30). $(ws 30)."; rc 0; eq "U5"
+F mh_ug_ids "$(ws 30)."; rc 0; eq ""
+F mh_ug_ids "All done. Nothing folded."; rc 0; eq ""
+F mh_ug_ids "$PP_SIX"; rc 0; eq "U5"
+F mh_ug_ids $'<details>x\n'"$(ws 30). $(ws 30)."; rc 0; eq "U1${NL}U5"
+
+hd "PO1 mh_plain_on: rc 0 unless plain_language resolves to off"
+CURRENT="plain-on"
+F mh_plain_on $'other: 1'; rc 0; eq ""
+F mh_plain_on $'plain_language: ste'; rc 0
+F mh_plain_on $'plain_language: STE'; rc 0
+F mh_plain_on $'plain_language: bogus'; rc 0
+F mh_plain_on $'plain_language: off'; rc 1; eq ""
+F mh_plain_on $'plain_language: OFF # quiet'; rc 1
+F mh_plain_on; rc 0
+
 hd "EP mh_enabled_plugins: effective enabledPlugins across user < project < local < managed"
 EPR="$WORK/ep"; mkdir -p "$EPR/p/.claude" "$EPR/cfg"; EPT=$(printf '\t')
 epw() { printf '{"enabledPlugins":{"x@m":%s}}' "$2" > "$1"; }
@@ -698,5 +825,87 @@ hd "ML39c mh_docs_loc lets a . segment through — docs-loc-dot-segment must cat
 mutlib dldot "    ''|-*|/*|*/|*//*|.|./*|*/.|*/./*|..|../*|*/..|*/../*) v=.docs ;;" "    ''|-*|/*|*/|*//*|..|../*|*/..|*/../*) v=.docs ;;" f_dl_dot
 hd "ML40 mh_docs_loc skips the character rule — docs-loc-bad-chars must catch it"
 mutlib dlchars "    *) LC_ALL=C grep -Eqx '[A-Za-z0-9._/@+-]+' <<<\"\$v\" || v=.docs ;;" "    *) : ;;" f_dl_chars
+
+# plain-language measure (AOS-437): every guard and boundary of MH_PROSE_AWK, U5 and mh_plain_on
+f_pl_skips()   { F mh_prose_long "$PL_SKIPS"; }
+f_pl_callout() { F mh_prose_long "$PL_CALLOUT"; }
+f_pl_bound()   { F mh_prose_long "$PL_BOUND"; }
+f_pl_bullets() { F mh_prose_long "$PL_BULLETS"; }
+f_pl_wrap()    { F mh_prose_long "$PL_WRAP"; }
+f_pl_crlf()    { F mh_prose_long "$PL_CRLF"; }
+f_pl_quote()   { F mh_prose_long "$PL_QUOTE"; }
+f_pl_de()      { F mh_prose_long "$PL_DE"; }
+f_pl_fw()      { F mh_prose_long "$PL_FW"; }
+f_pl_closer()  { F mh_prose_long "$PL_CLOSER"; }
+f_pl_punct()   { F mh_prose_long "$PL_PUNCT"; }
+f_pl_lim()     { F mh_prose_long "$(ws 20)." x; }
+f_pp_five()    { F mh_prose_long_para "$PP_FIVE"; }
+f_pp_list()    { F mh_prose_long_para "$PP_LIST"; }
+f_pp_jp()      { F mh_prose_long_para "$PL_JPPARA"; }
+f_ug_one()     { F mh_ug_ids "$(ws 30)."; }
+f_ug_para()    { F mh_ug_ids "$PP_SIX"; }
+f_po_off()     { F mh_plain_on $'plain_language: off'; }
+hd "ML41 fences no longer skipped — prose-long-skips must catch it"
+mutlib plfence '  if (l ~ /^[ \t]*(```|~~~)/) { fp(); fence = !fence; next }' '  if (0) { fp(); fence = !fence; next }' f_pl_skips
+hd "ML42 fence body measured — prose-long-skips must catch it"
+mutlib plinfence '  if (fence) next' '  if (0) next' f_pl_skips
+hd "ML43 a fence no longer ends the paragraph — prose-long-boundaries must catch it"
+mutlib plfencebd '  if (l ~ /^[ \t]*(```|~~~)/) { fp(); fence = !fence; next }' '  if (l ~ /^[ \t]*(```|~~~)/) { fence = !fence; next }' f_pl_bound
+hd "ML44 inline code measured — prose-long-skips must catch it"
+mutlib plcode '  if (index(l, "`")) gsub(/`[^`]*`/, "", l)' '  l = l' f_pl_skips
+hd "ML45 headings measured — prose-long-skips must catch it"
+mutlib plhead '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); next }' '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*\|/) { fp(); next }' f_pl_skips
+hd "ML46 table rows measured — prose-long-skips must catch it"
+mutlib pltable '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); next }' '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*#+([ \t]|$)/) { fp(); next }' f_pl_skips
+hd "ML47 blank lines, headings and table rows no longer boundaries — prose-long-boundaries must catch it"
+mutlib plskipbd '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); next }' '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) next' f_pl_bound
+hd "ML48 URLs counted — prose-long-skips must catch it"
+mutlib plurl '  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^ \t]*/, "", l)' '  l = l' f_pl_skips
+hd "ML49 a table row inside a callout measured — prose-long-skips must catch it"
+mutlib plcotable '    if (l ~ /^\|/) next' '    l = l' f_pl_skips
+hd "ML50 a callout's list marker kept, so its label counts — prose-long-callout must catch it"
+mutlib plcolist '    sub(/^([-*+]|[0-9]+[.)])[ \t]+/, "", l)' '    l = l' f_pl_callout
+hd "ML51 a callout's bold label counted — prose-long-callout must catch it"
+mutlib pllabel '    sub(/^\*\*[^*]+\*\*:?[ \t]*/, "", l) }' '    l = l }' f_pl_callout
+hd "ML52 a callout line no longer a boundary — prose-long-boundaries must catch it"
+mutlib plcobd '  if (l ~ /^[ \t]*>/) { fp(); sub(/^[ \t]*(>[ \t]*)+/, "", l)' '  if (l ~ /^[ \t]*>/) { sub(/^[ \t]*(>[ \t]*)+/, "", l)' f_pl_bound
+hd "ML53 a list item no longer a boundary — prose-long-bullets-split must catch it"
+mutlib pllistbd '  else if (l ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { fp()' '  else if (l ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { x = 0' f_pl_bullets
+hd "ML54 a list item ends the sentence but not the paragraph — prose-para-list-split must catch it"
+mutlib pllistpara '  else if (l ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { fp()' '  else if (l ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { fs()' f_pp_list
+hd "ML55 a plain line break ends the sentence — prose-long-hard-wrap must catch it"
+mutlib plwrap '  for (i = 1; i <= n; i++) tok(T[i]) }' '  for (i = 1; i <= n; i++) tok(T[i]); fs() }' f_pl_wrap
+hd "ML56 the trailing CR kept — prose-long-crlf must catch it"
+mutlib plcr '  sub(/\r$/, "", l)' '  l = l' f_pl_crlf
+hd "ML57 . ! ? no longer end a sentence — prose-long-non-english must catch it"
+mutlib plend '  if (e ~ /[.!?]$/) fs()' '  if (0) fs()' f_pl_de
+hd "ML58 。！？ no longer end a sentence — prose-long-fullwidth-enders must catch it"
+mutlib plendfw '  else if (e ~ /(\343\200\202|\357\274\201|\357\274\237)$/) fs() }' '  else if (0) fs() }' f_pl_fw
+hd "ML59 a closing ) or ** after the full stop hides it — prose-long-closer must catch it"
+mutlib plcloser "  e = t; sub(/[])\"'*_]+\$/, \"\", e)" '  e = t' f_pl_closer
+hd "ML60 punctuation-only tokens counted as words — prose-long-punct-not-word must catch it"
+mutlib plword '  if (t ~ /[A-Za-z0-9\200-\377]/) {' '  if (1) {' f_pl_punct
+hd "ML61 a „…“ quotation counted word by word — prose-long-quote-one-word must catch it"
+mutlib plqde '  if (index(l, "\342\200\236")) gsub(/\342\200\236([^\342]|\342[^\200]|\342\200[^\234])*\342\200\234/, "Q", l)' '  l = l' f_pl_quote
+hd "ML62 a “…” quotation counted word by word — prose-long-quote-one-word must catch it"
+mutlib plqen '  if (index(l, "\342\200\234")) gsub(/\342\200\234([^\342]|\342[^\200]|\342\200[^\235])*\342\200\235/, "Q", l)' '  l = l' f_pl_quote
+hd "ML63 a «…» quotation counted word by word — prose-long-quote-one-word must catch it"
+mutlib plqfr '  if (index(l, "\302\253")) gsub(/\302\253([^\302]|\302[^\273])*\302\273/, "Q", l)' '  l = l' f_pl_quote
+hd "ML64 a \"…\" quotation counted word by word — prose-long-quote-one-word must catch it"
+mutlib plqascii '  if (index(l, "\"")) gsub(/"[^"]*"/, "Q", l)' '  l = l' f_pl_quote
+hd "ML65 no-space sentences (CJK) counted — prose-para-cjk-skipped must catch it"
+mutlib plcjk '  if (sw && !(sc > 60 && sw < 4)) { pc++; if (mode == "long" && sw > lim) print sl "\t" sw }' '  if (sw) { pc++; if (mode == "long" && sw > lim) print sl "\t" sw }' f_pp_jp
+hd "ML66 a sentence of exactly the limit flagged — prose-long-quote-one-word must catch it"
+mutlib plgt '  if (sw && !(sc > 60 && sw < 4)) { pc++; if (mode == "long" && sw > lim) print sl "\t" sw }' '  if (sw && !(sc > 60 && sw < 4)) { pc++; if (mode == "long" && sw >= lim) print sl "\t" sw }' f_pl_quote
+hd "ML67 a paragraph of exactly the limit flagged — prose-para-6 must catch it"
+mutlib ppgt '  fs(); if (mode == "para" && pc > lim) print pl "\t" pc' '  fs(); if (mode == "para" && pc >= lim) print pl "\t" pc' f_pp_five
+hd "ML68 a non-numeric limit taken as 0 — prose-long-limit-arg must catch it"
+mutlib pllim 'BEGIN { if (lim !~ /^[0-9]+$/ || lim + 0 < 1) lim = (mode == "para") ? 5 : 25' 'BEGIN { if (lim == "") lim = (mode == "para") ? 5 : 25' f_pl_lim
+hd "ML69 U5 on a single long sentence — ug-u5 must catch it"
+mutlib ugone "  case \"\$l\" in *\$'\\n'*) echo U5 ;;" "  case \"\$l\" in ?*) echo U5 ;;" f_ug_one
+hd "ML70 U5 ignores a long paragraph — ug-u5 must catch it"
+mutlib ugpara '    *) [ -z "$(mh_prose_long_para "${1:-}")" ] || echo U5 ;; esac' '    *) : ;; esac' f_ug_para
+hd "ML71 plain_language: off no longer read — plain-on must catch it"
+mutlib plainon 'mh_plain_on() { [ "$(mh_mode "${1:-}" plain_language "ste off" ste)" != off ]; }' 'mh_plain_on() { return 0; }' f_po_off
 printf '\n----\ntest-hook-lib: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]
