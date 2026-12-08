@@ -8,7 +8,10 @@
 // refreshes at session start, at each turn's end, when the pane opens, and
 // every 15 s while it is open. While a question waits or a gate is open a
 // minute's beat redraws the pane and the band, so their ages move on though
-// the list has not changed. `focusQuestion` is where the band's rows land: the
+// the list has not changed. Nothing redraws the pane while the person types an
+// answer: a keystroke draws nothing, a poll that finds the same list writes
+// nothing, and the pane leaves the beat while the open card's field holds
+// unsent text, since a draw gives the field its value again (AOS-457). `focusQuestion` is where the band's rows land: the
 // pane opened with that question expanded.
 //
 // Desktop and mobile draw the rich card (a frame in the state's colour, the
@@ -36,7 +39,24 @@ const POLL_MS = 15_000
 
 const list = atom({ plugin: 'marvin', key: 'questions.list' } as const, { isMaster: false, rows: [] }, { shape: 'list-2' })
 const expanded = atom({ plugin: 'marvin', key: 'questions.expanded' } as const, null, { shape: 'expanded-1' })
-const draft = atom({ plugin: 'marvin', key: 'questions.draft' } as const, null, { shape: 'draft-1' })
+/**
+ * The answer typed into each question's field, by question number. A drawn `Input` value replaces what the person
+ * has typed (AOS-457), so the draft lives here, outside every atom the pane reads: a keystroke stores it and draws
+ * nothing, and a draw for any other reason gives the field back exactly what was typed.
+ */
+const drafts = new Map<number, string>()
+/**
+ * The full pane's own beat: moved on with the minute's beat, except while the open card's field holds unsent text,
+ * since a draw gives the field its value again and takes the person's caret (AOS-457). A field emptied by hand
+ * moves it at once, so the ages catch up. The band and the widget follow the shared beat, which never waits.
+ */
+const paneBeat = atom({ plugin: 'marvin', key: 'questions.paneBeat' } as const, 0, { shape: 'paneBeat-1' })
+
+/** Whether the expanded card's answer field holds text not yet sent. */
+async function isHolding($: $): Promise<boolean> {
+  const open = await read($, expanded)
+  return open !== null && (drafts.get(open.q) ?? '') !== ''
+}
 const notice = atom({ plugin: 'marvin', key: 'questions.notice' } as const, null, { shape: 'notice-1' })
 
 type $ = EngineInterface
@@ -74,7 +94,13 @@ function syncBeat($: $, rows: readonly QuestionsRow[]): void {
     beating = undefined
     return
   }
-  beating ??= $.clock.every(BEAT_MS, () => void update($, beat, n => n + 1).catch(() => undefined))
+  beating ??= $.clock.every(BEAT_MS, () => void tickBeat($).catch(() => undefined))
+}
+
+/** One minute's beat: the band and the widget always; the full pane only while no answer is being typed. */
+async function tickBeat($: $): Promise<void> {
+  await update($, beat, n => n + 1)
+  if (!(await isHolding($))) await update($, paneBeat, n => n + 1)
 }
 
 // ── answering ────────────────────────────────────────────────────────────────
@@ -117,7 +143,7 @@ async function send($: $, q: number, text: string): Promise<void> {
     const out = await answer($, q, text)
     said = { q, text: SAID[out](q), tone: out === 'delivered' || out === 'sub' ? 'ok' : 'warn' }
     // A refused draft holds what looked like a secret: it is not kept on screen either.
-    await update($, draft, () => null)
+    drafts.delete(q)
   } catch {
     said = { q, text: `Q${q}: the answer could not be recorded; nothing was sent.`, tone: 'warn' }
   }
@@ -172,7 +198,11 @@ export async function refresh($: $): Promise<void> {
       ...(r.agent === undefined ? {} : { agent: r.agent }),
       ...(r.sessionTitle === undefined ? {} : { sessionTitle: r.sessionTitle }),
     }))
-    await update($, list, () => ({ isMaster, rows }))
+    // A poll that finds the same list writes nothing, so nothing is drawn again (AOS-457). The rows are built
+    // in one key order, so their JSON is equal exactly when they are.
+    const next = { isMaster, rows }
+    const last = await read($, list)
+    if (JSON.stringify(last) !== JSON.stringify(next)) await update($, list, () => next)
     syncBeat($, rows)
     syncPickup($, isSub && rows.some(r => stateOf(r) === 'waiting'))
     // The expanded detail follows its row: gone, it closes; answered or re-trusted, it shows so (no stale options).
@@ -190,8 +220,19 @@ export async function refresh($: $): Promise<void> {
 /** Clears what the last session left in the pane (an expanded row, a draft, a notice). */
 export async function resetPane($: $): Promise<void> {
   await update($, expanded, () => null)
-  await update($, draft, () => null)
+  drafts.clear()
   await update($, notice, () => null)
+}
+
+/**
+ * Keeps the person's typing for Q<q>, drawing nothing. Only a field emptied by hand draws: once, so the pane's
+ * ages catch up with the beats it let pass.
+ */
+function keepDraft($: $, q: number, text: string): void {
+  const had = (drafts.get(q) ?? '') !== ''
+  if (text === '') drafts.delete(q)
+  else drafts.set(q, text)
+  if (had && text === '') void update($, paneBeat, n => n + 1).catch(() => undefined)
 }
 
 /**
@@ -504,10 +545,10 @@ export const registerQuestionsPane = (on: On): void => {
     }
 
     const open = await read($, expanded)
-    const typed = await read($, draft)
     const said = await read($, notice)
-    // Reading the beat draws the pane again at each one: the ages below are taken from the clock as it draws.
-    const [now] = await Promise.all([$.clock.now(), readBeat($)])
+    // Reading the pane's beat draws the pane again at each one: the ages below are taken from the clock as it
+    // draws. That beat waits while the open card's field holds unsent text (AOS-457).
+    const [now] = await Promise.all([$.clock.now(), read($, paneBeat)])
     // The stepper at its own size, scaled down where the pane is narrower than it (a cell is about 8px), but
     // never so far that its labels stop being legible.
     const storyWidth = Math.max(STORY_SIZE.minWidth, Math.min(STORY_SIZE.width, (e.props.bodyColumns || 40) * 8 - 48))
@@ -551,7 +592,7 @@ export const registerQuestionsPane = (on: On): void => {
 
     const detail = (d: QuestionsExpanded) => {
       const canAnswer = d.trusted && d.status === 'open'
-      const text = typed?.q === d.q ? typed.text : ''
+      const text = drafts.get(d.q) ?? ''
       return (
         <Box flexDirection="column" marginTop="sm" paddingLeft={isRich ? 0 : 2}>
           <Markdown text={d.context.trim() === '' ? '_No context given._' : d.context} />
@@ -572,7 +613,7 @@ export const registerQuestionsPane = (on: On): void => {
               submitLabel="send"
               value={text}
               rows={2}
-              onInput={value => update($, draft, () => ({ q: d.q, text: value }))}
+              onInput={value => keepDraft($, d.q, value)}
               onSubmit={value => send($, d.q, value)}
             />
           )}
@@ -609,10 +650,10 @@ export const registerQuestionsPane = (on: On): void => {
             </Box>
           </Box>
           <Button key={`q:${r.q}`} plain onPress={() => toggle($, r.q)}>
-            <Text weight="semibold" wrap="truncate-end">{`Q${r.q} ${r.brief}`}</Text>
+            <Text weight="semibold">{`Q${r.q} ${r.brief}`}</Text>
           </Button>
           {crumbs.length > 0 && (
-            <Text wrap="truncate-end">
+            <Text>
               {crumbs.flatMap((crumb, i) => [
                 ...(i === 0 ? [] : [<Text dimColor>{SEP}</Text>]),
                 i === 0 && isLinked ? <Link href={r.issueUrl!}>{crumb}</Link> : crumb,

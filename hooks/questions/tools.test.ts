@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { AGENT, ISSUE } from './store'
+import { AGENT, BRIEF_MAX, ISSUE } from './store'
 import { World } from './test-world'
 
 const OPEN = 'mcp__marvin__questions_open'
@@ -44,6 +44,8 @@ test('tools: the questions_open schema patterns equal the runtime rules', async 
   expect(props.issue.pattern).toBe(ISSUE.source)
   expect(props.agent.pattern).toBe(AGENT.source)
   expect(props.agent.maxLength).toBe(40)
+  expect(props.brief.maxLength).toBe(BRIEF_MAX)
+  expect(BRIEF_MAX).toBe(40)
   expect(new RegExp(props.issue.pattern).test('42')).toBe(true)
   expect(new RegExp(props.issue.pattern).test('#42')).toBe(false)
 })
@@ -92,6 +94,24 @@ test('tools: open refuses bad input and secrets, writing nothing', async ($, on)
   expect(refused.deny).toContain('sk-')
   expect(refused.deny).not.toContain(secret)
   expect(w.writes.filter(p => !p.endsWith('/marvin-session'))).toEqual([])
+})
+
+test('tools: open takes a brief of BRIEF_MAX characters and refuses a longer one, pointing at context (AOS-456)', async ($, on) => {
+  const w = new World()
+  await start($, w, on)
+  const fits = `${'w'.repeat(BRIEF_MAX - 1)}?`
+  const opened = await call($, OPEN, { ...ASK, brief: fits })
+  expect(opened.deny).toBeUndefined()
+  expect(JSON.parse(opened.result)).toEqual({ q: 1 })
+  const before = w.writes.length
+
+  const long = `${'w'.repeat(BRIEF_MAX)}?`
+  const refused = await call($, OPEN, { ...ASK, brief: long })
+  expect(refused.deny).toBe(
+    `questions_open refused: brief must be at most ${BRIEF_MAX} characters (it is ${BRIEF_MAX + 1}): ` +
+      'name the decision in a few words and put the rest in context.',
+  )
+  expect(w.writes.slice(before).filter(p => !p.endsWith('/marvin-session'))).toEqual([])
 })
 
 test('tools: list scope', async ($, on) => {

@@ -97,6 +97,12 @@ sids=$(awk -v q="'" '/^const SECRETS/ { f = 1; next } f && /^]/ { exit }
   f && index($0, "  [" q) == 1 { s = substr($0, 5); print substr(s, 1, index(s, q) - 1) }' "$STORE" | sort | tr '\n' ' ')
 if [ -n "$sids" ] && [ "$sids" = "$(cat "$D/ids")" ]; then ok "store.ts SECRETS ids = secret-patterns.txt ids"; else bad "store.ts SECRETS ids [$sids] differ from [$(cat "$D/ids")]"; fi
 
+hd "questions: the brief limit in questions.md equals store.ts BRIEF_MAX (AOS-456)"   # the rule half and the code half
+QGUIDE="$SCRIPT_DIR/../templates/marvin/agents/questions.md"
+bmax=$(sed -n 's/^export const BRIEF_MAX = \([0-9][0-9]*\)$/\1/p' "$STORE")
+gmax=$(sed -n 's/^- \*\*brief\*\* — .*at most \([0-9][0-9]*\) characters.*/\1/p' "$QGUIDE")
+if [ -n "$bmax" ] && [ "$bmax" = "$gmax" ]; then ok "brief limit $bmax in both"; else bad "brief limit: store.ts [$bmax], questions.md [$gmax]"; fi
+
 hd "lint: a CRLF secret-patterns.txt still flags the secrets (AOS-429)"   # a Git for Windows autocrlf clone
 CRL="$WORK/crlf-lint"; rm -rf "$CRL"; mkdir -p "$CRL/lib"; cp "$LINT" "$CRL/lint.sh"
 awk '{ printf "%s\r\n", $0 }' "$PATS" > "$CRL/lib/secret-patterns.txt"
