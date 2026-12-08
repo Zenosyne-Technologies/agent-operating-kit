@@ -575,12 +575,12 @@ done
 
 # ── 33. docs-paths: every kit path into the docs estate is written {{DOCS_LOCATION}}/<rest> (AOS-445), so an
 # install or upgrade renders it with the project's docs_location. FAILs on a literal `.docs/` anywhere in
-# templates/ outside the exemption list below, and on {{DOCS_LOCATION}} followed by anything but ONE `/`
-# (a `//` or a glued suffix renders `docs//x` or `docsx`; the end of a line is fine — PROJECT-INFO's own key).
+# templates/ outside the exemption list below, on a bare `.docs` (no `/` after it), on {{DOCS_LOCATION}} followed by
+# anything but ONE `/` (a `//` or a glued suffix renders `docs//x` or `docsx`; the end of a line is fine —
+# PROJECT-INFO's own key), and on a path character glued before it (`.{{DOCS_LOCATION}}/x` renders `..docs/x`).
 # Exemptions: <file><TAB><exact text that keeps its literal .docs/><TAB><reason>. An entry whose text is gone
 # fails too, so the list cannot go stale.
-DP_EXEMPT='templates/marvin/agents/token-economics.md	(`.marvin/`, else `.docs/`)	the telemetry plugin'"'"'s own fixed lookup order (a pre-v0.21.0 PROJECT-INFO location), not this project'"'"'s estate
-templates/marvin/agents/ticket-filing.md	Local → .docs/project-management/ + project key}}	instruction text inside {{TRACKER_COORDINATES: …}}, replaced whole at install; a nested placeholder would break that form'
+DP_EXEMPT='templates/marvin/agents/token-economics.md	(`.marvin/`, else `.docs/`)	the telemetry plugin'"'"'s own fixed lookup order (a pre-v0.21.0 PROJECT-INFO location), not this project'"'"'s estate'
 dp=""
 while IFS= read -r f; do
   [ -f "$f" ] || { dp="$dp exemption names a missing file $f;"; continue; }
@@ -590,10 +590,13 @@ while IFS= read -r f; do
     { t = $0
       for (j = 1; j <= k; j++) while ((p = index(t, ex[j])) > 0) { seen[j] = 1; t = substr(t, 1, p - 1) substr(t, p + length(ex[j])) }
       if (index(t, ".docs/")) print "literal .docs/ at " ENVIRON["F"] ":" NR
-      r = $0
+      else if (t ~ /\.docs([^A-Za-z0-9_-]|$)/) print "bare .docs at " ENVIRON["F"] ":" NR
+      r = $0; pre = ""
       while ((p = index(r, "{{DOCS_LOCATION}}")) > 0) {
-        r = substr(r, p + 17)
+        pre = pre substr(r, 1, p - 1); r = substr(r, p + 17)
+        if (substr(pre, length(pre), 1) ~ /[A-Za-z0-9._@+-]/) print "glued {{DOCS_LOCATION}} at " ENVIRON["F"] ":" NR
         if (r != "" && (substr(r, 1, 1) != "/" || substr(r, 2, 1) == "/")) print "malformed {{DOCS_LOCATION}} at " ENVIRON["F"] ":" NR
+        pre = pre "{{DOCS_LOCATION}}"
       } }
     END { for (j = 1; j <= k; j++) if (!seen[j]) print "stale exemption in " ENVIRON["F"] ": " ex[j] }' "$f")
   [ -n "$out" ] && dp="$dp $out;"
