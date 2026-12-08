@@ -24,5 +24,5 @@ hooks/questions/tools.test.ts:79 secret:assign
 
 # Prose the broad `assign` pattern reads as an assignment: "a secret: it is not kept" (a code comment) and
 # "the backticked token: `{{…}}`" (a placeholder name, not a value).
-hooks/questions/pane.tsx:119 secret:assign
+hooks/questions/pane.tsx:145 secret:assign
 skills/install-agent-os/SKILL.md:38 secret:assign

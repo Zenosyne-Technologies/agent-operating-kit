@@ -1820,6 +1820,59 @@ test('pane: the ages move on while the pane is open and the list does not change
   await pane.unmount()
 })
 
+test('pane: typing an answer is never drawn over — no draw per key, per poll or per beat, and the draft survives (AOS-457)', async ($, on) => {
+  const boot = harness(on, ['clock.now'])
+  const start = Date.UTC(2026, 10, 26, 14, 3, 27)
+  const clock = mock.clock(on, { now: start })
+  const w = new World([MAIN])
+  w.now = start
+  await seedAged(w, [58 * MIN, ASK('Waiting?')])
+  await boot($, w)
+  const listings = () => w.runs.filter(r => r.argv.join(' ') === 'git rev-parse --show-toplevel').length
+  // Moves the clock on and waits for the poll's listing it starts; then a little more, for a draw that must not come.
+  const polled = async (ms: number) => {
+    const ran = listings()
+    await clock.advance(ms)
+    await eventually(() => listings() > ran)
+    await eventually(() => false, 100)
+  }
+
+  await runCommand($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'q:1' })
+  // Two things show a draw: the field's drawn value (a draw gives it the draft) and the age (a draw takes the clock).
+  const field = async () => (await pane.find({ type: 'Input', key: 'answer:1' }))?.text
+  const age = async () => lines(await cardOf(pane, 1)).map(l => l.text).find(t => /^\d+[mhd]$/.test(t))
+  expect(await field()).toBe('')
+  expect(await age()).toBe('58m')
+
+  // Each keystroke draws nothing, so no draw a keystroke behind can take the newer text.
+  for (const text of ['O', 'On', 'Only', 'Only in sta']) await pane.input({ key: 'answer:1', text, kind: 'change' })
+  expect(await field()).toBe('')
+
+  // Four polls that find the same list, and the minute's beat among them, while the field holds the text: no draw.
+  for (let i = 0; i < 4; i++) await polled(15_000)
+  expect(await field()).toBe('')
+  expect(await age()).toBe('58m')
+
+  // Emptied by hand: one draw (the age catches up), and the pane follows the beat again, so its ages move on.
+  await pane.input({ key: 'answer:1', text: '', kind: 'change' })
+  await eventually(async () => (await age()) === '59m')
+  expect(await age()).toBe('59m')
+  await clock.advance(MIN)
+  await eventually(async () => (await age()) === '1h')
+  expect(await age()).toBe('1h')
+
+  // A draw for any other reason (a fold and unfold here) gives the field back what was typed, whole.
+  await pane.input({ key: 'answer:1', text: 'Only in staging', kind: 'change' })
+  await pane.press({ key: 'q:1' })
+  await pane.press({ key: 'q:1' })
+  expect(await field()).toBe('Only in staging')
+  await pane.input({ key: 'answer:1', text: '', kind: 'change' })
+  await pane.unmount()
+  await runCommand($)
+})
+
 test('band: the oldest wait is the one the pane sorts first', () => {
   const now = Date.UTC(2026, 10, 30, 12)
   const row = (q: number, opened: string) => ({ q, brief: 'b', status: 'open' as const, trusted: true, opened })
