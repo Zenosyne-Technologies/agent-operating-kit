@@ -380,6 +380,20 @@ PGO="$WORK/pgo"; mk_projectp "$PGO" off ste
 mk_t "$U5TWO"; run "$HOOK" "$PGO" "$(ups_in "$PGO")"; assert_empty   # update_gate: off still wins
 
 # ── mutations ──────────────────────────────────────────────────────────────────────────────────────
+hd "G19 long replies stay inside the hook budget (AOS-437/438 security fix): a 60 KB reply still blocks on U1"
+# trun <hook> <project> <stdin> — run, with the wall time in SECS; fast <secs> — SECS under <secs>
+trun() { local TIMEFORMAT=%R; { time run "$@"; } 2> "$WORK/tm"; SECS=$(tail -n 1 "$WORK/tm"); }
+fast() { awk -v s="$SECS" -v m="$1" 'BEGIN { exit !(s + 0 < m + 0) }'; }
+tok_() { if fast "$1"; then ok "finished in $SECS s (< $1 s)"; else bad "took $SECS s"; fi; }
+LONG1=$(awk 'BEGIN { for (i = 0; i < 60000; i++) printf "a"; printf " ://x" }')                       # one 60 KB line
+LONGN=$(awk 'BEGIN { for (j = 0; j < 15; j++) { for (i = 0; i < 4085; i++) printf "a"; printf " ://x\n" } }')   # 15 lines of 4 KB
+trun "$HOOK" "$PB" "$(stop_in "$PB" "<details>x</details>
+$LONG1")"; assert_rc0; assert_out '"decision":"block"'; assert_out "U1"; tok_ 3   # stop-60k-blocks
+trun "$HOOK" "$PB" "$(stop_in "$PB" "<details>x</details>
+$LONGN")"; assert_rc0; assert_out '"decision":"block"'; assert_out "U1"; tok_ 3
+mk_t "$LONG1"; trun "$HOOK" "$P" "$(ups_in "$P")"; assert_rc0; tok_ 3   # advise: the previous reply measured for U5
+mk_t "$LONGN"; trun "$HOOK" "$P" "$(ups_in "$P")"; assert_rc0; tok_ 3
+
 mutation() {  # mutation <name> <exact line> <replacement> <project> <stdin> — a mutant must change the output
   local d="$WORK/m-$1" orig rc1
   rm -rf "$d"; mkdir -p "$d/lib"; cp "$LIB" "$d/lib/"
@@ -490,8 +504,8 @@ mk_t "$(printf '%s\n' "$GOOD_TABLE" | sed '/Next/,$d')
 $TAILQ"
 mutation tailaccept '    if (l ~ TQ) { tl = i; sub("^" qm, "", l) }' '    if (l ~ TQ) { sub("^" qm, "", l) }' "$P" "$(ups_in "$P")"
 
-hd "M14 the Stop filter drops only U4 — a U5-only reply (G17) must catch it"
-mutation u5stop "  ids=\$(mh_ug_ids \"\$text\" | grep -Ev '^U[45]\$')" "  ids=\$(mh_ug_ids \"\$text\" | grep -v U4)" "$PB" "$(stop_in "$PB" "$U5TWO")"
+hd "M14 the Stop path computes U5 (nou5 dropped) — a U5-only reply (G17) must catch it"
+mutation u5stop "  ids=\$(mh_ug_ids \"\$text\" nou5 | grep -v '^U4\$')   # nou5: U5 is never computed on Stop (it never blocks)" "  ids=\$(mh_ug_ids \"\$text\" | grep -v '^U4\$')" "$PB" "$(stop_in "$PB" "$U5TWO")"
 hd "M15 plain_language: off not honoured on UserPromptSubmit — G18 must catch it"
 mk_t "$U5TWO"
 mutation u5plain 'mh_plain_on "$fm" || ids=$(printf '"'"'%s\n'"'"' "$ids" | grep -v '"'"'^U5$'"'"')' '  :' "$PP" "$(ups_in "$PP")"

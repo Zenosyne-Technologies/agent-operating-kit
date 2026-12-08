@@ -57,7 +57,7 @@ if [ "$event" = Stop ]; then
     i=$((i + 1)); [ "$i" -lt 32 ] || break
   done
   text=$(printf '%s' "$MH_IN" | mh_get last_assistant_message) || exit 0
-  ids=$(mh_ug_ids "$text" | grep -Ev '^U[45]$')
+  ids=$(mh_ug_ids "$text" nou5 | grep -v '^U4$')   # nou5: U5 is never computed on Stop (it never blocks)
   [ -n "$ids" ] || exit 0
   printf '{"decision":"block","reason":"Marvin update gate (block mode): rewrite your last message to the user so it passes — %s. Formats: .marvin/agents/user-updates.md. Send only the corrected message, with no remark about the correction."}\n' "$(note "$ids")"
   exit 0
