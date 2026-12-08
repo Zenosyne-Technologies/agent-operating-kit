@@ -18,6 +18,7 @@
 <article class="card"><h3>Docker tidying</h3><p>Every Docker resource carries four labels, so throwaways are removed on time.</p><p class="cite">Guide: <a href="../reference.html#tidying"><code>tidying.md</code></a></p></article>
 <article class="card"><h3>Cost and telemetry</h3><p>With the telemetry plugin, spend feeds the cost signal and reports. Without it: n/a, never $0.</p><p class="cite">Guide: <a href="../reference.html#token-economics"><code>token-economics.md</code></a></p></article>
 <article class="card"><h3>User updates</h3><p>Fixed formats: the shipped table, the issue callout, and a Next and Open questions tail. A digest <a href="#harness-loop">re-reads them on drift</a>.</p><p class="cite">Guide: <a href="../reference.html#user-updates"><code>user-updates.md</code></a></p></article>
+<article class="card"><h3>Plain language</h3><p>Short sentences, one idea each, in your language. <a href="#plain-language">How it is checked</a>.</p><p class="cite">Guide: <a href="../reference.html#plain-language"><code>plain-language.md</code></a></p></article>
 </div>
 
 <h2 id="questions-flow">How a question travels</h2>
@@ -82,7 +83,7 @@
 <rect class="static" x="650" y="30" width="230" height="96" rx="8"/>
 <text class="ttl" x="664" y="54">On drift</text>
 <text class="ds" x="664" y="74">The last reply broke U1 to U3</text>
-<text class="ds" x="664" y="89">and the update gate is on.</text>
+<text class="ds" x="664" y="89">or U5, and the gate is on.</text>
 <path class="gate" d="M135 126V160H450" marker-end="url(#hlI)"/>
 <path class="gate" d="M450 126V156" marker-end="url(#hlI)"/>
 <path class="gate" d="M765 126V160H450" marker-end="url(#hlI)"/>
@@ -97,6 +98,15 @@
 <li>Without mods, the summary keeps no Marvin state. The SessionStart hook re-adds the kit core and the next prompt carries the digest.</li>
 </ul>
 <p class="hint">On a phone, scroll the diagram sideways.</p>
+
+<h2 id="plain-language">Plain language</h2>
+<p>Marvin writes short, plain sentences. It answers in the language you write in. <a href="../reference.html#plain-language">The guide</a> holds the rules.</p>
+<ul>
+<li>In chat, a sentence has one idea and at most 25 words. Update-gate check U5 advises when a reply runs long. It never blocks.</li>
+<li>In handbooks, the prose lint reads each page a writer saves. It lists the long lines. It never blocks.</li>
+<li>Code, commands, paths, labels and quotes stay as they are.</li>
+<li>Set <code>plain_language: off</code> in <code>PROJECT-INFO.md</code> to turn off the checks. The rules stay.</li>
+</ul>
 
 <h2 id="codex-lanes">Codex lanes</h2>
 <p>Each Codex lane runs on its own model and effort, separate from the Claude tiers (<a href="../reference.html#codex"><code>codex.md</code></a>).</p>
