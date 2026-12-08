@@ -6,7 +6,8 @@
 #   compaction — the first prompt after a compaction (a compact boundary, no user-role input since; a
 #                synthetic one — a task notification, a session message — rides it too)
 #   drift      — the previous reply broke the user-update format (U1–U3 of the update gate, the same
-#                mh_ug_ids check; U4 never counts; only when update_gate is not off)
+#                mh_ug_ids check, and U5 long prose unless plain_language is off; U4 never counts; only
+#                when update_gate is not off)
 #   cadence    — every Nth TYPED prompt (ruling R6), this one counted: P = typed prompts in the transcript + 1,
 #                and only when this prompt is typed itself (mh_prompt_stats / mh_prompt_typed)
 # N = harness_reminder in .marvin/PROJECT-INFO.md frontmatter: an integer 3–50; off = nothing at all
@@ -38,7 +39,8 @@ if [ "$nc" -ge 1 ] && [ "$sc" -eq 0 ]; then
 else
   ug=$(mh_fm_value "$fm" update_gate | tr 'A-Z' 'a-z')
   if [ "$ug" != off ]; then
-    ids=$(mh_ug_ids "$(mh_last_text "$tp" 2>/dev/null)" | grep -E '^U[123]$')
+    pat='^U[123]$'; mh_plain_on "$fm" && pat='^U[1235]$'
+    ids=$(mh_ug_ids "$(mh_last_text "$tp" 2>/dev/null)" | grep -E "$pat")
     [ -n "$ids" ] && reason=drift
   fi
   [ -z "$reason" ] && [ $(( (count + 1) % n )) -eq 0 ] && mh_prompt_typed && reason=cadence

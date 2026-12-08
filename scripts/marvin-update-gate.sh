@@ -5,14 +5,17 @@
 #   callout without five point lines (a bold-led bullet, or a point | detail table row, inside the blockquote
 #   or directly below it; the header row is no point) — and, when the English What / Impact / Cause / Fix /
 #   Needs you? are all there, not in that order · U4 a status update (a table row carrying a legend emoji,
-#   or a callout) with no bold-only line or markdown heading after it. STRUCTURE, not words: the same
-#   shape in the project's language passes (AOS-229). The questions tail line "❓ <N> <words> — <words>"
+#   or a callout) with no bold-only line or markdown heading after it · U5 long prose (v0.52.0, plain-language.md):
+#   three or more sentences over 25 words, or a paragraph over 5 sentences, outside code, tables, URLs and
+#   headings; advise only. STRUCTURE, not words: the same shape in the user's language passes (AOS-229). The questions tail line "❓ <N> <words> — <words>"
 #   (AOS-294): its leading ❓ is the only U2 exemption (any other emoji, or a second ❓, still trips U2); it is a U4 tail.
 # Fenced and inline code is ignored. Mode = update_gate in .marvin/PROJECT-INFO.md frontmatter:
 #   advise (default) — on UserPromptSubmit, check the PREVIOUS assistant text in the transcript and
-#                      inject one note with the prompt: passive, no extra turn. Stop stays silent.
+#                      inject one note with the prompt: passive, no extra turn. Stop stays silent. U5 is
+#                      advised only when plain_language is not off.
 #   block            — on Stop, send a message failing U1–U3 back once (never when stop_hook_active,
-#                      never while a background task runs). U4 only ever advises: an empty tail is legal.
+#                      never while a background task runs). U4 and U5 only ever advise: an empty tail is legal,
+#                      and a long sentence is a style call, so a U5-only reply is never sent back.
 #                      UserPromptSubmit advises every failed check exactly as in advise mode (passive, no extra
 #                      turn), so a message posted while a background task ran (Stop skipped) is still checked.
 #   off              — nothing.
@@ -39,6 +42,7 @@ note() {  # note <ids> — the constant advice for the failed checks
       U2) s="$s; U2 a status emoji outside the legend — use only ✅ ❌ ⚠️ ⏳ ⏭️" ;;
       U3) s="$s; U3 an issue callout without five bold points (What / Impact / Cause / Fix / Needs you? in that order, or the same in your language)" ;;
       U4) s="$s; U4 a status update with no Next / Open questions tail heading (or the same in your language) — end with it whenever anything is next or open" ;;
+      U5) s="$s; U5 long prose — three or more sentences over 25 words, or a paragraph over 5 sentences; split them (.marvin/agents/plain-language.md)" ;;
     esac
   done
   printf '%s' "${s#; }"
@@ -53,7 +57,7 @@ if [ "$event" = Stop ]; then
     i=$((i + 1)); [ "$i" -lt 32 ] || break
   done
   text=$(printf '%s' "$MH_IN" | mh_get last_assistant_message) || exit 0
-  ids=$(mh_ug_ids "$text" | grep -v U4)
+  ids=$(mh_ug_ids "$text" | grep -Ev '^U[45]$')
   [ -n "$ids" ] || exit 0
   printf '{"decision":"block","reason":"Marvin update gate (block mode): rewrite your last message to the user so it passes — %s. Formats: .marvin/agents/user-updates.md. Send only the corrected message, with no remark about the correction."}\n' "$(note "$ids")"
   exit 0
@@ -62,6 +66,7 @@ fi
 tp=$(printf '%s' "$MH_IN" | mh_get transcript_path) || exit 0
 text=$(mh_last_text "$tp") || exit 0
 ids=$(mh_ug_ids "$text")
+mh_plain_on "$fm" || ids=$(printf '%s\n' "$ids" | grep -v '^U5$')
 [ -n "$ids" ] || exit 0
 printf '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"Marvin update check — your previous message to the user broke the format (.marvin/agents/user-updates.md): %s. Apply the formats from this reply on; do not re-send or apologise for the earlier message."}}\n' "$(note "$ids")"
 exit 0

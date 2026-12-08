@@ -674,12 +674,13 @@ CURRENT="prose-para-cjk-skipped"; F mh_prose_long_para "$PL_JPPARA"; rc 0; eq ""
 CURRENT="prose-para-limit-arg"; F mh_prose_long_para "One. Two. Three." 2; rc 0; eq "1${TB}3"
 F mh_prose_long_para ""; rc 0; eq ""
 
-hd "UG2 mh_ug_ids: U5 on two long sentences or a long paragraph"
-CURRENT="ug-u5"; F mh_ug_ids "$(ws 30). $(ws 30)."; rc 0; eq "U5"
+hd "UG2 mh_ug_ids: U5 on three long sentences or a long paragraph (threshold 3, AOS-438 calibration)"
+CURRENT="ug-u5"; F mh_ug_ids "$(ws 30). $(ws 30). $(ws 30)."; rc 0; eq "U5"
+F mh_ug_ids "$(ws 30). $(ws 30)."; rc 0; eq ""
 F mh_ug_ids "$(ws 30)."; rc 0; eq ""
 F mh_ug_ids "All done. Nothing folded."; rc 0; eq ""
 F mh_ug_ids "$PP_SIX"; rc 0; eq "U5"
-F mh_ug_ids $'<details>x\n'"$(ws 30). $(ws 30)."; rc 0; eq "U1${NL}U5"
+F mh_ug_ids $'<details>x\n'"$(ws 30). $(ws 30). $(ws 30)."; rc 0; eq "U1${NL}U5"
 
 hd "PO1 mh_plain_on: rc 0 unless plain_language resolves to off"
 CURRENT="plain-on"
@@ -861,7 +862,7 @@ f_pl_lim()     { F mh_prose_long "$(ws 20)." x; }
 f_pp_five()    { F mh_prose_long_para "$PP_FIVE"; }
 f_pp_list()    { F mh_prose_long_para "$PP_LIST"; }
 f_pp_jp()      { F mh_prose_long_para "$PL_JPPARA"; }
-f_ug_one()     { F mh_ug_ids "$(ws 30)."; }
+f_ug_one()     { F mh_ug_ids "$(ws 30). $(ws 30)."; }
 f_ug_para()    { F mh_ug_ids "$PP_SIX"; }
 f_po_off()     { F mh_plain_on $'plain_language: off'; }
 hd "ML41 fences no longer skipped — prose-long-skips must catch it"
@@ -920,8 +921,8 @@ hd "ML67 a paragraph of exactly the limit flagged — prose-para-6 must catch it
 mutlib ppgt '  fs(); if (mode == "para" && pc > lim) print pl "\t" pc' '  fs(); if (mode == "para" && pc >= lim) print pl "\t" pc' f_pp_five
 hd "ML68 a non-numeric limit taken as 0 — prose-long-limit-arg must catch it"
 mutlib pllim 'BEGIN { if (lim !~ /^[0-9]+$/ || lim + 0 < 1) lim = (mode == "para") ? 5 : 25' 'BEGIN { if (lim == "") lim = (mode == "para") ? 5 : 25' f_pl_lim
-hd "ML69 U5 on a single long sentence — ug-u5 must catch it"
-mutlib ugone "  case \"\$l\" in *\$'\\n'*) echo U5 ;;" "  case \"\$l\" in ?*) echo U5 ;;" f_ug_one
+hd "ML69 U5 on two long sentences (threshold back to 2) — ug-u5 must catch it"
+mutlib ugone "  case \"\$l\" in *\$'\\n'*\$'\\n'*) echo U5 ;;" "  case \"\$l\" in *\$'\\n'*) echo U5 ;;" f_ug_one
 hd "ML70 U5 ignores a long paragraph — ug-u5 must catch it"
 mutlib ugpara '    *) [ -z "$(mh_prose_long_para "${1:-}")" ] || echo U5 ;; esac' '    *) : ;; esac' f_ug_para
 hd "ML71 plain_language: off no longer read — plain-on must catch it"

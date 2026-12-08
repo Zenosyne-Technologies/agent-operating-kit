@@ -282,13 +282,13 @@ END {
   if (u3) print "U3"
   if (st && tl <= st) print "U4" }
 AWK
-# U5 "long prose" (v0.52.0, AOS-437) follows U1–U4: two or more lines from mh_prose_long, or any from
-# mh_prose_long_para. mh_ug_ids reads no setting — callers filter U5 (update_gate, plain_language).
+# U5 "long prose" (v0.52.0, AOS-437) follows U1–U4: three or more lines from mh_prose_long (two tripped 19.7% of
+# final replies in the AOS-438 calibration, three 13.6%), or any from mh_prose_long_para. mh_ug_ids reads no setting — callers filter U5 (update_gate, plain_language).
 mh_ug_ids() {
   local l
   printf '%s\n' "${1:-}" | LC_ALL=C awk "$MH_UG_AWK"
   l=$(mh_prose_long "${1:-}")
-  case "$l" in *$'\n'*) echo U5 ;;
+  case "$l" in *$'\n'*$'\n'*) echo U5 ;;
     *) [ -z "$(mh_prose_long_para "${1:-}")" ] || echo U5 ;; esac
   return 0
 }
