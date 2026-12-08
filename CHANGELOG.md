@@ -2,6 +2,26 @@
 
 What changed in each Marvin release, newest first, in fixed categories — Action needed is what you must do after upgrading. Ask Marvin "what's new" (`/marvin:whats-new`) for the changes between your project's version and the latest. Full release notes: `docs/release-notes/`.
 
+## [0.52.0] — 2026-12-08
+
+### Added
+- `templates/marvin/agents/plain-language.md`: how Marvin writes. Short plain sentences in the reader's language, after ASD-STE100. What never changes, which language each text uses, and what the drift measure counts (AOS-440).
+- Update gate rule U5 (advisory): three or more sentences over 25 words, or a paragraph over 5 sentences. It shows only while `plain_language` is on; a U5 reply also draws the harness digest as `drift` (AOS-438).
+- `scripts/marvin-prose-lint.sh` (PostToolUse on Write, Edit and MultiEdit): an advisory on `<docs_location>/handbooks/*.md` that lists long sentences and paragraphs in the added text, ten at most (AOS-439).
+- Shared measure `mh_prose_long` / `mh_prose_long_para` in the hook lib. It skips code, tables, URLs, headings, a YAML header and lines over 4,096 bytes (AOS-437).
+- Optional key `plain_language: ste | off` (absent = `ste`). `off` turns off the checks, never the rules (AOS-442).
+- validate-kit check `plain-language` (34 checks); `scripts/test-prose-lint.sh`, the 27th suite (AOS-441, AOS-439).
+
+### Changed
+- The user-update rules block: reply in the language the user writes in, and write plain (AOS-440).
+- `docs_location` now applies to every installed kit path, the factory skills and the persona scope (AOS-445).
+- `mh_docs_loc` reads a leading dash, a `.` or `..` segment, or a first folder `.marvin`, `.claude` or `.git` (any case) as `.docs` (AOS-445).
+- The upgrade checks the docs root before any write and names the `issue_log_path` fix (AOS-445).
+- SessionStart test cap 175 → 200 words: the rules block grew by one line.
+
+### Action needed
+- Run `/marvin:upgrade-agent-os` to copy the new guide. If `docs_location` is not `.docs` while your kit docs are in `.docs/`, answer the upgrade's one question. See `upgrades/v0.52.0.md`.
+
 ## [0.51.2] — 2026-12-07
 
 ### Fixed
