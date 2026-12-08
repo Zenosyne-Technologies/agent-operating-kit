@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="generator" content="marvin build-docs">
+<title>v0.52.0 — Marvin writes plain - Marvin</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="../index.html">Marvin</a>
+<a class="gh-link" href="https://github.com/Zenosyne-Technologies/agent-operating-kit">GitHub</a>
+</header>
+<div class="layout">
+<aside class="sidebar">
+<details class="toc">
+<summary>Contents</summary>
+<nav aria-label="Contents">
+<ul class="tree">
+<li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html">Around the loop</a></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/sub-sessions.html">Sub-sessions</a></li><li><a href="../concepts/resource-gate.html">Resource gate</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li><li><a href="../concepts/agentic-security.html">Agentic security</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li><li><a href="../mods/token-telemetry.html">Token telemetry</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.52.0.html" aria-current="page">v0.52.0</a><ul class="tree__headings"><li><a href="#release-upgrade">Upgrade</a></li><li><a href="#release-changes">Changes</a></li></ul></li><li><a href="../releases/v0.51.2.html">v0.51.2</a></li><li><a href="../releases/v0.51.1.html">v0.51.1</a></li><li><a href="../releases/v0.51.0.html">v0.51.0</a></li><li><a href="../releases/v0.50.0.html">v0.50.0</a></li></ul></li>
+</ul>
+</nav>
+</details>
+</aside>
+<main id="main">
+<h1 id="v0-52-0-marvin-writes-plain">v0.52.0 — Marvin writes plain</h1>
+<p><strong>Consumers:</strong> run <code>/marvin:upgrade-agent-os</code>. Optionally set <code>plain_language: off</code> in <code>.marvin/PROJECT-INFO.md</code>. If <code>docs_location</code> is not <code>.docs</code>, read <code>upgrades/v0.52.0.md</code> first.</p>
+<p><strong>Why.</strong> Marvin's replies and handbooks drifted into long, dense sentences. Readers who work in a second language paid the most. Some replies also came back in English when the user wrote in another language (epic AOS-436). A field report from a second project showed that <code>docs_location</code> was read but not applied: installed guides still named <code>.docs/</code> (AOS-444, story AOS-445).</p>
+<p><strong>What changed.</strong></p>
+<ul>
+<li><strong>The guide (AOS-440).</strong> <code>.marvin/agents/plain-language.md</code> owns how Marvin writes. It follows ASD-STE100 in the kit's own words: short sentences, one idea each, active voice, commands for steps, one word per thing. It also says what never changes (code, paths, keys, quotes) and which language each text uses. In the rules block (kit core, digest, SessionStart hook), replies now follow the user's language, not the project's. A new line says to write plain.</li>
+<li><strong>The measure (AOS-437).</strong> The hook lib gains <code>mh_prose_long</code> and <code>mh_prose_long_para</code>. A sentence over 25 words or a paragraph over 5 sentences counts as long. The measure skips code, tables, URLs, headings, a YAML header and lines over 4,096 bytes. Scripts without spaces (Chinese, Japanese) are skipped. The measure is linear per line.</li>
+<li><strong>U5 in the update gate (AOS-438).</strong> A reply with three or more long sentences, or a long paragraph, gets an advisory note on the next prompt. It never blocks. It shows only while <code>plain_language</code> is on. A U5 reply also draws the harness digest as <code>drift</code>. The Stop path computes no U5, so U1–U3 still block on large replies.</li>
+<li><strong>The prose lint (AOS-439).</strong> <code>scripts/marvin-prose-lint.sh</code> runs after Write, Edit and MultiEdit on <code>&lt;docs_location&gt;/handbooks/*.md</code>. It lists long sentences in the added text only, ten at most. It is advisory, and it reaches sub-agents too.</li>
+<li><strong>The check (AOS-441).</strong> validate-kit <code>plain-language</code> pins the guide, its kit-core reference, the rules line and the lint's wiring.</li>
+<li><strong>docs_location applied (AOS-445).</strong> Install and upgrade write every kit path with the project's <code>docs_location</code>. The factory skills and the persona scope read it too. A value with a leading dash, a <code>.</code> or <code>..</code> segment, or a first folder <code>.marvin</code>, <code>.claude</code> or <code>.git</code> reads as <code>.docs</code>. The upgrade checks the docs root before any write.</li>
+<li><strong>Docs (AOS-442).</strong> The PROJECT-INFO overrides bullet (no new line), the install, upgrade and project-info skills, <em>Plain language</em> on <em>Around the loop</em>, the hooks page, README and rule 8.</li>
+</ul>
+<p><strong>Decisions and deviations, flagged for the architect.</strong></p>
+<ul>
+<li><strong>U5 trips on three long sentences, not two.</strong> The spec said two. I measured 580 final replies from 145 local transcripts, counts only. At two, U5 fired on 19.7 % of replies; the target was under 15 %. At three it fires on 13.6 % (3.1 % of all 5,166 replies). The 25-word limit did not change.</li>
+<li><strong>Lines over 4,096 bytes are not measured.</strong> This closes a quadratic case the security review found. A single-line paragraph of about 650 words or more gets no finding. A follow-up can report such a line without measuring it.</li>
+<li><strong>The SessionStart test cap went from 175 to 200 words.</strong> The rules block grew by one line. The output is now exactly 200 words, so there is no headroom.</li>
+<li><strong>No <code>plain_language</code> row on the site's Settings page.</strong> The builder admits only install-time keys there. The key is on <em>Around the loop</em>, the hooks page and the PROJECT-INFO bullet, like <code>harness_reminder</code>.</li>
+<li><strong>Known limits.</strong> On Windows, <code>.marvin./runs</code> may pass the reserved-folder check (inferred, not tested). The upgrade's docs-root check needs <code>.docs/index.md</code>, which installs before 2026-08-10 may lack.</li>
+</ul>
+<p><strong>Acceptance.</strong></p>
+<ul>
+<li><strong>Gates on <code>release/0.52.0</code></strong> (Claude Code 2.1.332, macOS): all 27 <code>scripts/test-*.sh</code> suites and <code>validate-kit.sh</code> (34 checks) pass with SIGPIPE ignored (<code>trap '' PIPE</code>) and again with the default SIGPIPE: persona-scope 2212, migrations 1233, build-docs 741, codex 679, hook-lib 614, agentic-lint 506, resource-gate 481, runs-sync 348, ticket-lint 307, autoupdate 286, docker-lint 257, session-hook 229, harness-reminder 228, worktree-sweep 225, context-budget 216, claude-md-split 176, kit-manifest 151, update-gate 142, worktree-mark 137, placeholder-check 123, docker-sweep 119, subagent-hooks 114, brief-lint 87, whats-new 62, prose-lint 61, codeguard 41, style-plugins 17. <code>claude plugin validate .</code> passes with the known warnings only; <code>claude plugin test .</code> passes (242 tests). No migration script is touched, so <code>mutate-migrations.sh</code> does not apply. The Windows CI job is not run locally.</li>
+<li><strong>Linux awk:</strong> in a local Linux container (mawk 1.3.4, no network), every suite this release touches passes: hook-lib, update-gate, harness-reminder, prose-lint, claude-md-split, session-hook, placeholder-check and agentic-lint. The other suites fail the same cases at v0.51.2 and at this release in that container, so none is new. gawk was not run locally; CI is its first run.</li>
+<li><strong>Scratch installs (repo rule 5),</strong> headless <code>claude -p --plugin-dir</code> on haiku, Local tracker. Install A (<code>.docs</code>) and B (<code>docs_location: docs</code>) both installed the guide, and the kit core cites it. B left no <code>.docs/</code> kit path in <code>.marvin/</code> or <code>docs/</code>. A reply with three 30-word sentences drew the U5 note on the next prompt. A <code>marvin:documenter</code> write of a 29-word sentence to a handbook drew the lint advisory, and the sub-agent quoted it. A Hungarian prompt in an English project got a Hungarian reply. An upgrade re-run on B changed nothing. An unattended upgrade of a copy of A with <code>docs_location: docs</code>, its kit docs still in <code>.docs/</code>, printed the docs-location STOP and wrote nothing.</li>
+<li><strong>Reviews:</strong> every story had a task review with spec and quality verdicts; AOS-445, AOS-437 and AOS-439 took one fix round each. The whole-branch review and a separate security review found the upgrade case of a second docs tree, a quadratic measure that let a large reply slip past the Stop gate, a MultiEdit re-parse per edit, and reserved first folders in <code>docs_location</code>. One fix wave fixed all of them, and a scoped re-review confirmed it. Release validation found that GNU <code>yes</code> broke a lint fixture on Linux; the test was fixed on the release branch.</li>
+<li><strong>Documentation (repo rule 10):</strong> README inventory rows for the guide, the lint and its suite; the suite count (27) and list; the check list (34, <code>plain-language</code>); rule 8 lists "prose lint" in <code>CLAUDE.md</code> and <code>AGENTS.md</code>; the PROJECT-INFO bullet; the install, upgrade and project-info skills; <code>user-updates.md</code>.</li>
+<li><strong>Site (repo rule 11):</strong> (a) the plain-language checks are a workflow change: <em>Plain language</em> on <em>Around the loop</em>, with its diagram and prose; (b) no new mod UI, so no screenshots.</li>
+<li><strong>Scope</strong> derived with <code>git log v0.51.2..HEAD --no-merges</code> on <code>release/0.52.0</code>.</li>
+</ul>
+<p><strong>Follow-ups (sev4, not filed).</strong> The R10 timing flake in the harness-reminder suite; parser gaps in the measure (indented code, a fence in a callout, setext headings, closing quotes after the full stop) and their pins; Edit placement when the first line is a fence, <code>---</code> or a bullet; the persona-scope <code>PS_SKG</code> list; Windows CI for the prose-lint and update-gate suites; the 4,096-byte line finding; the Windows trailing-dot case; the upgrade check's wording; the SessionStart word cap.</p>
+<section class="release-block release-block--upgrade">
+<h2 id="release-upgrade">Upgrade</h2>
+<p>Consumer-facing: <strong>Marvin writes plain.</strong> Replies and long texts use short sentences in the reader's own language, after ASD-STE100. A new guide, <code>.marvin/agents/plain-language.md</code>, owns the rules. Two advisory checks flag long prose. Kit paths now follow <code>docs_location</code>. Map: <code>docs</code> site page <em>Around the loop → Plain language</em>.</p>
+<ul>
+<li>Update the plugin, then run <code>/marvin:upgrade-agent-os</code>. The refresh copies the new guide and the updated kit core, <code>user-updates.md</code> and <code>ticket-filing.md</code>.</li>
+<li>Optional new key in <code>.marvin/PROJECT-INFO.md</code>: <code>plain_language: off</code> turns off the two checks. The rules stay. Absent means on; no line is added for you.</li>
+<li>If <code>docs_location</code> is not <code>.docs</code>, the refresh writes your kit guides with that path in place of <code>.docs/</code>.</li>
+<li>If <code>docs_location</code> names another folder while your kit docs are still in <code>.docs/</code> (every install before v0.52.0 used <code>.docs/</code>), the upgrade asks once. Keep <code>.docs</code> (it sets <code>docs_location: .docs</code>), or move <code>.docs/</code> to that folder yourself and run the upgrade again. An unattended run stops before any write.</li>
+<li>An <code>issue_log_path</code> of <code>.docs/&lt;rest&gt;</code> under another <code>docs_location</code> now stops the upgrade. Set <code>issue_log_path</code> to <code>&lt;docs_location&gt;/&lt;rest&gt;</code> if that file exists; else set <code>docs_location: .docs</code>.</li>
+<li>A <code>docs_location</code> whose first folder is <code>.marvin</code>, <code>.claude</code> or <code>.git</code> (any case) now reads as <code>.docs</code>.</li>
+<li>No migration script.</li>
+</ul>
+</section>
+<section class="release-block release-block--changes">
+<h2 id="release-changes">Changes</h2>
+<h3 id="changes-added">Added</h3>
+<ul>
+<li><code>templates/marvin/agents/plain-language.md</code>: how Marvin writes. Short plain sentences in the reader's language, after ASD-STE100. What never changes, which language each text uses, and what the drift measure counts (AOS-440).</li>
+<li>Update gate rule U5 (advisory): three or more sentences over 25 words, or a paragraph over 5 sentences. It shows only while <code>plain_language</code> is on; a U5 reply also draws the harness digest as <code>drift</code> (AOS-438).</li>
+<li><code>scripts/marvin-prose-lint.sh</code> (PostToolUse on Write, Edit and MultiEdit): an advisory on <code>&lt;docs_location&gt;/handbooks/*.md</code> that lists long sentences and paragraphs in the added text, ten at most (AOS-439).</li>
+<li>Shared measure <code>mh_prose_long</code> / <code>mh_prose_long_para</code> in the hook lib. It skips code, tables, URLs, headings, a YAML header and lines over 4,096 bytes (AOS-437).</li>
+<li>Optional key <code>plain_language: ste | off</code> (absent = <code>ste</code>). <code>off</code> turns off the checks, never the rules (AOS-442).</li>
+<li>validate-kit check <code>plain-language</code> (34 checks); <code>scripts/test-prose-lint.sh</code>, the 27th suite (AOS-441, AOS-439).</li>
+</ul>
+<h3 id="changes-changed">Changed</h3>
+<ul>
+<li>The user-update rules block: reply in the language the user writes in, and write plain (AOS-440).</li>
+<li><code>docs_location</code> now applies to every installed kit path, the factory skills and the persona scope (AOS-445).</li>
+<li><code>mh_docs_loc</code> reads a leading dash, a <code>.</code> or <code>..</code> segment, or a first folder <code>.marvin</code>, <code>.claude</code> or <code>.git</code> (any case) as <code>.docs</code> (AOS-445).</li>
+<li>The upgrade checks the docs root before any write and names the <code>issue_log_path</code> fix (AOS-445).</li>
+<li>SessionStart test cap 175 → 200 words: the rules block grew by one line.</li>
+</ul>
+<h3 id="changes-action-needed">Action needed</h3>
+<ul>
+<li>Run <code>/marvin:upgrade-agent-os</code> to copy the new guide. If <code>docs_location</code> is not <code>.docs</code> while your kit docs are in <code>.docs/</code>, answer the upgrade's one question. See <code>upgrades/v0.52.0.md</code>.</li>
+</ul>
+</section>
+
+</main>
+</div>
+<footer class="site-footer"><p>Marvin, the Agentic Operating System.</p></footer>
+<script src="../assets/site.js" defer></script>
+</body>
+</html>
