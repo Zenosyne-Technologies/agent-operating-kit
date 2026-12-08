@@ -30,6 +30,7 @@ Body: Obsidian wikilinks (`[[Page Name]]`) between pages; kebab-case filenames; 
 
 - **Developer**: software logic — purpose, the WHY behind nuanced behavior, flows/steps/rules that are NOT common sense, and how this module connects to others (link them). Never restate what clean code already says.
 - **User / Admin**: plain language — what it does and what to be aware of. Structure by what a LAYMAN would search for: main business capability, menu item, or screen/function (combine when natural) — not by code layout. Admin covers operation/configuration; user covers usage. No agent/tier internals, no code.
+- **All three**: write per `.marvin/agents/plain-language.md`.
 
 ## Discovery rule (MANDATORY, before writing)
 

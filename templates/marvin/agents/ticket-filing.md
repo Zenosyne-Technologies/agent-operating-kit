@@ -40,4 +40,6 @@ Where the rules live (each one owner; none restated here):
 - Native levels, the virtual-milestone rule, native type/field mirrors and operations: `.marvin/agents/tracker-config.md`.
 - An in-scope item caught in passing is a FINAL MESSAGE finding, not a comment; an unrelated one is an `UNRELATED:` line, not a comment.
 
+Write ticket text per `.marvin/agents/plain-language.md`.
+
 Filing with fully-prepared content is ponytail (micro-model) work, like every tracker call whose content is decided (`ponytail.md`); drafting content from raw findings is small-worker work.

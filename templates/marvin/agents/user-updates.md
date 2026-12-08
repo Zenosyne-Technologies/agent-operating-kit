@@ -37,7 +37,7 @@ This is a blockquote with a bold ⚠️ (needs attention) or ❌ (failed) lead. 
 
 A two-column table (`point | detail`) with the same five rows is an equal alternative when blockquotes render poorly.
 
-**Language.** The same structure may be written in the project's language, with the labels and headings translated (e.g. five bold points, a bold or `#` heading for the tail); the gate checks the shape, not the words.
+**Language.** Reply in the language the user writes in, with the labels and headings translated (e.g. five bold points, a bold or `#` heading for the tail); the gate checks the shape, not the words. Plain-language rules: `.marvin/agents/plain-language.md`.
 
 ## Enforcement
 

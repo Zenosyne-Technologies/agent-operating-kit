@@ -22,4 +22,4 @@ Scope (only what the change affects — skip untouched docs):
 5. **Project info** (`.marvin/PROJECT-INFO.md`): draft any meta fact the change altered — stack, dev command/ports, tracker coordinates, label-syntax version — in your report for the orchestrator to apply, as at item 3 (it is an agent-config path: `guardrails.md`, `agent-config-edit`).
 6. **Handbooks** (`{{DOCS_LOCATION}}/handbooks/`): the sole home for how the product now works — architecture, contracts, behavior. Per `handbooks.md` discovery, map the touched paths to pages; amend or create the affected developer/user/admin pages and their index entries; report which pages changed, or state explicitly that none were relevant.
 
-Keep diffs surgical; follow existing doc structure and tone. Attribution policy per core rules.
+Write plain per `.marvin/agents/plain-language.md`. Fix what the prose lint flags in the pages you wrote. List what is left as `note` lines in your run report, never as a FAIL. Keep diffs surgical; follow existing doc structure and tone. Attribution policy per core rules.

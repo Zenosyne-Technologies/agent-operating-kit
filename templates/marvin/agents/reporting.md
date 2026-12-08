@@ -18,6 +18,7 @@ All reports render FROM a stats snapshot — never query the tracker directly. C
 
 ## Rules
 
+- Write each render per `.marvin/agents/plain-language.md`.
 - Snapshot first, always — a render without a fresh same-day snapshot starts by dispatching collection.
 - Render briefs follow `briefing.md` (machine-consumed FINAL MESSAGE: `report: <path>` plus `comment: <url>` for close-outs).
 - Numbers come from the snapshot verbatim — an agent that recomputes or estimates figures is doing it wrong.
