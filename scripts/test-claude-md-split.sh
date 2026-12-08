@@ -170,6 +170,17 @@ P13() {  # issue-log-path: only a bare path under the docs root (docs_location, 
   run "$p" "$d"; has "issue-log-path-check: refused"
   printf -- '---\ndocs_location: docs/\n---\n' > "$d/.marvin/PROJECT-INFO.md"
   run "$p" "$d"; has "issue-log-path-check: ok"
+  # a pre-v0.52.0 .docs/ log under another docs_location: the refusal names the fix (v0.52.0 final review)
+  printf -- '---\ndocs_location: docs\n---\n' > "$d/.marvin/PROJECT-INFO.md"
+  run "$p" "$d"; has "issue-log-path-check: refused"; has "issue-log-path-fix: docs_location=.docs"
+  mkdir -p "$d/docs"; : > "$d/docs/issue-log.md"
+  run "$p" "$d"; has "issue-log-path-fix: issue_log_path=docs/issue-log.md"
+  printf '# X\n\n- A real bug → `.docs/../x.md` AND the tracker.\n' > "$d/CLAUDE.md"
+  run "$p" "$d"; has "issue-log-path-check: refused"
+  printf '%s\n' "$OUT" | grep -q '^issue-log-path-fix:'; [ $? -ne 0 ]; chk $? "no fix line for a crafted value"
+  rm -rf "$d/.marvin" "$d/docs"; printf '# X\n\n- A real bug → `docs/x.md` AND the tracker.\n' > "$d/CLAUDE.md"
+  run "$p" "$d"; has "issue-log-path-check: refused"
+  printf '%s\n' "$OUT" | grep -q '^issue-log-path-fix:'; [ $? -ne 0 ]; chk $? "no fix line under the default .docs"
 }
 
 elapsed() {  # elapsed <planner> <dir> — sets OUT, RC, SECS
@@ -295,6 +306,12 @@ mutate mode-guard-ignored P11 \
 mutate issue-log-path-unchecked P13 \
   'my $ilp_ok = defined $logpath && $logpath =~ m{\A\Q$docs_loc\E/[A-Za-z0-9._/\@+-]+\z} && $logpath !~ m{(?:\A|/)\.\.(?:/|\z)};' \
   'my $ilp_ok = defined $logpath;'
+mutate issue-log-fix-wrong P13 \
+  '  print "issue-log-path-fix: ", (-f "$root/$alt" ? "issue_log_path=$alt" : "docs_location=.docs"), "\n";   # named fix' \
+  '  print "issue-log-path-fix: docs_location=.docs\n";'
+mutate issue-log-fix-root-lost P13 \
+  '  print "issue-log-path-fix: ", (-f "$root/$alt" ? "issue_log_path=$alt" : "docs_location=.docs"), "\n";   # named fix' \
+  '  print "issue-log-path-fix: ", (-f "$alt" ? "issue_log_path=$alt" : "docs_location=.docs"), "\n";   # named fix'
 mutate issue-log-root-ignored P13 \
   'docs_loc=$(mh_docs_loc "$(mh_frontmatter "$ROOT" 2>/dev/null)")' \
   'docs_loc=.docs'
