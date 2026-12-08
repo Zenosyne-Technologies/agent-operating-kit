@@ -86,6 +86,12 @@ export const SECRET_IDS: readonly string[] = SECRETS.map(([id]) => id)
 
 export const AGENT = /^(orchestrator|marvin:[a-z0-9][a-z0-9-]*)$/
 export const AGENT_MAX = 40
+/**
+ * The longest brief questions_open takes (questions.md says the same; scripts/test-agentic-lint.sh pins the two).
+ * A brief is the card's title line, `Q<n> <brief>`: the narrowest Questions pane seen in use held about 45
+ * characters on that line, and `Q<n> ` takes 4 or 5 of them. The longer "what" belongs in the context.
+ */
+export const BRIEF_MAX = 40
 const URL_MAX = 300
 const ISSUE_TITLE_MAX = 80
 const SESSION_TITLE_MAX = 60

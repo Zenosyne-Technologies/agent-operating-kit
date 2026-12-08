@@ -272,9 +272,11 @@ test('pane: card', async ($, on) => {
     const one = await cardOf(ui, 1)
     const l1 = lines(one)
     expect(l1.find(l => l.text.includes('waiting on you'))?.props).toMatchObject({ backgroundColor: 'warning' })
-    expect(l1.find(l => l.text === 'Q1 Which auth flow?')?.props).toMatchObject({ weight: 'semibold', wrap: 'truncate-end' })
+    expect(l1.find(l => l.text === 'Q1 Which auth flow?')?.props).toMatchObject({ weight: 'semibold' })
+    // The title and the origin wrap to fit the pane (AOS-456): only the default wrap, never a cut.
+    expect(l1.find(l => l.text === 'Q1 Which auth flow?')?.props.wrap).toBeUndefined()
     expect(l1.find(l => l.text === '3h')?.props).toMatchObject({ dimColor: true })
-    expect(l1.find(l => l.text === CRUMBS)?.props).toMatchObject({ wrap: 'truncate-end' })
+    expect(l1.find(l => l.text === CRUMBS)?.props.wrap).toBeUndefined()
     expect(l1.find(l => l.text === ORIGIN.sessionTitle)?.props).toMatchObject({ dimColor: true, wrap: 'truncate-end' })
     const links = walk(one).filter(n => n.type === 'Link')
     expect(links).toHaveLength(1)
@@ -469,9 +471,11 @@ test('pane: narrow', async ($, on) => {
     const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns: 40 } })
     const card = await cardOf(ui, 1)
     const ls = lines(card)
-    // One row each, cut at the end: never a wall of wrapped text.
-    expect(ls.find(l => l.text === `Q1 ${brief}`)?.props).toMatchObject({ wrap: 'truncate-end' })
-    expect(ls.find(l => l.text.startsWith(`AOS-291 · ${long.issueTitle}`))?.props).toMatchObject({ wrap: 'truncate-end' })
+    // The title and the issue line wrap, so neither is cut (AOS-456): a brief longer than questions_open takes
+    // now (a file opened before the limit) and an 80-character issue title both show whole.
+    expect(ls.find(l => l.text === `Q1 ${brief}`)?.props.wrap).toBeUndefined()
+    expect(ls.find(l => l.text === `AOS-291 · ${long.issueTitle} › validate › validator security`)?.props.wrap).toBeUndefined()
+    // The session title and the state label stay one row each, cut at the end.
     expect(ls.find(l => l.text === long.sessionTitle)?.props).toMatchObject({ wrap: 'truncate-end' })
     expect(ls.find(l => l.text.includes('waiting on you'))?.props).toMatchObject({ wrap: 'truncate-end' })
     // The age keeps its room: it sits in a Box that does not shrink, beside the label that does.

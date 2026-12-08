@@ -7,6 +7,7 @@ import type { EngineInterface, On, ToolSpec } from 'claude-code'
 import {
   AGENT,
   AGENT_MAX,
+  BRIEF_MAX,
   EPIC,
   ISSUE,
   STEPS,
@@ -31,13 +32,20 @@ const SPECS: ToolSpec[] = [
     name: 'questions_open',
     description:
       `Open a question for the person in the Questions sidebar instead of asking it in the chat, as ${GUIDE} says: ` +
-      "a one-line brief, the context, 2 to 4 options with the one you suggest, gate: true only to mirror a consent question already asked with the host's question tool (the sidebar shows it read-only). " +
+      `a short brief (the card's title, at most ${BRIEF_MAX} characters), the context (the longer "what"), 2 to 4 options with the one you suggest, gate: true only to mirror a consent question already asked with the host's question tool (the sidebar shows it read-only). ` +
       'Writes .marvin/questions/Q<n>.md and returns {"q": n}. Refused, writing nothing, when any text matches a secret pattern.',
     inputSchema: {
       type: 'object',
       properties: {
-        brief: { type: 'string', description: 'The question in one line.' },
-        context: { type: 'string', description: 'What the person needs to answer it (Markdown).' },
+        brief: {
+          type: 'string',
+          maxLength: BRIEF_MAX,
+          description: `The card's title: a few words naming the decision, at most ${BRIEF_MAX} characters. The longer "what" goes in context.`,
+        },
+        context: {
+          type: 'string',
+          description: 'What the person needs to answer it (Markdown): the longer "what", why now, what each option costs. The card wraps it to fit the pane.',
+        },
         options: {
           type: 'array',
           minItems: 2,
@@ -157,6 +165,9 @@ const openInput = (e: Record<string, unknown>): OpenInput | string => {
   const problem = originProblem(origin as Origin)
   if (problem !== null) return problem
   if (!isFilled(brief)) return 'brief must be a non-empty string'
+  if (brief.length > BRIEF_MAX) {
+    return `brief must be at most ${BRIEF_MAX} characters (it is ${brief.length}): name the decision in a few words and put the rest in context`
+  }
   if (!isText(context)) return 'context must be a string'
   if (!Array.isArray(options) || options.length < 2 || options.length > 4) return 'options must list 2 to 4 options'
   const valid = options.every(o => typeof o === 'object' && o !== null && isFilled(o.label) && isText(o.detail))

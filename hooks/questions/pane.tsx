@@ -609,10 +609,10 @@ export const registerQuestionsPane = (on: On): void => {
             </Box>
           </Box>
           <Button key={`q:${r.q}`} plain onPress={() => toggle($, r.q)}>
-            <Text weight="semibold" wrap="truncate-end">{`Q${r.q} ${r.brief}`}</Text>
+            <Text weight="semibold">{`Q${r.q} ${r.brief}`}</Text>
           </Button>
           {crumbs.length > 0 && (
-            <Text wrap="truncate-end">
+            <Text>
               {crumbs.flatMap((crumb, i) => [
                 ...(i === 0 ? [] : [<Text dimColor>{SEP}</Text>]),
                 i === 0 && isLinked ? <Link href={r.issueUrl!}>{crumb}</Link> : crumb,
