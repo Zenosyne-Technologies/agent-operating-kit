@@ -21,10 +21,10 @@
 <nav aria-label="Contents">
 <ul class="tree">
 <li class="tree__section"><span class="tree__label">Start</span><ul class="tree__pages"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../start/first-session.html">First session</a></li><li><a href="../start/pm-tools.html">PM tools</a></li><li><a href="../start/upgrading.html">Upgrading</a></li><li><a href="../start/hooks.html">Hooks</a></li><li><a href="../start/windows.html">Windows &amp; portability</a></li></ul></li>
-<li class="tree__section is-current"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html" aria-current="page">Around the loop</a><ul class="tree__headings"><li><a href="#around">The pieces</a></li><li><a href="#questions-flow">How a question travels</a></li><li><a href="#harness-loop">The harness loop</a></li><li><a href="#codex-lanes">Codex lanes</a></li></ul></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/sub-sessions.html">Sub-sessions</a></li><li><a href="../concepts/resource-gate.html">Resource gate</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li><li><a href="../concepts/agentic-security.html">Agentic security</a></li></ul></li>
+<li class="tree__section is-current"><span class="tree__label">Concepts</span><ul class="tree__pages"><li><a href="../concepts/lifecycle.html">Lifecycle</a></li><li><a href="../concepts/sizing.html">Sizing</a></li><li><a href="../concepts/escalation.html">Escalation</a></li><li><a href="../concepts/around-the-loop.html" aria-current="page">Around the loop</a><ul class="tree__headings"><li><a href="#around">The pieces</a></li><li><a href="#questions-flow">How a question travels</a></li><li><a href="#harness-loop">The harness loop</a></li><li><a href="#plain-language">Plain language</a></li><li><a href="#codex-lanes">Codex lanes</a></li></ul></li><li><a href="../concepts/fleet.html">Fleet mode</a></li><li><a href="../concepts/sub-sessions.html">Sub-sessions</a></li><li><a href="../concepts/resource-gate.html">Resource gate</a></li><li><a href="../concepts/codeguard.html">CodeGuard rules</a></li><li><a href="../concepts/agentic-security.html">Agentic security</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Reference</span><ul class="tree__pages"><li><a href="../settings.html">Settings</a></li><li><a href="../skills.html">Skills &amp; commands</a></li><li><a href="../reference.html">Guides</a></li></ul></li>
 <li class="tree__section"><span class="tree__label">Mods</span><ul class="tree__pages"><li><a href="../mods/index.html">Overview</a></li><li><a href="../mods/questions-sidebar.html">Questions sidebar</a></li><li><a href="../mods/marvin-progress.html">Progress panel</a></li><li><a href="../mods/token-telemetry.html">Token telemetry</a></li></ul></li>
-<li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.51.2.html">v0.51.2</a></li><li><a href="../releases/v0.51.1.html">v0.51.1</a></li><li><a href="../releases/v0.51.0.html">v0.51.0</a></li><li><a href="../releases/v0.50.0.html">v0.50.0</a></li><li><a href="../releases/v0.49.0.html">v0.49.0</a></li></ul></li>
+<li class="tree__section"><span class="tree__label">Releases</span><ul class="tree__pages"><li><a href="../releases/index.html">All releases</a></li><li><a href="../releases/v0.52.0.html">v0.52.0</a></li><li><a href="../releases/v0.51.2.html">v0.51.2</a></li><li><a href="../releases/v0.51.1.html">v0.51.1</a></li><li><a href="../releases/v0.51.0.html">v0.51.0</a></li><li><a href="../releases/v0.50.0.html">v0.50.0</a></li></ul></li>
 </ul>
 </nav>
 </details>
@@ -50,6 +50,7 @@
 <article class="card"><h3>Docker tidying</h3><p>Every Docker resource carries four labels, so throwaways are removed on time.</p><p class="cite">Guide: <a href="../reference.html#tidying"><code>tidying.md</code></a></p></article>
 <article class="card"><h3>Cost and telemetry</h3><p>With the telemetry plugin, spend feeds the cost signal and reports. Without it: n/a, never $0.</p><p class="cite">Guide: <a href="../reference.html#token-economics"><code>token-economics.md</code></a></p></article>
 <article class="card"><h3>User updates</h3><p>Fixed formats: the shipped table, the issue callout, and a Next and Open questions tail. A digest <a href="#harness-loop">re-reads them on drift</a>.</p><p class="cite">Guide: <a href="../reference.html#user-updates"><code>user-updates.md</code></a></p></article>
+<article class="card"><h3>Plain language</h3><p>Short sentences, one idea each, in your language. <a href="#plain-language">How it is checked</a>.</p><p class="cite">Guide: <a href="../reference.html#plain-language"><code>plain-language.md</code></a></p></article>
 </div>
 
 <h2 id="questions-flow">How a question travels</h2>
@@ -114,7 +115,7 @@
 <rect class="static" x="650" y="30" width="230" height="96" rx="8"/>
 <text class="ttl" x="664" y="54">On drift</text>
 <text class="ds" x="664" y="74">The last reply broke U1 to U3</text>
-<text class="ds" x="664" y="89">and the update gate is on.</text>
+<text class="ds" x="664" y="89">or U5, and the gate is on.</text>
 <path class="gate" d="M135 126V160H450" marker-end="url(#hlI)"/>
 <path class="gate" d="M450 126V156" marker-end="url(#hlI)"/>
 <path class="gate" d="M765 126V160H450" marker-end="url(#hlI)"/>
@@ -129,6 +130,15 @@
 <li>Without mods, the summary keeps no Marvin state. The SessionStart hook re-adds the kit core and the next prompt carries the digest.</li>
 </ul>
 <p class="hint">On a phone, scroll the diagram sideways.</p>
+
+<h2 id="plain-language">Plain language</h2>
+<p>Marvin writes short, plain sentences. It answers in the language you write in. <a href="../reference.html#plain-language">The guide</a> holds the rules.</p>
+<ul>
+<li>In chat, a sentence has one idea and at most 25 words. Update-gate check U5 advises when a reply runs long. It never blocks.</li>
+<li>In handbooks, the prose lint reads each page a writer saves. It lists the long lines. It never blocks.</li>
+<li>Code, commands, paths, labels and quotes stay as they are.</li>
+<li>Set <code>plain_language: off</code> in <code>PROJECT-INFO.md</code> to turn off the checks. The rules stay.</li>
+</ul>
 
 <h2 id="codex-lanes">Codex lanes</h2>
 <p>Each Codex lane runs on its own model and effort, separate from the Claude tiers (<a href="../reference.html#codex"><code>codex.md</code></a>).</p>

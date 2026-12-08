@@ -9,7 +9,7 @@ created: {{INSTALL_DATE}}
 updated: {{INSTALL_DATE}}
 ---
 
-# `.docs/refactor/`
+# `{{DOCS_LOCATION}}/refactor/`
 
 **Belongs here**: debt that has been identified and described — the current shape, why it hurts, the blast radius, and what any cleanup must preserve. One area of debt per document. When the cleanup is scheduled it gets a tracker issue that LINKS here; the document stays as the rationale and flips to `status: historical` once the work lands.
 

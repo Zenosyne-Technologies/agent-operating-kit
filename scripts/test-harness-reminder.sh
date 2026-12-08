@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # test-harness-reminder.sh — behavioural tests for scripts/marvin-harness-reminder.sh (v0.51.0).
 # Pins the cadence (default 10, 3–50, off, loose values; typed prompts only, ruling R6), the prompt counted
-# exactly once, the first prompt after a compaction (a synthetic one included), format drift (U1–U3 only,
-# never U4, never with update_gate off), spoofed tool-input JSON, Marvin-only and sub-agent silence,
+# exactly once, the first prompt after a compaction (a synthetic one included), format drift (U1–U3 and U5,
+# never U4, never with update_gate off; U5 never with plain_language: off), spoofed tool-input JSON, Marvin-only and sub-agent silence,
 # linked-worktree roots, an unreadable transcript, a 120 MB transcript and a 100 MB tool-result line inside
 # 3 s and a 100 MB typed line inside the timeout,
 # a digest with JSON-special bytes, valid JSON, constant text (nothing echoed) and exit 0.
@@ -106,6 +106,24 @@ mk_t 9 "<details>x</details>"; go "$P"; assert_reason drift   # one block only, 
 PU="$WORK/pu"; mk_project "$PU" "update_gate: off"; mk_t 2 "<details>x</details>"; go "$PU"; assert_empty
 mk_t 9 "<details>x</details>"; go "$PU"; assert_reason cadence
 PB="$WORK/pb"; mk_project "$PB" "update_gate: block"; mk_t 2 "<details>x</details>"; go "$PB"; assert_reason drift
+
+hd "R4b format drift counts U5 (long prose, v0.52.0) — unless update_gate or plain_language is off"
+longs() { local i s=""; for ((i = 0; i < ${1:-26}; i++)); do s="$s alpha"; done; printf '%s.' "${s# }"; }
+U5TWO="$(longs 26) $(longs 27) $(longs 28)"   # three long sentences: the threshold
+mk_t 2 "$U5TWO"; go "$P"; assert_reason drift   # drift-u5
+mk_t 2 'Alpha one. Alpha two. Alpha three. Alpha four. Alpha five. Alpha six.'; go "$P"; assert_reason drift   # a six-sentence paragraph
+mk_t 2 "$(longs 26)"; go "$P"; assert_empty   # one long sentence is below the threshold
+mk_t 2 "$(longs 26) $(longs 27)"; go "$P"; assert_empty   # two are below it too (calibrated 3, AOS-438)
+mk_t 9 "$U5TWO"; go "$P"; assert_reason drift; assert_no 'reason=\"cadence\"'   # drift beats cadence
+mk_t 2 "| item | note |
+|---|---|
+| AOS-12 | $U5TWO |"; go "$P"; assert_empty   # a table row is not measured
+PUG="$WORK/pug"; mk_project "$PUG" "update_gate: off"; mk_t 2 "$U5TWO"; go "$PUG"; assert_empty   # drift-u5-update-gate-off
+PPL="$WORK/ppl"; mk_project "$PPL" "plain_language: off"; mk_t 2 "$U5TWO"; go "$PPL"; assert_empty   # drift-u5-plain-off
+mk_t 2 "<details>x</details> $U5TWO"; go "$PPL"; assert_reason drift   # U1 still drifts with plain_language: off
+mk_t 9 "$U5TWO"; go "$PPL"; assert_reason cadence   # plain off: the cadence still fires
+PPS="$WORK/pps"; mk_project "$PPS" "plain_language: ste"; mk_t 2 "$U5TWO"; go "$PPS"; assert_reason drift
+mk_t 3 "$U5TWO"; add_compact; go "$P"; assert_reason compaction   # compaction wins over U5 drift
 
 hd "R5 scope: non-Marvin, sub-agent, other events, unreadable transcript"
 mkdir -p "$WORK/plain"; mk_t 9; go "$WORK/plain"; assert_empty; assert_rc0

@@ -15,7 +15,8 @@ You work in a Marvin-orchestrated project. Its operating rules live in `.marvin/
 - Issue/blocker: a callout — What / Impact / Cause / Fix / Needs you? — in order.
 - Link reports and tickets; never paste them.
 - End every message with Next / Open questions (empty ones dropped); with the sidebar, the latter is `❓ <N> open questions — see the Questions sidebar`.
-- Same structure in project's language.
+- Reply in the language the user writes in: same structure, translate only the labels.
+- Write plain (STE): short sentences, one idea each, active voice, commands for steps, one word per thing (`.marvin/agents/plain-language.md`).
 <!-- user-update-rules:end -->
 
 Detail — evidence, test counts, file lists — lives in tickets, files and reports: name where it is, never copy it into chat.

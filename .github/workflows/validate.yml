@@ -62,6 +62,8 @@ jobs:
         run: bash scripts/test-persona-scope.sh
       - name: Run kit manifest tests
         run: bash scripts/test-kit-manifest.sh
+      - name: Run prose lint tests
+        run: bash scripts/test-prose-lint.sh
   windows:
     # Git Bash on windows-latest: the hooks are bash scripts. First run pending (cannot be verified before a push).
     continue-on-error: true   # until its first green run — then remove this line

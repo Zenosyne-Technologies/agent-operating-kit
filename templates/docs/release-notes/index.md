@@ -9,7 +9,7 @@ created: {{INSTALL_DATE}}
 updated: {{INSTALL_DATE}}
 ---
 
-# `.docs/release-notes/`
+# `{{DOCS_LOCATION}}/release-notes/`
 
 **Belongs here**: exactly one document per RELEASED version, named `v<version>.md`, carrying `type: release-note` and a body that mirrors that version's annotated tag message — what changed, for whom, and what a consumer must do. The tag is the release; this document is how the release stays findable, because a tag message is not reachable by the crawl and cannot be linked from an index. The BODY is that shared text and the header is machine metadata, but what a tag message may contain — like the branch model, the tagging authority, version spelling and semver classification — is decided in the project's git strategy and nowhere else, this index included. A release is whatever scope was frozen, so do not expect one document per milestone: a milestone may span several releases, and a patch, a hotfix or a batch of reported bugs is a release of its own.
 

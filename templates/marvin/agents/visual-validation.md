@@ -13,7 +13,7 @@ Fresh design reviewer, NEVER the builder (fresh-eyes discipline per `validation-
 ## Getting the surfaces to check
 - Read the builder's FINAL MESSAGE `SURFACES:` line (per `briefing.md`) — authoritative, the builder knows what it touched.
 - Union it with the orchestrator's **diff heuristic**: changed files matched against the screen catalog's routes/sources to surface entries the builder may have under-declared. Safety net only — it never overrides or replaces a builder declaration, only adds to it.
-- Resolve each surface against the project's **screen-catalog developer docs** — an index-based catalog of screens under `.docs/` (index → per-screen guide → deeper), built in AOS-125; PROJECT-INFO holds only the top-level screen guides pointing into it. Until that catalog exists, take surfaces from the two lines above.
+- Resolve each surface against the project's **screen-catalog developer docs** — an index-based catalog of screens under `{{DOCS_LOCATION}}/` (index → per-screen guide → deeper), built in AOS-125; PROJECT-INFO holds only the top-level screen guides pointing into it. Until that catalog exists, take surfaces from the two lines above.
 - Resolve run details from PROJECT-INFO `dev_command`/`app_type` and `.claude/launch.json`.
 
 ## Capture (with graceful degradation)
@@ -29,7 +29,7 @@ Fresh design reviewer, NEVER the builder (fresh-eyes discipline per `validation-
 - When the project already runs Playwright (`validation-agent.md`'s scripted-E2E hook), capture via `browser_navigate` → `browser_resize` → `browser_take_screenshot` instead of the pane, and read `browser_console_messages` for console/network errors — extra signal a screenshot alone misses. Prefer it when an E2E harness already boots the app, or when runtime errors matter; otherwise the browser pane is the default.
 
 ## Design/UX checklist (generic)
-Hierarchy · spacing/rhythm · alignment/grid · grouping & placement · consistency (type/colour/components) · contrast & basic a11y (WCAG AA, focus states, hit targets) · responsive at declared breakpoints · affordances & UX states · empty/loading/error states legible. Each finding cites surface + breakpoint + a screenshot. Project design-system rules bind via named `.docs/information/` files (severity-tagged).
+Hierarchy · spacing/rhythm · alignment/grid · grouping & placement · consistency (type/colour/components) · contrast & basic a11y (WCAG AA, focus states, hit targets) · responsive at declared breakpoints · affordances & UX states · empty/loading/error states legible. Each finding cites surface + breakpoint + a screenshot. Project design-system rules bind via named `{{DOCS_LOCATION}}/information/` files (severity-tagged).
 
 ## Severity
 sev1 = UI broken/unusable (hidden control, illegible primary contrast, layout collapse at a supported breakpoint, clipped/inaccessible content); sev2 = major hierarchy/consistency break on a primary flow; sev3/sev4 = advisory polish. Only sev1/sev2 gate at the UI release gate; everything is advisory at task level.

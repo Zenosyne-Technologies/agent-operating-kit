@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # test-update-gate.sh — behavioural tests for scripts/marvin-update-gate.sh (v0.38.0).
-# Pins U1–U4 (pass and fail), code stripping, advise on UserPromptSubmit from the PREVIOUS transcript text,
-# block mode at Stop (once: never under stop_hook_active, never while a background task runs; U4 never
-# blocks), off, non-Marvin and sub-agent silence, no echo of message content, never writes, exit 0.
+# Pins U1–U5 (pass and fail), code stripping, advise on UserPromptSubmit from the PREVIOUS transcript text,
+# block mode at Stop (once: never under stop_hook_active, never while a background task runs; U4 and U5 never
+# block), U5 (long prose, v0.52.0) silent under plain_language: off, off, non-Marvin and sub-agent silence,
+# no echo of message content, never writes, exit 0.
 set -uo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 HOOK="$SCRIPT_DIR/marvin-update-gate.sh"; LIB="$SCRIPT_DIR/lib/marvin-hook-lib.sh"
@@ -325,7 +326,74 @@ mk_t "$GOOD_TABLE
 
 - ship it? (questions sidebar unavailable)"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_empty   # U4 list-fallback
 
+hd "G16 U5 long prose (v0.52.0): advised on the next prompt, three long sentences or one long paragraph; silent for tables and code"
+longs() { local i s=""; for ((i = 0; i < ${1:-26}; i++)); do s="$s alpha"; done; printf '%s.' "${s# }"; }   # longs [words] — one sentence of N words
+mk_projectp() {  # mk_projectp <dir> <update_gate|-> <plain_language> — a project with an explicit plain_language setting
+  rm -rf "$1"; mkdir -p "$1/.marvin"
+  { printf -- '---\nkit_version: 0.52.0\n'; [ "$2" != - ] && printf 'update_gate: %s\n' "$2"; printf 'plain_language: %s\n' "$3"; printf -- '---\nFacts.\n'; } > "$1/.marvin/PROJECT-INFO.md"
+}
+U5TWO="$(longs 26) $(longs 27) $(longs 28)"   # three long sentences: the threshold
+U5PARA='Alpha one. Alpha two. Alpha three. Alpha four. Alpha five. Alpha six.'
+mk_t "$U5TWO"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_rc0; assert_json   # u5-two-long
+assert_out "U5 long prose"; assert_out "plain-language.md"; assert_out "Marvin update check"
+mk_t "$U5PARA"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_out "U5 long prose"   # u5-six-sentence-para
+mk_t "$(longs 26)"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_empty   # one long sentence is below the threshold
+mk_t "$(longs 26) $(longs 27)"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_empty   # two are below it too (calibrated 3, AOS-438)
+mk_t "$(longs 25) $(longs 25) $(longs 25)"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_empty   # 25 words is not over the limit
+mk_t "Alpha one. Alpha two. Alpha three. Alpha four. Alpha five."; run "$HOOK" "$P" "$(ups_in "$P")"; assert_empty   # five sentences pass
+mk_t "| item | note |
+|---|---|
+| AOS-12 | $(longs 26) $(longs 27) $(longs 28) |
+| AOS-13 | $(longs 28) $(longs 29) $(longs 30) |"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_empty   # u5-silent-table-reply
+mk_t "Example:
+\`\`\`
+$U5TWO
+$U5PARA
+\`\`\`
+and \`$U5TWO\` inline."; run "$HOOK" "$P" "$(ups_in "$P")"; assert_empty   # u5-silent-code-block
+mk_t "$U5TWO" ascii; run "$HOOK" "$P" "$(ups_in "$P")"; assert_out "U5"
+mk_t "<details>x</details> $U5TWO"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_out "U1"; assert_out "U5 long prose"   # alongside another failed check
+mk_t "ZQX-ECHO-MARK $U5TWO"; run "$HOOK" "$P" "$(ups_in "$P")"; assert_json; assert_no "ZQX-ECHO-MARK"   # the note is constant text
+run "$HOOK" "$PB" "$(ups_in "$PB")"; assert_out "U5 long prose"   # block-mode UserPromptSubmit advises U5 too
+
+hd "G17 U5 never blocks at Stop (a U5-only reply is never sent back); a mixed reply is sent back without U5"
+run "$HOOK" "$PB" "$(stop_in "$PB" "$U5TWO")"; assert_rc0; assert_empty   # u5-block-not-sent-back
+run "$HOOK" "$PB" "$(stop_in "$PB" "$U5PARA")"; assert_empty
+run "$HOOK" "$PB" "$(stop_in "$PB" "<details>x</details> $U5TWO")"; assert_json; assert_out '"decision":"block"'; assert_out "U1"; assert_no "U5"
+run "$HOOK" "$P" "$(stop_in "$P" "$U5TWO")"; assert_empty   # advise mode: Stop silent
+
+hd "G18 plain_language: off silences U5 and nothing else"
+PP="$WORK/pp"; mk_projectp "$PP" - off
+mk_t "$U5TWO"; run "$HOOK" "$PP" "$(ups_in "$PP")"; assert_empty   # u5-plain-off
+mk_t "$U5PARA"; run "$HOOK" "$PP" "$(ups_in "$PP")"; assert_empty
+mk_t "<details>x</details> $U5TWO"; run "$HOOK" "$PP" "$(ups_in "$PP")"; assert_out "U1"; assert_no "U5"   # U1 still fires
+PPB="$WORK/ppb"; mk_projectp "$PPB" block off
+mk_t "$U5TWO"; run "$HOOK" "$PPB" "$(ups_in "$PPB")"; assert_empty
+run "$HOOK" "$PPB" "$(stop_in "$PPB" "<details>x</details>")"; assert_out '"decision":"block"'; assert_out "U1"
+PPO="$WORK/ppo"; mk_projectp "$PPO" - OFF
+mk_t "$U5TWO"; run "$HOOK" "$PPO" "$(ups_in "$PPO")"; assert_empty   # case-insensitive
+PPS="$WORK/pps"; mk_projectp "$PPS" - ste
+mk_t "$U5TWO"; run "$HOOK" "$PPS" "$(ups_in "$PPS")"; assert_out "U5"   # ste = on
+PPX="$WORK/ppx"; mk_projectp "$PPX" - bogus
+mk_t "$U5TWO"; run "$HOOK" "$PPX" "$(ups_in "$PPX")"; assert_out "U5"   # an unknown value = on
+PGO="$WORK/pgo"; mk_projectp "$PGO" off ste
+mk_t "$U5TWO"; run "$HOOK" "$PGO" "$(ups_in "$PGO")"; assert_empty   # update_gate: off still wins
+
 # ── mutations ──────────────────────────────────────────────────────────────────────────────────────
+hd "G19 long replies stay inside the hook budget (AOS-437/438 security fix): a 60 KB reply still blocks on U1"
+# trun <hook> <project> <stdin> — run, with the wall time in SECS; fast <secs> — SECS under <secs>
+trun() { local TIMEFORMAT=%R; { time run "$@"; } 2> "$WORK/tm"; SECS=$(tail -n 1 "$WORK/tm"); }
+fast() { awk -v s="$SECS" -v m="$1" 'BEGIN { exit !(s + 0 < m + 0) }'; }
+tok_() { if fast "$1"; then ok "finished in $SECS s (< $1 s)"; else bad "took $SECS s"; fi; }
+LONG1=$(awk 'BEGIN { for (i = 0; i < 60000; i++) printf "a"; printf " ://x" }')                       # one 60 KB line
+LONGN=$(awk 'BEGIN { for (j = 0; j < 15; j++) { for (i = 0; i < 4085; i++) printf "a"; printf " ://x\n" } }')   # 15 lines of 4 KB
+trun "$HOOK" "$PB" "$(stop_in "$PB" "<details>x</details>
+$LONG1")"; assert_rc0; assert_out '"decision":"block"'; assert_out "U1"; tok_ 3   # stop-60k-blocks
+trun "$HOOK" "$PB" "$(stop_in "$PB" "<details>x</details>
+$LONGN")"; assert_rc0; assert_out '"decision":"block"'; assert_out "U1"; tok_ 3
+mk_t "$LONG1"; trun "$HOOK" "$P" "$(ups_in "$P")"; assert_rc0; tok_ 3   # advise: the previous reply measured for U5
+mk_t "$LONGN"; trun "$HOOK" "$P" "$(ups_in "$P")"; assert_rc0; tok_ 3
+
 mutation() {  # mutation <name> <exact line> <replacement> <project> <stdin> — a mutant must change the output
   local d="$WORK/m-$1" orig rc1
   rm -rf "$d"; mkdir -p "$d/lib"; cp "$LIB" "$d/lib/"
@@ -435,6 +503,12 @@ hd "M13 tail line not accepted as the U4 tail — the U4 tail-line fixture (G15)
 mk_t "$(printf '%s\n' "$GOOD_TABLE" | sed '/Next/,$d')
 $TAILQ"
 mutation tailaccept '    if (l ~ TQ) { tl = i; sub("^" qm, "", l) }' '    if (l ~ TQ) { sub("^" qm, "", l) }' "$P" "$(ups_in "$P")"
+
+hd "M14 the Stop path computes U5 (nou5 dropped) — a U5-only reply (G17) must catch it"
+mutation u5stop "  ids=\$(mh_ug_ids \"\$text\" nou5 | grep -v '^U4\$')   # nou5: U5 is never computed on Stop (it never blocks)" "  ids=\$(mh_ug_ids \"\$text\" | grep -v '^U4\$')" "$PB" "$(stop_in "$PB" "$U5TWO")"
+hd "M15 plain_language: off not honoured on UserPromptSubmit — G18 must catch it"
+mk_t "$U5TWO"
+mutation u5plain 'mh_plain_on "$fm" || ids=$(printf '"'"'%s\n'"'"' "$ids" | grep -v '"'"'^U5$'"'"')' '  :' "$PP" "$(ups_in "$PP")"
 
 printf '\n----\ntest-update-gate: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]

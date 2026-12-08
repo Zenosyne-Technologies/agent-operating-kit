@@ -10,7 +10,7 @@ updated: {{INSTALL_DATE}}
 
 A header exists so an agent can decide whether to open a body WITHOUT opening it. An index exists so it never has to guess which bodies exist. Everything below serves those two sentences.
 
-**Who carries what**: full header — every document under `.docs/`. Reduced header (`doc`, `type`, `status`, `summary`, `updated`) — every guide in `.marvin/agents/`. No header — RECORDS, which are appended to rather than authored and have their own machine format: `.marvin/PROJECT-INFO.md`, `.marvin/MEMORY.md`, `CLAUDE.md`, `.marvin/CLAUDE.marvin.md`, the issue log at `{{DOCS_ISSUE_LOG_PATH}}`, everything under `.docs/project-management/`, and the committed reports under `.marvin/reports/` (outside `.docs/`, so no crawl reaches them). A record that is indexed anyway gets its row written by hand — there is no `summary:` to quote. Not a document at all — the gitignored run reports under `.marvin/runs/`, the task ledger included (`briefing.md` item 11): no header, no index row.
+**Who carries what**: full header — every document under `{{DOCS_LOCATION}}/`. Reduced header (`doc`, `type`, `status`, `summary`, `updated`) — every guide in `.marvin/agents/`. No header — RECORDS, which are appended to rather than authored and have their own machine format: `.marvin/PROJECT-INFO.md`, `.marvin/MEMORY.md`, `CLAUDE.md`, `.marvin/CLAUDE.marvin.md`, the issue log at `{{DOCS_ISSUE_LOG_PATH}}`, everything under `{{DOCS_LOCATION}}/project-management/`, and the committed reports under `.marvin/reports/` (outside `{{DOCS_LOCATION}}/`, so no crawl reaches them). A record that is indexed anyway gets its row written by hand — there is no `summary:` to quote. Not a document at all — the gitignored run reports under `.marvin/runs/`, the task ledger included (`briefing.md` item 11): no header, no index row.
 
 ## Header keys
 
@@ -39,12 +39,12 @@ One table per `index.md`, one row per child. The canonical row is `| item | what
 
 Exactly two folders extend that row, and a third does not exist until it is added here. Extra columns are INSERTED immediately after `item`; the four canonical columns keep their names, their order and their presence — none is dropped, none is moved:
 
-- `.docs/information/` → `| item | severity | relevance | what it covers | status | updated |`, rows sorted by severity (`information-guide.md`).
-- `.docs/handbooks/<audience>/` → `| item | sources | what it covers | status | updated |`, `sources` naming the code paths that page documents (`handbooks.md`).
+- `{{DOCS_LOCATION}}/information/` → `| item | severity | relevance | what it covers | status | updated |`, rows sorted by severity (`information-guide.md`).
+- `{{DOCS_LOCATION}}/handbooks/<audience>/` → `| item | sources | what it covers | status | updated |`, `sources` naming the code paths that page documents (`handbooks.md`).
 
 ## Search protocol
 
-1. Start at `.docs/index.md`. Always.
+1. Start at `{{DOCS_LOCATION}}/index.md`. Always.
 2. Descend ONLY into branches whose description matches the need.
 3. At a leaf, read the YAML header.
 4. Open the body only if the header says it is relevant; follow `not_about:` redirects instead of guessing.
@@ -57,4 +57,4 @@ The single owner of this boundary, cited rather than restated wherever it applie
 
 **Maintenance**: whoever creates or structurally changes a document updates its `updated:` and EVERY index row on the path to it, in the same commit. An unindexed document does not exist.
 
-**Why `.marvin/agents/` is reduced** (settled — do not re-litigate): those guides are REACHED BY NAME — from `.marvin/CLAUDE.marvin.md`'s *Rules cascade*, or from another guide that cites them, as `reporting.md` cites `stats-collection-brief.md` — never by crawling. Whoever sent you there already named the guide and said why, so `keywords`/`level`/`covers` would serve a search that never happens. What remains earns its keep across kit upgrades: `status:` + `superseded_by:` is how a stale guide announces itself, and `summary:` lets a brief cite one without loading it. The dependency runs ONE WAY: a `.marvin/` guide or the cascade may point INTO `.docs/`, but a `.docs/` document is tool-agnostic and self-contained — it never cites `.marvin/` or names the orchestrator, because an agent reaches THIS standard through the cascade, not through a pointer embedded in a doc.
+**Why `.marvin/agents/` is reduced** (settled — do not re-litigate): those guides are REACHED BY NAME — from `.marvin/CLAUDE.marvin.md`'s *Rules cascade*, or from another guide that cites them, as `reporting.md` cites `stats-collection-brief.md` — never by crawling. Whoever sent you there already named the guide and said why, so `keywords`/`level`/`covers` would serve a search that never happens. What remains earns its keep across kit upgrades: `status:` + `superseded_by:` is how a stale guide announces itself, and `summary:` lets a brief cite one without loading it. The dependency runs ONE WAY: a `.marvin/` guide or the cascade may point INTO `{{DOCS_LOCATION}}/`, but a `{{DOCS_LOCATION}}/` document is tool-agnostic and self-contained — it never cites `.marvin/` or names the orchestrator, because an agent reaches THIS standard through the cascade, not through a pointer embedded in a doc.

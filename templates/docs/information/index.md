@@ -9,7 +9,7 @@ created: {{INSTALL_DATE}}
 updated: {{INSTALL_DATE}}
 ---
 
-# `.docs/information/`
+# `{{DOCS_LOCATION}}/information/`
 
 **Belongs here**: one durable constraint, warning, gotcha or hard-won rule per file — something a future agent must obey, that stays true beyond the task that discovered it. Each is `type: information` and adds `severity:` and `relevance:` to its header; this index is `type: reference` and carries neither. The folder is expected to GROW; it is the project's rule system, not a scratch pad.
 

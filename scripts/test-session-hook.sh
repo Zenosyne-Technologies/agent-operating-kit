@@ -189,8 +189,8 @@ mk_project "$WORK/proj-size" "0.30.0"
 mk_plugin "$WORK/plugin-size" "0.32.0"
 run_hook "$HOOK" "$WORK/proj-size" "$WORK/plugin-size"
 words=$(printf '%s' "$OUT" | wc -w | tr -d ' ')
-# 175: the 170 of drift line + rules, plus the resource gate's four-word path line (AOS-386)
-if [ "$words" -le 175 ]; then ok "word count $words (~200 token budget, worst case: drift line + gate line + rules)"
+# 200: the 175 of drift line + rules, plus the plain-language rule lines (AOS-440: reply language + STE, 25 words net)
+if [ "$words" -le 200 ]; then ok "word count $words (~200 token budget, worst case: drift line + gate line + rules)"
 else bad "word count $words exceeds the ~200 token budget"; fi
 
 hd "T12 never writes a file"

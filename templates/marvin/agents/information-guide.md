@@ -2,24 +2,24 @@
 doc: Information system guide
 type: reference
 status: active
-summary: How the project's dynamic rule system works — what earns a file under .docs/information/, how files are tagged and indexed, who must read them, and the orchestrator's duty to name them in briefs.
+summary: How the project's dynamic rule system works — what earns a file under {{DOCS_LOCATION}}/information/, how files are tagged and indexed, who must read them, and the orchestrator's duty to name them in briefs.
 updated: {{INSTALL_DATE}}
 ---
 
-# The information system (`.docs/information/`)
+# The information system (`{{DOCS_LOCATION}}/information/`)
 
 The orchestrator follows this at all times, not only when writing documentation. This folder is the project's DYNAMIC rule system: the constraints and warnings that were learned here, that no framework manual contains, and that a fresh agent has no way to guess. It is expected to grow.
 
 ## What earns a file
 
-A durable constraint, warning, gotcha or hard-won rule a future agent must obey — true beyond the task that discovered it. **One fact per file.** Not a plan (→ `.docs/plans/`), not a research memo (→ `.docs/researches/`), not a changelog entry, not a narrative. If the file needs the word "and" to state what it is about, it is two files.
+A durable constraint, warning, gotcha or hard-won rule a future agent must obey — true beyond the task that discovered it. **One fact per file.** Not a plan (→ `{{DOCS_LOCATION}}/plans/`), not a research memo (→ `{{DOCS_LOCATION}}/researches/`), not a changelog entry, not a narrative. If the file needs the word "and" to state what it is about, it is two files.
 
 Three memories overlap here, and this is where the system rots first. Each holds one thing, and a rule restated in two of them has already drifted:
 
 | system | what it holds | who it serves |
 |---|---|---|
 | `.marvin/MEMORY.md` | Marvin's working memory — session continuity, prunable at will | the orchestrator, privately |
-| `.docs/information/` | the durable rule itself, in full, exactly once — indexed and severity-tagged | every dispatched agent |
+| `{{DOCS_LOCATION}}/information/` | the durable rule itself, in full, exactly once — indexed and severity-tagged | every dispatched agent |
 | `CLAUDE.md` conventions or the kit core | the always-loaded one-liner that POINTS at a file here, never a copy of it | everyone, on every turn |
 
 ## Header additions
@@ -38,7 +38,7 @@ These are EXACTLY the dispatch personas of `.marvin/CLAUDE.marvin.md`'s *Model-t
 
 ## Index maintenance
 
-`.docs/information/index.md` uses the canonical row of `document-standard.md` with `severity` and `relevance` inserted after `item` — one of the two deviations that standard sanctions, and the shape it defines:
+`{{DOCS_LOCATION}}/information/index.md` uses the canonical row of `document-standard.md` with `severity` and `relevance` inserted after `item` — one of the two deviations that standard sanctions, and the shape it defines:
 
 `| item | severity | relevance | what it covers | status | updated |`
 

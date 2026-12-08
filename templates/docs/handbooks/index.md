@@ -9,7 +9,7 @@ created: {{INSTALL_DATE}}
 updated: {{INSTALL_DATE}}
 ---
 
-# `.docs/handbooks/`
+# `{{DOCS_LOCATION}}/handbooks/`
 
 **Belongs here**: nothing directly — this folder holds only the three audience sub-folders below, and every page describing the product AS IT CURRENTLY IS lives in exactly one of them. Choose by WHO reads it, not by what the subject is. One subject that matters to two audiences is two pages, each written in its own voice — never the same page copied.
 

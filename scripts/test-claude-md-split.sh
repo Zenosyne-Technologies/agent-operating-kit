@@ -52,7 +52,7 @@ render() {
       -e 's/{{PROJECT_NAME}}/Acme Shop/g' \
       -e 's/{{ESCALATION_MODEL}}/Model Heavy 9/g; s/{{WORKER_MODEL}}/Model Small 9/g' \
       -e 's/{{MICRO_MODEL}}/Model Micro 9/g; s/{{FRONTIER_MODEL}}/Model Frontier 9/g' \
-      -e 's#{{DOCS_ISSUE_LOG_PATH}}#.docs/issue-log.md#g' \
+      -e 's#{{DOCS_ISSUE_LOG_PATH}}#.docs/issue-log.md#g; s#{{DOCS_LOCATION}}#.docs#g' \
       -e 's/{{ONE_PARAGRAPH_PROJECT_FACTS[^}]*}}/Acme Shop is a Rails 8 monolith; run shell commands via `mise exec --`; dev: `bin\/dev` on :3000./' \
       -e 's/{{CONVENTIONS_THAT_BITE[^}]*}}/**Migrations**: always run `bin\/rails db:migrate` twice in CI (INC-12)./' \
       "$1"
@@ -152,7 +152,7 @@ P12() {  # CommonMark fences and HTML comments: an import inside either is inert
   run "$p" "$d"; has "import: present"
 }
 
-P13() {  # issue-log-path: only a bare path under .docs/ passes; a crafted value is refused, never ok
+P13() {  # issue-log-path: only a bare path under the docs root (docs_location, default .docs/) passes; a crafted value is refused, never ok
   local p="$1" d="$WORK/p13" v; mkrepo "$d"
   render "$HIST/v0.31.0.md" b | sed 's#`.docs/issue-log.md`#`.docs/x.md` @evil.md `y`#' > "$d/CLAUDE.md"
   run "$p" "$d"; has 'issue-log-path: ".docs/x.md` @evil.md `y"'; has "issue-log-path-check: refused"
@@ -162,6 +162,25 @@ P13() {  # issue-log-path: only a bare path under .docs/ passes; a crafted value
   done
   printf '# X\n\n- A real bug → `.docs/issue-log.md` AND the tracker.\n' > "$d/CLAUDE.md"
   run "$p" "$d"; has "issue-log-path-check: ok"
+  # the root is PROJECT-INFO's docs_location (AOS-445): docs/ passes there and .docs/ does not; a refused value reads as .docs
+  mkdir -p "$d/.marvin"; printf -- '---\ndocs_location: docs\n---\n' > "$d/.marvin/PROJECT-INFO.md"
+  printf '# X\n\n- A real bug → `docs/issue-log.md` AND the tracker.\n' > "$d/CLAUDE.md"
+  run "$p" "$d"; has "issue-log-path-check: ok"
+  printf '# X\n\n- A real bug → `.docs/issue-log.md` AND the tracker.\n' > "$d/CLAUDE.md"
+  run "$p" "$d"; has "issue-log-path-check: refused"
+  printf -- '---\ndocs_location: docs/\n---\n' > "$d/.marvin/PROJECT-INFO.md"
+  run "$p" "$d"; has "issue-log-path-check: ok"
+  # a pre-v0.52.0 .docs/ log under another docs_location: the refusal names the fix (v0.52.0 final review)
+  printf -- '---\ndocs_location: docs\n---\n' > "$d/.marvin/PROJECT-INFO.md"
+  run "$p" "$d"; has "issue-log-path-check: refused"; has "issue-log-path-fix: docs_location=.docs"
+  mkdir -p "$d/docs"; : > "$d/docs/issue-log.md"
+  run "$p" "$d"; has "issue-log-path-fix: issue_log_path=docs/issue-log.md"
+  printf '# X\n\n- A real bug → `.docs/../x.md` AND the tracker.\n' > "$d/CLAUDE.md"
+  run "$p" "$d"; has "issue-log-path-check: refused"
+  printf '%s\n' "$OUT" | grep -q '^issue-log-path-fix:'; [ $? -ne 0 ]; chk $? "no fix line for a crafted value"
+  rm -rf "$d/.marvin" "$d/docs"; printf '# X\n\n- A real bug → `docs/x.md` AND the tracker.\n' > "$d/CLAUDE.md"
+  run "$p" "$d"; has "issue-log-path-check: refused"
+  printf '%s\n' "$OUT" | grep -q '^issue-log-path-fix:'; [ $? -ne 0 ]; chk $? "no fix line under the default .docs"
 }
 
 elapsed() {  # elapsed <planner> <dir> — sets OUT, RC, SECS
@@ -249,7 +268,7 @@ for f in P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14; do hd "$f"; "$f" "$P
 
 # ── mutation checks: revert one guard at a time in a throwaway copy, its named fixture must fail
 MROOT="$WORK/mut"; mkdir -p "$MROOT/scripts" "$MROOT/templates/marvin"
-cp -R "$HIST" "$MROOT/scripts/"; cp "$KITCORE" "$MROOT/templates/marvin/"
+cp -R "$HIST" "$MROOT/scripts/"; cp "$KITCORE" "$MROOT/templates/marvin/"; cp -R "$SCRIPT_DIR/lib" "$MROOT/scripts/"
 # mutate <name> <fixture> <exact line> <replacement line>
 mutate() {
   local name="$1" fx="$2" old="$3" new="$4" m="$MROOT/scripts/plan-claude-md-split.sh" res
@@ -285,8 +304,17 @@ mutate mode-guard-ignored P11 \
   'my $customised = $mode eq "upgrade";   # mode guard: near-kit/review exist only over a prior install' \
   'my $customised = 1;'
 mutate issue-log-path-unchecked P13 \
-  'my $ilp_ok = defined $logpath && $logpath =~ m{\A\.docs/[A-Za-z0-9._/\@+-]+\z} && $logpath !~ m{(?:\A|/)\.\.(?:/|\z)};' \
+  'my $ilp_ok = defined $logpath && $logpath =~ m{\A\Q$docs_loc\E/[A-Za-z0-9._/\@+-]+\z} && $logpath !~ m{(?:\A|/)\.\.(?:/|\z)};' \
   'my $ilp_ok = defined $logpath;'
+mutate issue-log-fix-wrong P13 \
+  '  print "issue-log-path-fix: ", (-f "$root/$alt" ? "issue_log_path=$alt" : "docs_location=.docs"), "\n";   # named fix' \
+  '  print "issue-log-path-fix: docs_location=.docs\n";'
+mutate issue-log-fix-root-lost P13 \
+  '  print "issue-log-path-fix: ", (-f "$root/$alt" ? "issue_log_path=$alt" : "docs_location=.docs"), "\n";   # named fix' \
+  '  print "issue-log-path-fix: ", (-f "$alt" ? "issue_log_path=$alt" : "docs_location=.docs"), "\n";   # named fix'
+mutate issue-log-root-ignored P13 \
+  'docs_loc=$(mh_docs_loc "$(mh_frontmatter "$ROOT" 2>/dev/null)")' \
+  'docs_loc=.docs'
 mutate size-cap-removed P14 \
   '  if (-s $cm > 262144) { header(); print "result=too-large\n"; exit 3; }   # size cap: 256 KiB' \
   '  1;'

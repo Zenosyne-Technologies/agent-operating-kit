@@ -61,6 +61,16 @@ hd "J8 members lists the scalar members of an object"
 J '{"enabledPlugins":{"a@m":true,"b@m":false,"c@m":{"x":1}},"other":1}' members enabledPlugins; rc 0
 eq "$(printf 'a@m\ttrue\nb@m\tfalse')"
 
+hd "J8b mh_each: one key from each element object, NUL-terminated, until one lacks it, at most 64 (AOS-439)"
+EA=(); each() { EA=(); while IFS= read -r -d '' x; do EA+=("$x"); done < <(printf '%s' "$1" | ( . "$LIBUSE"; mh_each "$2" "$3" )); OUT="${#EA[@]}:${EA[*]:-}"; }
+CURRENT="each-basic"; each '{"t":{"e":[{"o":"a","n":"x\ny"},{"n":"z\u00e9","o":"q"},{"o":"b"},{"n":"never"}]}}' t.e n; eq "2:x${NL:-$'\n'}y zé"
+CURRENT="each-empty"; each '{"t":{"e":[]}}' t.e n; eq "0:"
+each '{"t":{}}' t.e n; eq "0:"
+each '{"t":{"e":{"n":"x"}}}' t.e n; eq "0:"
+CURRENT="each-cap-64"; EJ=$(awk 'BEGIN { printf "{\"e\":["; for (i = 0; i < 70; i++) printf "%s{\"n\":\"%d\"}", (i ? "," : ""), i; print "]}" }')
+each "$EJ" e n; eq "64:$(echo $(seq 0 63))"
+CURRENT="each-first-key-wins"; each '{"e":[{"n":"a","n":"b"},{"n":{"x":1}},{"n":"c"}]}' e n; eq "1:a"
+
 hd "J9 a 1 MiB string decodes in one pass, in under 10 s"
 big=$(awk 'BEGIN { printf "{\"m\": \""; for (i = 0; i < 350000; i++) printf "ab\\n"; print "\"}" }')   # no python dependency
 SECONDS=0; J "$big" get m; t=$SECONDS; rc 0
@@ -191,6 +201,48 @@ mode $'worktree_sweep: on off' off; rc 0; eq "off|inv=on off"
 OUT=$( ( . "$LIBUSE"; mh_mode $'worktree_sweep: bogus' worktree_sweep "off on" on >/dev/null; a=$MH_MODE_INVALID
          v=$(mh_mode $'worktree_sweep: off' worktree_sweep "off on" on); mh_mode $'worktree_sweep: off' worktree_sweep "off on" on >/dev/null
          echo "$v|$MH_MODE|a=$a|after=${MH_MODE_INVALID:-}" ) 2>&1); RC=$?; rc 0; eq "off|off|a=bogus|after="
+
+hd "L9a mh_docs_loc: a bare repo-relative directory, else .docs (AOS-445)"
+docsloc() { OUT=$( ( . "$LIBUSE"; mh_docs_loc "$1" ) 2>&1); RC=$?; }
+CURRENT="docs-loc-default"; docsloc $'other: 1'; rc 0; eq ".docs"
+docsloc $'docs_location:'; rc 0; eq ".docs"
+CURRENT="docs-loc-custom"; docsloc $'docs_location: docs'; rc 0; eq "docs"
+docsloc $'docs_location: "docs" # moved'; rc 0; eq "docs"
+CURRENT="docs-loc-nested"; docsloc $'docs_location: documentation/kit'; rc 0; eq "documentation/kit"
+CURRENT="docs-loc-trailing-slash"; docsloc $'docs_location: docs/'; rc 0; eq ".docs"
+CURRENT="docs-loc-leading-slash"; docsloc $'docs_location: /docs'; rc 0; eq ".docs"
+CURRENT="docs-loc-double-slash"; docsloc $'docs_location: docs//kit'; rc 0; eq ".docs"
+CURRENT="docs-loc-dotdot"; docsloc $'docs_location: ../docs'; rc 0; eq ".docs"
+docsloc $'docs_location: docs/../x'; rc 0; eq ".docs"
+docsloc $'docs_location: docs/..'; rc 0; eq ".docs"
+docsloc $'docs_location: ..'; rc 0; eq ".docs"
+CURRENT="docs-loc-leading-dash"; docsloc $'docs_location: -delete'; rc 0; eq ".docs"
+docsloc $'docs_location: --foo/bar'; rc 0; eq ".docs"
+docsloc $'docs_location: a/-b'; rc 0; eq "a/-b"
+CURRENT="docs-loc-dot"; docsloc $'docs_location: .'; rc 0; eq ".docs"
+CURRENT="docs-loc-dot-segment"; docsloc $'docs_location: ./x'; rc 0; eq ".docs"
+docsloc $'docs_location: x/./y'; rc 0; eq ".docs"
+docsloc $'docs_location: x/.'; rc 0; eq ".docs"
+docsloc $'docs_location: x/.hidden'; rc 0; eq "x/.hidden"
+CURRENT="docs-loc-bad-chars"; docsloc $'docs_location: doc`s'; rc 0; eq ".docs"
+docsloc $'docs_location: doc s'; rc 0; eq ".docs"
+docsloc $'docs_location: d\u00e9cs'; rc 0; eq ".docs"
+docsloc $'docs_location: dócs'; rc 0; eq ".docs"
+CURRENT="docs-loc-no-newline"; OUT=$( ( . "$LIBUSE"; mh_docs_loc $'docs_location: docs'; echo "|end" ) 2>&1); eq "docs|end"
+CURRENT="docs-loc-dots-in-name"; docsloc $'docs_location: .docs'; rc 0; eq ".docs"
+CURRENT="docs-loc-reserved-marvin"; docsloc $'docs_location: .marvin'; rc 0; eq ".docs"
+docsloc $'docs_location: .marvin/runs'; rc 0; eq ".docs"
+docsloc $'docs_location: .marvin/reports'; rc 0; eq ".docs"
+CURRENT="docs-loc-reserved-case"; docsloc $'docs_location: .Marvin/Runs'; rc 0; eq ".docs"
+docsloc $'docs_location: .GIT'; rc 0; eq ".docs"
+CURRENT="docs-loc-reserved-claude"; docsloc $'docs_location: .claude'; rc 0; eq ".docs"
+docsloc $'docs_location: .claude/x'; rc 0; eq ".docs"
+CURRENT="docs-loc-reserved-git"; docsloc $'docs_location: .git'; rc 0; eq ".docs"
+docsloc $'docs_location: .git/docs'; rc 0; eq ".docs"
+CURRENT="docs-loc-reserved-not-prefix"; docsloc $'docs_location: .marvinx'; rc 0; eq ".marvinx"
+docsloc $'docs_location: docs/.marvin'; rc 0; eq "docs/.marvin"
+docsloc $'docs_location: .github/docs'; rc 0; eq ".github/docs"
+docsloc $'docs_location: my..docs'; rc 0; eq "my..docs"
 
 hd "L9b mh_is_key: a ticket key or exactly adhoc"
 isk() { OUT=$( ( . "$LIBUSE"; mh_is_key "$1" && echo yes || echo no ) 2>&1); RC=$?; }
@@ -515,6 +567,183 @@ F mh_ug_ids $'| a | ✅ |\n'; rc 0; eq "U4"
 F mh_ug_ids $'<details>x 🚀'; rc 0; eq "U1
 U2"
 
+# ── plain-language measure (AOS-437): mh_prose_long / mh_prose_long_para / mh_plain_on, U5 in mh_ug_ids ──
+ws() { local i s=""; for ((i = 1; i <= $1; i++)); do s="$s w$i"; done; printf '%s' "${s# }"; }   # ws <n> — n words, no full stop
+TB=$'\t'; NL=$'\n'
+GP="Die Prüfung läuft über alle Dateien im großen Verzeichnis heute"                            # 10 German words
+JP8="日本語の文章です"                                                                           # 8 characters, no space
+PL_SKIPS="Short intro.
+
+\`\`\`
+$(ws 40)
+\`\`\`
+
+Text \`$(ws 40)\` end.
+
+| $(ws 40) |
+
+> | $(ws 40) |
+
+# $(ws 40)
+
+https://example.com/a/b
+
+$(ws 22) https://a.example/x https://b.example/y http://c.example/z ftp://d.example/w."
+PL_CALLOUT="> **What** $(ws 30)
+> - **Impact** $(ws 30)"
+PL_BOUND="$(ws 15)
+
+$(ws 15)
+# Heading
+$(ws 15)
+| a | b |
+$(ws 15)
+\`\`\`
+code
+\`\`\`
+$(ws 15)
+- $(ws 15)
+- $(ws 15)
+> $(ws 15)
+> $(ws 15)"
+PL_BULLETS=""; for _i in 1 2 3 4 5 6 7 8 9 10; do PL_BULLETS="$PL_BULLETS- $(ws 6)$NL"; done
+PL_WRAP="Intro.
+
+$(ws 10)
+$(ws 10)
+$(ws 10)."
+PL_CRLF=$(printf '%s.\r\n%s.\r\n%s\r\n\r\n%s\r' "$(ws 20)" "$(ws 20)" "$(ws 15)" "$(ws 15)")
+PL_QUOTE="$(ws 24) \"$(ws 10)\".
+
+$(ws 24) “$(ws 10)”.
+
+$(ws 24) „$(ws 10)“.
+
+$(ws 24) «$(ws 10)».
+
+$(ws 24) „$(ws 10)”."
+PL_URL="$(ws 15) see the [guide](https://example.com/guide). $(ws 15).
+$(ws 15) at https://example.com.
+$(ws 15)."
+PL_JPMIX=""; for _i in 1 2 3 4 5 6 7; do PL_JPMIX="${PL_JPMIX}設定は plain_language と update_gate で変えます。"; done
+PL_YAML="---
+doc: plain-language
+summary: $(ws 35)
+updated: 2026-12-07
+---
+
+Short body."
+PL_YAML_OPEN="---
+$(ws 30)."
+PL_DE="$GP $GP $GP. $GP $GP $GP."
+PL_FW="$(ws 30)！ $(ws 30)？"
+PL_JP="$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8。"
+PL_JPPARA=""; for _i in 1 2 3 4 5 6; do PL_JPPARA="$PL_JPPARA$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8。$NL"; done
+PL_CLOSER="$(ws 20) (see notes.) $(ws 20) **done.** $(ws 20)."
+PL_PUNCT="$(ws 24) - & | done."
+PP_SIX="Intro.
+
+One two. Three four. Five six.
+Seven eight. Nine ten. Eleven twelve."
+PP_FIVE="Intro.
+
+One two. Three four. Five six.
+Seven eight. Nine ten."
+PP_LIST=""; for _i in 1 2 3 4 5 6; do PP_LIST="$PP_LIST- One two.$NL"; done
+
+hd "PL1 mh_prose_long: sentences over the limit as <line>TAB<words>"
+CURRENT="prose-long-30"; F mh_prose_long "$(ws 30)."; rc 0; eq "1${TB}30"
+CURRENT="prose-long-20"; F mh_prose_long "$(ws 20)."; rc 0; eq ""
+CURRENT="prose-long-hard-wrap"; F mh_prose_long "$PL_WRAP"; rc 0; eq "3${TB}30"
+CURRENT="prose-long-bullets-split"; F mh_prose_long "$PL_BULLETS"; rc 0; eq ""
+CURRENT="prose-long-limit-arg"; F mh_prose_long "$(ws 20)." 10; rc 0; eq "1${TB}20"
+F mh_prose_long "$(ws 20)." x; rc 0; eq ""
+F mh_prose_long "$(ws 30)." 0; rc 0; eq "1${TB}30"
+
+hd "PL2 mh_prose_long: skipped regions, callouts, quotations, boundaries"
+CURRENT="prose-long-skips"; F mh_prose_long "$PL_SKIPS"; rc 0; eq ""
+CURRENT="prose-long-callout"; F mh_prose_long "$PL_CALLOUT"; rc 0; eq "1${TB}30${NL}2${TB}30"
+CURRENT="prose-long-quote-one-word"; F mh_prose_long "$PL_QUOTE"; rc 0; eq ""
+CURRENT="prose-long-boundaries"; F mh_prose_long "$PL_BOUND"; rc 0; eq ""
+CURRENT="prose-long-crlf"; F mh_prose_long "$PL_CRLF"; rc 0; eq ""
+CURRENT="prose-long-closer"; F mh_prose_long "$PL_CLOSER"; rc 0; eq ""
+CURRENT="prose-long-punct-not-word"; F mh_prose_long "$PL_PUNCT"; rc 0; eq ""
+CURRENT="prose-long-url-end"; F mh_prose_long "$PL_URL"; rc 0; eq ""
+CURRENT="prose-long-yaml-header"; F mh_prose_long "$PL_YAML"; rc 0; eq ""
+CURRENT="prose-long-yaml-unclosed"; F mh_prose_long "$PL_YAML_OPEN"; rc 0; eq "2${TB}30"
+
+hd "PL3 mh_prose_long: other languages"
+CURRENT="prose-long-non-english"; F mh_prose_long "$PL_DE"; rc 0; eq "1${TB}30${NL}1${TB}30"
+CURRENT="prose-long-fullwidth-enders"; F mh_prose_long "$PL_FW"; rc 0; eq "1${TB}30${NL}1${TB}30"
+CURRENT="prose-long-cjk-skipped"; F mh_prose_long "$PL_JP"; rc 0; eq ""
+CURRENT="prose-long-cjk-inner-enders"; F mh_prose_long "$PL_JPMIX"; rc 0; eq ""
+
+hd "PL4 mh_prose_long: edge inputs, rc 0 always"
+CURRENT="prose-long-empty"; F mh_prose_long ""; rc 0; eq ""
+F mh_prose_long; rc 0; eq ""
+CURRENT="prose-long-no-final-newline"; F mh_prose_long "$(ws 30)"; rc 0; eq "1${TB}30"
+CURRENT="prose-long-huge-line"
+PL_HUGE=$(awk 'BEGIN { for (i = 0; i < 420000; i++) printf "word " }')   # one 2.1 MB line: over the 4096-byte cap
+t0=$(date +%s); F mh_prose_long "$PL_HUGE"; t1=$(date +%s); rc 0; eq ""
+if [ $((t1 - t0)) -lt 5 ]; then ok "finished in $((t1 - t0)) s (< 5 s)"; else bad "took $((t1 - t0)) s"; fi
+unset PL_HUGE
+CURRENT="prose-long-line-cap"   # a line of 4096 bytes is measured, one of 4097 is not (and ends the paragraph)
+PL_CAPB="$(ws 30) "; PL_CAP4096="$PL_CAPB$(printf '%*s' $((4095 - ${#PL_CAPB})) '' | tr ' ' x)."
+F mh_prose_long "$PL_CAP4096"; rc 0; eq "1${TB}31"
+F mh_prose_long "x$PL_CAP4096"; rc 0; eq ""
+F mh_prose_long_para "One. Two. Three.
+x$PL_CAP4096
+Four. Five. Six."; rc 0; eq ""
+
+hd "PL5 mh_prose_long: linear work per line (AOS-437 security fix) — each shape well inside the hook budgets"
+# tmd <fn> <args…> — F, with the wall time in SECS; fast <secs> — SECS under <secs>
+tmd() { local TIMEFORMAT=%R; { time F "$@"; } 2> "$WORK/tm"; SECS=$(tail -n 1 "$WORK/tm"); }
+fast() { awk -v s="$SECS" -v m="$1" 'BEGIN { exit !(s + 0 < m + 0) }'; }
+tcase() { tmd mh_prose_long "$1"; rc 0; if fast 2; then ok "finished in $SECS s (< 2 s)"; else bad "took $SECS s"; fi; }
+# rep <n> <awk string expr> — that string n times (awk: no shell loop, no python)
+rep() { awk -v n="$1" "BEGIN { s = $2; for (i = 0; i < n; i++) printf \"%s\", s }"; }
+PT_URL1="$(rep 60000 '"a"') ://x"                         # 60 KB: one alnum run, then a bare ://
+PT_QOPEN=$(rep 20000 '"\342\200\234"')                    # 20k unmatched “
+PT_QPAIRS=$(rep 20000 '"\342\200\236x\342\200\235"')     # 20k „…” pairs
+PT_URLS=$(rep 120 'sprintf("%4085s ://x\n", "") ' | tr ' ' a | sed 's/a:/ :/')   # 120 lines of 4085 a + " ://x"
+PT_CLOSE=$(rep 120 'sprintf("%4089s", "") "x\n"' | tr ' ' ')')                   # 120 tokens of 4089 ) then x
+PT_QLINES=$(rep 400 'sprintf("%1363s\n", "")' | sed "s/ /$(printf '\342\200\234')/g")   # 400 lines of 1363 unmatched “
+CURRENT="prose-time-url-line"; tcase "$PT_URL1"; eq ""
+CURRENT="prose-time-quote-open"; tcase "$PT_QOPEN"; eq ""
+CURRENT="prose-time-quote-pairs"; tcase "$PT_QPAIRS"; eq ""
+CURRENT="prose-time-url-lines"; tcase "$PT_URLS"; eq "1${TB}240"   # hard-wrapped: one sentence, 2 words a line
+CURRENT="prose-time-closers"; tcase "$PT_CLOSE"; eq "1${TB}120"
+CURRENT="prose-time-quote-lines"; tcase "$PT_QLINES"; eq "1${TB}400"
+CURRENT="prose-quote-first-closer"; F mh_prose_long "$(ws 20) „a” $(ws 10) “b”."; rc 0; eq "1${TB}32"
+
+hd "PP1 mh_prose_long_para: paragraphs over the sentence limit as <first line>TAB<sentences>"
+CURRENT="prose-para-6"; F mh_prose_long_para "$PP_SIX"; rc 0; eq "3${TB}6"
+F mh_prose_long_para "$PP_FIVE"; rc 0; eq ""
+CURRENT="prose-para-list-split"; F mh_prose_long_para "$PP_LIST"; rc 0; eq ""
+CURRENT="prose-para-cjk-skipped"; F mh_prose_long_para "$PL_JPPARA"; rc 0; eq ""
+CURRENT="prose-para-limit-arg"; F mh_prose_long_para "One. Two. Three." 2; rc 0; eq "1${TB}3"
+F mh_prose_long_para ""; rc 0; eq ""
+
+hd "UG2 mh_ug_ids: U5 on three long sentences or a long paragraph (threshold 3, AOS-438 calibration)"
+CURRENT="ug-u5"; F mh_ug_ids "$(ws 30). $(ws 30). $(ws 30)."; rc 0; eq "U5"
+CURRENT="ug-nou5"; F mh_ug_ids "$(ws 30). $(ws 30). $(ws 30)." nou5; rc 0; eq ""
+F mh_ug_ids $'<details>x\n'"$(ws 30). $(ws 30). $(ws 30)." nou5; rc 0; eq "U1"
+F mh_ug_ids "$(ws 30). $(ws 30)."; rc 0; eq ""
+F mh_ug_ids "$(ws 30)."; rc 0; eq ""
+F mh_ug_ids "All done. Nothing folded."; rc 0; eq ""
+F mh_ug_ids "$PP_SIX"; rc 0; eq "U5"
+F mh_ug_ids $'<details>x\n'"$(ws 30). $(ws 30). $(ws 30)."; rc 0; eq "U1${NL}U5"
+
+hd "PO1 mh_plain_on: rc 0 unless plain_language resolves to off"
+CURRENT="plain-on"
+F mh_plain_on $'other: 1'; rc 0; eq ""
+F mh_plain_on $'plain_language: ste'; rc 0
+F mh_plain_on $'plain_language: STE'; rc 0
+F mh_plain_on $'plain_language: bogus'; rc 0
+F mh_plain_on $'plain_language: off'; rc 1; eq ""
+F mh_plain_on $'plain_language: OFF # quiet'; rc 1
+F mh_plain_on; rc 0
+
 hd "EP mh_enabled_plugins: effective enabledPlugins across user < project < local < managed"
 EPR="$WORK/ep"; mkdir -p "$EPR/p/.claude" "$EPR/cfg"; EPT=$(printf '\t')
 epw() { printf '{"enabledPlugins":{"x@m":%s}}' "$2" > "$1"; }
@@ -656,5 +885,147 @@ mutlib ptrem '          if (r && s == "") exit 1' '          if (0) exit 1' f_pt
 f_proot() { PR 'C:\wp\src' '{}'; }
 hd "ML38 a drive-letter root candidate dropped again — L8b must catch it"
 mutlib proot '    case "$b" in [A-Za-z]:|[A-Za-z]:[\\/]*) b=$(mh_path "$b") ;; esac   # a Windows spelling (AOS-428)' '    :' f_proot
+f_dl_slash() { docsloc $'docs_location: docs//kit'; }
+f_dl_chars() { docsloc $'docs_location: doc`s'; }
+hd "ML39 mh_docs_loc lets a slash form through — docs-loc-double-slash must catch it"
+mutlib dlslash "    ''|-*|/*|*/|*//*|.|./*|*/.|*/./*|..|../*|*/..|*/../*) v=.docs ;;" "    '') v=.docs ;;" f_dl_slash
+f_dl_dash() { docsloc $'docs_location: -delete'; }
+f_dl_dot()  { docsloc $'docs_location: x/./y'; }
+hd "ML39b mh_docs_loc lets a leading dash through — docs-loc-leading-dash must catch it"
+mutlib dldash "    ''|-*|/*|*/|*//*|.|./*|*/.|*/./*|..|../*|*/..|*/../*) v=.docs ;;" "    ''|/*|*/|*//*|.|./*|*/.|*/./*|..|../*|*/..|*/../*) v=.docs ;;" f_dl_dash
+hd "ML39c mh_docs_loc lets a . segment through — docs-loc-dot-segment must catch it"
+mutlib dldot "    ''|-*|/*|*/|*//*|.|./*|*/.|*/./*|..|../*|*/..|*/../*) v=.docs ;;" "    ''|-*|/*|*/|*//*|..|../*|*/..|*/../*) v=.docs ;;" f_dl_dot
+f_dl_rsv()  { docsloc $'docs_location: .Marvin/Runs'; }
+hd "ML40b mh_docs_loc accepts a reserved first segment — docs-loc-reserved-case must catch it"
+mutlib dlrsv "  case \"\$(printf '%s' \"\${v%%/*}\" | LC_ALL=C tr 'A-Z' 'a-z')\" in .marvin|.claude|.git) v=.docs ;; esac   # reserved roots" '  :' f_dl_rsv
+hd "ML40c mh_docs_loc reserved check case-sensitive — docs-loc-reserved-case must catch it"
+mutlib dlrsvcase "  case \"\$(printf '%s' \"\${v%%/*}\" | LC_ALL=C tr 'A-Z' 'a-z')\" in .marvin|.claude|.git) v=.docs ;; esac   # reserved roots" '  case "${v%%/*}" in .marvin|.claude|.git) v=.docs ;; esac' f_dl_rsv
+hd "ML40 mh_docs_loc skips the character rule — docs-loc-bad-chars must catch it"
+mutlib dlchars "    *) LC_ALL=C grep -Eqx '[A-Za-z0-9._/@+-]+' <<<\"\$v\" || v=.docs ;;" "    *) : ;;" f_dl_chars
+
+# plain-language measure (AOS-437): every guard and boundary of MH_PROSE_AWK, U5 and mh_plain_on
+f_pl_skips()   { F mh_prose_long "$PL_SKIPS"; }
+f_pl_callout() { F mh_prose_long "$PL_CALLOUT"; }
+f_pl_bound()   { F mh_prose_long "$PL_BOUND"; }
+f_pl_bullets() { F mh_prose_long "$PL_BULLETS"; }
+f_pl_wrap()    { F mh_prose_long "$PL_WRAP"; }
+f_pl_crlf()    { F mh_prose_long "$PL_CRLF"; }
+f_pl_quote()   { F mh_prose_long "$PL_QUOTE"; }
+f_pl_de()      { F mh_prose_long "$PL_DE"; }
+f_pl_fw()      { F mh_prose_long "$PL_FW"; }
+f_pl_closer()  { F mh_prose_long "$PL_CLOSER"; }
+f_pl_punct()   { F mh_prose_long "$PL_PUNCT"; }
+f_pl_lim()     { F mh_prose_long "$(ws 20)." x; }
+f_pp_five()    { F mh_prose_long_para "$PP_FIVE"; }
+f_pp_list()    { F mh_prose_long_para "$PP_LIST"; }
+f_pp_jp()      { F mh_prose_long_para "$PL_JPPARA"; }
+f_ug_one()     { F mh_ug_ids "$(ws 30). $(ws 30)."; }
+f_ug_para()    { F mh_ug_ids "$PP_SIX"; }
+f_po_off()     { F mh_plain_on $'plain_language: off'; }
+hd "ML41 fences no longer skipped — prose-long-skips must catch it"
+mutlib plfence '  if (l ~ /^[ \t]*(```|~~~)/) { fp(); fence = !fence; return }' '  if (0) { fp(); fence = !fence; return }' f_pl_skips
+hd "ML42 fence body measured — prose-long-skips must catch it"
+mutlib plinfence '  if (fence) return' '  if (0) return' f_pl_skips
+hd "ML43 a fence no longer ends the paragraph — prose-long-boundaries must catch it"
+mutlib plfencebd '  if (l ~ /^[ \t]*(```|~~~)/) { fp(); fence = !fence; return }' '  if (l ~ /^[ \t]*(```|~~~)/) { fence = !fence; return }' f_pl_bound
+hd "ML44 inline code measured — prose-long-skips must catch it"
+mutlib plcode '  if (index(l, "`")) gsub(/`[^`]*`/, "", l)' '  l = l' f_pl_skips
+hd "ML45 headings measured — prose-long-skips must catch it"
+mutlib plhead '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); return }' '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*\|/) { fp(); return }' f_pl_skips
+hd "ML46 table rows measured — prose-long-skips must catch it"
+mutlib pltable '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); return }' '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*#+([ \t]|$)/) { fp(); return }' f_pl_skips
+hd "ML47 blank lines, headings and table rows no longer boundaries — prose-long-boundaries must catch it"
+mutlib plskipbd '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); return }' '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) return' f_pl_bound
+hd "ML48 URLs counted — prose-long-skips must catch it"
+mutlib plurl '  if (index(l, "://")) l = us(l)' '  l = l' f_pl_skips
+hd "ML49 a table row inside a callout measured — prose-long-skips must catch it"
+mutlib plcotable '    if (l ~ /^\|/) return' '    l = l' f_pl_skips
+hd "ML50 a callout's list marker kept, so its label counts — prose-long-callout must catch it"
+mutlib plcolist '    sub(/^([-*+]|[0-9]+[.)])[ \t]+/, "", l)' '    l = l' f_pl_callout
+hd "ML51 a callout's bold label counted — prose-long-callout must catch it"
+mutlib pllabel '    sub(/^\*\*[^*]+\*\*:?[ \t]*/, "", l) }' '    l = l }' f_pl_callout
+hd "ML52 a callout line no longer a boundary — prose-long-boundaries must catch it"
+mutlib plcobd '  if (l ~ /^[ \t]*>/) { fp(); sub(/^[ \t]*(>[ \t]*)+/, "", l)' '  if (l ~ /^[ \t]*>/) { sub(/^[ \t]*(>[ \t]*)+/, "", l)' f_pl_bound
+hd "ML53 a list item no longer a boundary — prose-long-bullets-split must catch it"
+mutlib pllistbd '  else if (l ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { fp()' '  else if (l ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { x = 0' f_pl_bullets
+hd "ML54 a list item ends the sentence but not the paragraph — prose-para-list-split must catch it"
+mutlib pllistpara '  else if (l ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { fp()' '  else if (l ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { fs()' f_pp_list
+hd "ML55 a plain line break ends the sentence — prose-long-hard-wrap must catch it"
+mutlib plwrap '  for (i = 1; i <= n; i++) tok(T[i]) }' '  for (i = 1; i <= n; i++) tok(T[i]); fs() }' f_pl_wrap
+hd "ML56 the trailing CR kept — prose-long-crlf must catch it"
+mutlib plcr '  sub(/\r$/, "", l)' '  l = l' f_pl_crlf
+hd "ML57 . ! ? no longer end a sentence — prose-long-non-english must catch it"
+mutlib plend '  if (e ~ /[.!?]$/) fs()' '  if (0) fs()' f_pl_de
+hd "ML58 。！？ no longer end a sentence — prose-long-fullwidth-enders must catch it"
+mutlib plendfw '  else if (e ~ /(\343\200\202|\357\274\201|\357\274\237)$/) fs() }' '  else if (0) fs() }' f_pl_fw
+hd "ML59 a closing ) or ** after the full stop hides it — prose-long-closer must catch it"
+mutlib plcloser "  for (j = length(t); j > 0 && index(\"])\\\"'*_\", substr(t, j, 1)); j--) ; e = substr(t, 1, j)" '  e = t' f_pl_closer
+hd "ML60 punctuation-only tokens counted as words — prose-long-punct-not-word must catch it"
+mutlib plword '  if (t ~ /[A-Za-z0-9\200-\377]/) {' '  if (1) {' f_pl_punct
+hd "ML61 a „…“ quotation counted word by word — prose-long-quote-one-word must catch it"
+mutlib plqde '  if (index(l, "\342\200\236")) l = qs(l, "\342\200\236", "\342\200\234", "\342\200\235")' '  l = l' f_pl_quote
+hd "ML62 a “…” quotation counted word by word — prose-long-quote-one-word must catch it"
+mutlib plqen '  if (index(l, "\342\200\234")) l = qs(l, "\342\200\234", "\342\200\235", "")' '  l = l' f_pl_quote
+hd "ML63 a «…» quotation counted word by word — prose-long-quote-one-word must catch it"
+mutlib plqfr '  if (index(l, "\302\253")) l = qs(l, "\302\253", "\302\273", "")' '  l = l' f_pl_quote
+hd "ML64 a \"…\" quotation counted word by word — prose-long-quote-one-word must catch it"
+mutlib plqascii '  if (index(l, "\"")) gsub(/"[^"]*"/, "Q", l)' '  l = l' f_pl_quote
+hd "ML65 no-space sentences (CJK) counted — prose-para-cjk-skipped must catch it"
+mutlib plcjk '  if (sw && !(sc > 60 && sw < 4)) { pc++; if (mode == "long" && sw > lim) print sl "\t" sw }' '  if (sw) { pc++; if (mode == "long" && sw > lim) print sl "\t" sw }' f_pp_jp
+hd "ML66 a sentence of exactly the limit flagged — prose-long-quote-one-word must catch it"
+mutlib plgt '  if (sw && !(sc > 60 && sw < 4)) { pc++; if (mode == "long" && sw > lim) print sl "\t" sw }' '  if (sw && !(sc > 60 && sw < 4)) { pc++; if (mode == "long" && sw >= lim) print sl "\t" sw }' f_pl_quote
+hd "ML67 a paragraph of exactly the limit flagged — prose-para-6 must catch it"
+mutlib ppgt '  fs(); if (mode == "para" && pc > lim) print pl "\t" pc' '  fs(); if (mode == "para" && pc >= lim) print pl "\t" pc' f_pp_five
+hd "ML68 a non-numeric limit taken as 0 — prose-long-limit-arg must catch it"
+mutlib pllim 'BEGIN { if (lim !~ /^[0-9]+$/ || lim + 0 < 1) lim = (mode == "para") ? 5 : 25' 'BEGIN { if (lim == "") lim = (mode == "para") ? 5 : 25' f_pl_lim
+hd "ML69 U5 on two long sentences (threshold back to 2) — ug-u5 must catch it"
+mutlib ugone "  case \"\$l\" in *\$'\\n'*\$'\\n'*) echo U5 ;;" "  case \"\$l\" in *\$'\\n'*) echo U5 ;;" f_ug_one
+hd "ML70 U5 ignores a long paragraph — ug-u5 must catch it"
+mutlib ugpara '    *) [ -z "$(mh_prose_long_para "${1:-}")" ] || echo U5 ;; esac' '    *) : ;; esac' f_ug_para
+hd "ML71 plain_language: off no longer read — plain-on must catch it"
+mutlib plainon 'mh_plain_on() { [ "$(mh_mode "${1:-}" plain_language "ste off" ste)" != off ]; }' 'mh_plain_on() { return 0; }' f_po_off
+# fix round 1 (AOS-437 review): URL end, Hungarian „…”, inner 。！？, the YAML header
+f_pl_url()     { F mh_prose_long "$PL_URL"; }
+f_pl_jpmix()   { F mh_prose_long "$PL_JPMIX"; }
+f_pl_yaml()    { F mh_prose_long "$PL_YAML"; }
+f_pl_yopen()   { F mh_prose_long "$PL_YAML_OPEN"; }
+hd "ML72 a URL swallows the full stop and the link's ) — prose-long-url-end must catch it"
+mutlib plurlend '    while (e <= n && !index(USTOP, C[e])) { if (!index(UPUN, C[e])) x = e; e++ }' '    while (e <= n && !index(USTOP, C[e])) { x = e; e++ }' f_pl_url
+hd "ML73 „…” (Hungarian, Polish) no longer closes — prose-long-quote-one-word must catch it"
+mutlib plqhu '  if (index(l, "\342\200\236")) l = qs(l, "\342\200\236", "\342\200\234", "\342\200\235")' '  if (index(l, "\342\200\236")) l = qs(l, "\342\200\236", "\342\200\234", "")' f_pl_quote
+hd "ML74 。！？ inside a token no longer end a sentence — prose-long-cjk-inner-enders must catch it"
+mutlib pljpsplit '  if (l ~ /\343\200\202|\357\274\201|\357\274\237/) gsub(/\343\200\202|\357\274\201|\357\274\237/, "& ", l)' '  l = l' f_pl_jpmix
+hd "ML75 the YAML header measured — prose-long-yaml-header must catch it"
+mutlib plyaml '  if (NR == 1 && l == "---") { yh = 1; next }' '  if (0) { yh = 1; next }' f_pl_yaml
+hd "ML76 the YAML header never closes, so it is replayed — prose-long-yaml-header must catch it"
+mutlib plyclose '  if (yh) { if (l == "---") { yh = 0; split("", H) } else H[NR] = l; next }' '  if (yh) { H[NR] = l; next }' f_pl_yaml
+hd "ML77 an unclosed header swallows the text — prose-long-yaml-unclosed must catch it"
+mutlib plyopen 'END { if (yh) for (LN = 2; LN <= NR; LN++) line(H[LN])' 'END { if (0) for (LN = 2; LN <= NR; LN++) line(H[LN])' f_pl_yopen
+# security fix (AOS-437): linear per-line work, the 4096-byte line cap, U5 skipped on request
+f_t_urls()  { tmd mh_prose_long "$PT_URLS"; if fast 1; then OUT=fast; else OUT=slow; fi; RC=0; }
+f_t_close() { tmd mh_prose_long "$PT_CLOSE"; if fast 1; then OUT=fast; else OUT=slow; fi; RC=0; }
+f_t_qopen() { tmd mh_prose_long "$PT_QLINES"; if fast 1; then OUT=fast; else OUT=slow; fi; RC=0; }
+f_pl_cap()  { F mh_prose_long "x$PL_CAP4096"; }
+f_pl_qmin() { F mh_prose_long "$(ws 20) „a” $(ws 10) “b”."; }
+f_ug_nou5() { F mh_ug_ids "$(ws 30). $(ws 30). $(ws 30)." nou5; }
+f_each_cap() { each "$EJ" e n; RC=0; }
+f_each_stop() { each '{"t":{"e":[{"o":"a","n":"x"},{"o":"b"},{"n":"never"}]}}' t.e n; RC=0; }
+hd "ML84 mh_each past 64 elements — each-cap-64 must catch it"
+mutlib eachcap '    for (i = 0; i < 64 && ch(pos) == "{" && eobj(d + 1); i++) { ws(); c = ch(pos); pos++; if (c != ",") exit 0; ws() }' '    for (i = 0; i < 1000 && ch(pos) == "{" && eobj(d + 1); i++) { ws(); c = ch(pos); pos++; if (c != ",") exit 0; ws() }' f_each_cap
+hd "ML85 mh_each goes on past an element without the key — each-basic must catch it"
+mutlib eachstop '    for (i = 0; i < 64 && ch(pos) == "{" && eobj(d + 1); i++) { ws(); c = ch(pos); pos++; if (c != ",") exit 0; ws() }' '    for (i = 0; i < 64 && ch(pos) == "{"; i++) { eobj(d + 1); ws(); c = ch(pos); pos++; if (c != ",") exit 0; ws() }' f_each_stop
+hd "ML78 the URL strip back to the rescanning regex — prose-time-url-lines must catch it (slow)"
+mutlib plurllin '  if (index(l, "://")) l = us(l)' '  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^] \t()<>]*[^] \t()<>.,;:!?]/, "", l)' f_t_urls
+hd "ML79 the closer strip back to the rescanning regex — prose-time-closers must catch it (slow)"
+mutlib plcloselin "  for (j = length(t); j > 0 && index(\"])\\\"'*_\", substr(t, j, 1)); j--) ; e = substr(t, 1, j)" "  e = t; sub(/[])\"'*_]+\$/, \"\", e)" f_t_close
+hd "ML80 the “…” strip back to the rescanning regex — prose-time-quote-lines must catch it (slow)"
+mutlib plqlin '  if (index(l, "\342\200\234")) l = qs(l, "\342\200\234", "\342\200\235", "")' '  if (index(l, "\342\200\234")) gsub(/\342\200\234([^\342]|\342[^\200]|\342\200[^\235])*\342\200\235/, "Q", l)' f_t_qopen
+hd "ML81 a line over 4096 bytes measured — prose-long-line-cap must catch it"
+mutlib plcap '  if (length(l) > 4096) { fp(); return }' '  l = l' f_pl_cap
+hd "ML82 a quotation closed at the later of its two closers — prose-quote-first-closer must catch it"
+mutlib plqmin '    if (!a || (b && b < a)) a = b' '    if (!a) a = b' f_pl_qmin
+hd "ML83 nou5 ignored, U5 computed anyway — ug-nou5 must catch it"
+mutlib ugnou5 '  [ "${2:-}" = nou5 ] && return 0' '  :' f_ug_nou5
+
 printf '\n----\ntest-hook-lib: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]
