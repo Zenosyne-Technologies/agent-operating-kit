@@ -602,7 +602,7 @@ for d in $PATH; do
   for f in "$d"/*; do
     [ -f "$f" ] && [ -x "$f" ] || continue
     n=${f##*/}
-    [ "$n" = timeout ] && continue
+    case "$n" in timeout|timeout.exe) continue ;; esac   # Git Bash: /usr/bin/timeout.exe, and Windows' own (AOS-227)
     [ -e "$SHIM/$n" ] || [ -L "$SHIM/$n" ] || ln -s "$f" "$SHIM/$n"
   done
 done
@@ -689,9 +689,22 @@ NOTO="$WORK/no-timeout-bin"; mkdir -p "$NOTO"
 for f in /bin/* /usr/bin/* /usr/local/bin/* /opt/homebrew/bin/*; do
   [ -x "$f" ] || continue
   b=${f##*/}
-  case "$b" in timeout|gtimeout) continue ;; esac
+  case "$b" in timeout|gtimeout|timeout.exe|gtimeout.exe) continue ;; esac
   [ -e "$NOTO/$b" ] || ln -s "$f" "$NOTO/$b" 2>/dev/null
 done
+# FIFO_BLOCKS=1 when opening a FIFO for reading blocks until a writer comes, as K7 and MK2/MK10/MK11 time.
+# Git Bash on Windows emulates mkfifo and the open returns at once, so their timings show nothing (AOS-227).
+FIFO_BLOCKS=0
+if mkfifo "$WORK/fifo-probe" 2>/dev/null; then
+  ( exec 3< "$WORK/fifo-probe" ) 2>/dev/null & probe=$!
+  sleep 1
+  if kill -0 "$probe" 2>/dev/null; then
+    FIFO_BLOCKS=1; kill "$probe" 2>/dev/null
+    ( : > "$WORK/fifo-probe" ) 2>/dev/null & release=$!; sleep 0.3; kill "$release" 2>/dev/null; wait "$release" 2>/dev/null
+  fi
+  wait "$probe" 2>/dev/null
+fi
+NOFIFO="skipped: a FIFO here never blocks its reader (Git Bash emulates it), so the timing shows nothing; the Linux and macOS jobs run it"
 
 hd "K1 a small kit core, no module mark — printed whole inside the block, before the rules"
 mk_core_project "$WORK/k1"
@@ -729,7 +742,8 @@ mk_project "$WORK/k7" "0.38.0"
 mkfifo "$WORK/k7/.marvin/CLAUDE.marvin.md"
 run_hook_deadline "$HOOK" "$WORK/k7" "$WORK/plug38" "$SS_COMPACT" 6
 assert_no_out "$CORE_OPEN"; assert_no_out "$DIRECTIVE"
-if [ "$ELAPSED_MS" -lt 450 ]; then ok "returned in ${ELAPSED_MS} ms"; else bad "took ${ELAPSED_MS} ms — a FIFO must be refused before any read"; fi
+if [ "$FIFO_BLOCKS" = 0 ]; then ok "$NOFIFO"
+elif [ "$ELAPSED_MS" -lt 450 ]; then ok "returned in ${ELAPSED_MS} ms"; else bad "took ${ELAPSED_MS} ms — a FIFO must be refused before any read"; fi
 
 hd "K8 the inline limit: exactly $INLINE_MAX bytes prints whole (END line too); one byte more gets the directive"
 mk_core_project "$WORK/k8a" "$INLINE_MAX"
@@ -792,7 +806,7 @@ kmut "MK1-symlink" "$WORK/mut-k1.sh" "$WORK/k6" "$SS_COMPACT" "$CORE_START"
 
 hd "MK2 the regular-file guard is widened to any path — K7 must catch it"
 mutate_replace_line "$HOOK" "$WORK/mut-k2.sh" "$GUARD_LINE" 'if [ ! -L "$core_file" ] && [ -e "$core_file" ]; then'
-if cmp -s "$HOOK" "$WORK/mut-k2.sh"; then bad "mutation MK2 did not change the script"; else
+if cmp -s "$HOOK" "$WORK/mut-k2.sh"; then bad "mutation MK2 did not change the script"; elif [ "$FIFO_BLOCKS" = 0 ]; then ok "$NOFIFO"; else
   run_hook_deadline "$WORK/mut-k2.sh" "$WORK/k7" "$WORK/plug38" "$SS_COMPACT" 6
   if [ "$ELAPSED_MS" -ge 450 ]; then ok "mutation MK2-regular-file caught (the mutant opened the FIFO and waited ${ELAPSED_MS} ms)"; else bad "mutation MK2-regular-file survived"; fi
 fi
@@ -833,6 +847,7 @@ hd "MK10 without timeout(1): the read's own regular-file recheck is dropped — 
 # open (as section 4 does for PROJECT-INFO.md) and cuts the read off after 0.5 s. MK2's mutant reaches
 # read_bounded with a FIFO: the recheck refuses it at once; with the recheck dropped the guard still cuts the
 # read off at about 0.5 s; with both dropped it hangs.
+if [ "$FIFO_BLOCKS" = 0 ]; then ok "$NOFIFO"; else
 run_hook_deadline "$WORK/mut-k2.sh" "$WORK/k7" "$WORK/plug38" "$SS_COMPACT" 6 "$NOTO"
 if [ "$ELAPSED_MS" -lt 450 ]; then ok "MK2's mutant, no timeout(1): the recheck refused the FIFO in ${ELAPSED_MS} ms"; else bad "MK2's mutant, no timeout(1): took ${ELAPSED_MS} ms — the recheck did not refuse the FIFO"; fi
 mutate_replace_line "$WORK/mut-k2.sh" "$WORK/mut-k10.sh" '    [ -f "$2" ] || return 0' '    :'
@@ -841,8 +856,10 @@ if cmp -s "$WORK/mut-k2.sh" "$WORK/mut-k10.sh"; then bad "mutation MK10 did not 
   if [ "$ELAPSED_MS" -ge 450 ]; then ok "mutation MK10-recheck caught (the FIFO was opened: ${ELAPSED_MS} ms)"; else bad "mutation MK10-recheck survived (${ELAPSED_MS} ms)"; fi
   if [ "$ELAPSED_MS" -lt 2500 ]; then ok "and the read guard still cut it off within the budget"; else bad "the read guard did not cut the FIFO read off (${ELAPSED_MS} ms)"; fi
 fi
+fi
 
 hd "MK11 without timeout(1), the read guard is dropped too — MK10's FIFO read must then hang"
+if [ "$FIFO_BLOCKS" = 0 ]; then ok "$NOFIFO"; else
 mutate_replace_line "$WORK/mut-k10.sh" "$WORK/mut-k11.sh" '    ( sleep 0.5; kill "$reader" 2>/dev/null ) >/dev/null 2>&1 &' '    :'
 if cmp -s "$WORK/mut-k10.sh" "$WORK/mut-k11.sh"; then bad "mutation MK11 did not change the script"; else
   run_hook_deadline "$WORK/mut-k11.sh" "$WORK/k7" "$WORK/plug38" "$SS_COMPACT" 4 "$NOTO"
@@ -850,6 +867,7 @@ if cmp -s "$WORK/mut-k10.sh" "$WORK/mut-k11.sh"; then bad "mutation MK11 did not
   # Release the mutant's orphaned reader: opening the FIFO for writing ends its blocked open.
   ( : > "$WORK/k7/.marvin/CLAUDE.marvin.md" ) 2>/dev/null & release=$!
   sleep 0.3; kill "$release" 2>/dev/null; wait "$release" 2>/dev/null
+fi
 fi
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════

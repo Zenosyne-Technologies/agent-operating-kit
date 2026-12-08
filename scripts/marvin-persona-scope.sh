@@ -364,11 +364,15 @@ $PS_ROOTS
 $PS_WTS
 EOF
 PS_TMPL=""; [ -n "${TMPDIR:-}" ] && g=$(cd -P "$TMPDIR" 2>/dev/null && pwd -P) && { ps_lc "${g%/}"; PS_TMPL=$PS_LC; }
+# /tmp as ps_phys resolves it, when that is not /tmp itself (Git Bash on Windows maps it to the user's temp
+# folder); a path under /tmp resolves through the same function, so it lands under this prefix (AOS-227)
+PS_TMPPL=""; if ps_phys /tmp; then ps_lc "${PS_P%/}"; case "$PS_LC" in ""|/|/tmp|/private/tmp) ;; *) PS_TMPPL=$PS_LC ;; esac; fi
 
 # ps_istmp <case-folded physical path> — a system temp dir ($TMPDIR, /tmp, /var/folders)
 ps_istmp() {
   case "$1" in /tmp|/tmp/*|/private/tmp|/private/tmp/*|/var/folders/*|/private/var/folders/*) return 0 ;; esac
   if [ -n "$PS_TMPL" ]; then case "$1" in "$PS_TMPL"|"$PS_TMPL"/*) return 0 ;; esac; fi
+  if [ -n "$PS_TMPPL" ]; then case "$1" in "$PS_TMPPL"|"$PS_TMPPL"/*) return 0 ;; esac; fi
   return 1
 }
 

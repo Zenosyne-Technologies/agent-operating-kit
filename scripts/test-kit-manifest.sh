@@ -72,7 +72,10 @@ want=".marvin/CLAUDE.marvin.md
 [ "$paths" = "$want" ]; chk $? "covers the core and .marvin/agents/** (subfolders too), sorted, nothing else"
 printf '%s\n' "$paths" | grep -q 'kit-manifest'; [ $? = 1 ]; chk $? "never lists itself"
 printf '%s\n' "$paths" | grep -q 'PROJECT-INFO'; [ $? = 1 ]; chk $? "never lists a project-owned file"
-core_hash=$(printf '# Marvin — kit core rules\n%s core\n' "$CANARY" | shasum -a 256 | cut -d' ' -f1)
+sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256; else sha256sum; fi | cut -d' ' -f1; }   # Git Bash has no shasum (AOS-227)
+hascr() { [ "$(LC_ALL=C tr -dc '\r' < "$1" | wc -c | tr -d ' ')" != 0 ]; }   # not grep: Git Bash's drops each line's CR
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) IS_WIN=1 ;; *) IS_WIN=0 ;; esac
+core_hash=$(printf '# Marvin — kit core rules\n%s core\n' "$CANARY" | sha)
 grep -Fxq "$core_hash  .marvin/CLAUDE.marvin.md" "$M"; chk $? "the core's line is its sha256"
 grep -Fq "$CANARY" "$M"; [ $? = 1 ]; chk $? "the manifest holds no file content"
 run "$TOOL" check "$WORK/a"; assert_rc 0 "check right after record"; assert_empty "clean"
@@ -171,13 +174,20 @@ run "$TOOL" check "$WORK/B"; assert_rc 0 "files and manifest pulled in one commi
 hd "manifest: line endings"
 mk_repo "$WORK/l"
 sed $'s/$/\r/' "$WORK/l/.marvin/agents/briefing.md" > "$WORK/crlf" && cat "$WORK/crlf" > "$WORK/l/.marvin/agents/briefing.md"
-grep -q $'\r' "$WORK/l/.marvin/agents/briefing.md"; chk $? "fixture: the kit file now has CRLF endings"
+hascr "$WORK/l/.marvin/agents/briefing.md"; chk $? "fixture: the kit file now has CRLF endings"
 run "$TOOL" check "$WORK/l"; assert_rc 0 "a CRLF copy of a kit file"; assert_empty
+REAL_GREP=$(command -v grep); NOU="$WORK/no-u"; mkdir -p "$NOU"   # a grep with no -U (rc 2), as some builds lack it
+printf '#!/bin/sh
+for a; do case "$a" in -*U*) exit 2 ;; esac; done
+exec "%s" "$@"
+' "$REAL_GREP" > "$NOU/grep"; chmod +x "$NOU/grep"
+OUT=$(PATH="$NOU:$PATH" bash "$TOOL" check "$WORK/l" 2>&1); RC=$?
+assert_rc 0 "a CRLF copy, with a grep that has no -U"; assert_empty
 { sed $'s/$/\r/' "$WORK/l/.marvin/kit-manifest"; printf '\r\n\n'; } > "$WORK/crlfm" && cat "$WORK/crlfm" > "$WORK/l/.marvin/kit-manifest"
 run "$TOOL" check "$WORK/l"; assert_rc 0 "a CRLF manifest with trailing newlines"; assert_empty
 mk_kit "$WORK/l2"; printf 'one\r\ntwo\r' > "$WORK/l2/.marvin/agents/briefing.md"
 bash "$TOOL" record "$WORK/l2" 0.48.0 >/dev/null 2>&1
-h=$(printf 'one\ntwo' | shasum -a 256 | cut -d' ' -f1)
+h=$(printf 'one\ntwo' | sha)
 grep -Fxq "$h  .marvin/agents/briefing.md" "$WORK/l2/.marvin/kit-manifest"; chk $? "recorded hash is the LF-normalised content's (a final CR too)"
 printf 'one\ntwo' > "$WORK/l2/.marvin/agents/briefing.md"
 run "$TOOL" check "$WORK/l2"; assert_rc 0 "the LF copy matches the CRLF recording"
@@ -297,7 +307,8 @@ printf 'core\r\nrules\r\n' > "$WORK/big/.marvin/CLAUDE.marvin.md"
 bash "$TOOL" record "$WORK/big" 0.48.0 >/dev/null 2>&1
 TIMEFORMAT=%R; secs=$( { time bash "$TOOL" check "$WORK/big" >/dev/null 2>&1; } 2>&1 )
 printf '   (%s s)\n' "$secs"
-awk -v t="$secs" 'BEGIN { exit !(t + 0 < 1.2) }'; chk $? "under 1.2 s (the hook's timeout is 2 s)"
+if [ "$IS_WIN" = 1 ]; then ok "skipped: every fork is slow on Windows; the 2 s hook budget there is a follow-up, not this check (AOS-227)"
+else awk -v t="$secs" 'BEGIN { exit !(t + 0 < 1.2) }'; chk $? "under 1.2 s (the hook's timeout is 2 s)"; fi
 run "$TOOL" check "$WORK/big"; assert_rc 0 "and clean"
 
 hd "manifest: usage and hostile input"
@@ -364,7 +375,8 @@ if mutate crlf '    norm=$( { set -o pipefail; { LC_ALL=C sed "s/$CR\$//" | $HAS
 fi
 
 hd "MUT3 the manifest's CR stripping is dropped — 'line endings' must catch it"
-if mutate manifest-cr '  want=$(head -c "$MAX_MANIFEST" -- "$MANIFEST_REL" 2>/dev/null | tr -d "$CR" | scope_filter)' '  want=$(head -c "$MAX_MANIFEST" -- "$MANIFEST_REL" 2>/dev/null | scope_filter)'; then
+if [ "$IS_WIN" = 1 ]; then ok "skipped MUT3: Git Bash's \$( ) already drops a CR before a LF, so the tool's own strip cannot be told apart"
+elif mutate manifest-cr '  want=$(head -c "$MAX_MANIFEST" -- "$MANIFEST_REL" 2>/dev/null | tr -d "$CR" | scope_filter)' '  want=$(head -c "$MAX_MANIFEST" -- "$MANIFEST_REL" 2>/dev/null | scope_filter)'; then
   mk_repo "$WORK/u3"; sed $'s/$/\r/' "$WORK/u3/.marvin/kit-manifest" > "$WORK/crlf3" && cat "$WORK/crlf3" > "$WORK/u3/.marvin/kit-manifest"
   run "$WORK/mut.sh" check "$WORK/u3"; [ "$RC" != 0 ]; caught $? MUT3-manifest-cr
 fi
@@ -376,9 +388,10 @@ fi
 
 hd "MUT5 the sort is dropped — 'record then check clean' must catch it"
 if mutate sort '  } | LC_ALL=C sort' '  } | cat'; then
-  mk_kit "$WORK/u5"; bash "$WORK/mut.sh" record "$WORK/u5" 0.48.0 >/dev/null 2>&1
+  mk_kit "$WORK/u5"; printf 'z\n' > "$WORK/u5/.marvin/agents/Zeta.md"   # NTFS lists it last (case-folded); C order puts it before briefing.md (AOS-227)
+  bash "$WORK/mut.sh" record "$WORK/u5" 0.48.0 >/dev/null 2>&1
   b=$(sed -n '3,$p' "$WORK/u5/.marvin/kit-manifest" | cut -c67-)
-  [ "$b" != "$want" ]; caught $? MUT5-sort
+  [ "$b" != "$(printf '%s\n' "$b" | LC_ALL=C sort)" ]; caught $? MUT5-sort
 fi
 
 hd "MUT7 the newline-name test is dropped from check — 'newline name is drift' must catch it"

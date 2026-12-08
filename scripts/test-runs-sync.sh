@@ -490,7 +490,12 @@ mutation STOPEXISTS fx_ST5 '        [ -d "$RUNS/${rel%/*}" ] && [ ! -L "$RUNS/${
 mutation STOPSCAN fx_ST1 '        carry_rel "$top" "$rel"' '        :' "same:yes"
 mutation STOPSUB fx_ST3 '  mh_is_subagent_call && return 0                          # main thread only' '  :' "carried:no"
 mutation STOPSID fx_ST4 '  for d in "$top/.marvin/runs"/*-"$sid"; do                # this session'"'"'s folder(s) in its own checkout' '  for d in "$top/.marvin/runs"/*; do' "carried:no"
-mutation FMODE fx_O1 '    chmod "$FMODE" "$tmp" 2>/dev/null   # mktemp made it 0600; a carried copy gets the normal mode' '    :' "mode:-rw-r--r--"
+# FMODE shows only where a file can be 0600: Git Bash on Windows reports every file -rw-r--r-- (AOS-227)
+cm=$(mktemp "$MUT/cm.XXXXXX"); chmod 600 "$cm" 2>/dev/null
+if [ "$(mode_of "$cm")" = "-rw-------" ]; then
+  mutation FMODE fx_O1 '    chmod "$FMODE" "$tmp" 2>/dev/null   # mktemp made it 0600; a carried copy gets the normal mode' '    :' "mode:-rw-r--r--"
+else ok "skipped FMODE: chmod cannot make a file 0600 here, so mktemp's mode and the normal one look the same"; fi
+rm -f -- "$cm"
 mutation CLASHKEEP fx_SA3 '    clash "$src" "$dst" "$side"' '    rm -f -- "$src"' "src:kept"
 mutation SIDECAR fx_SA3 '    side=$(sidecar "$src" "$dst" "$tag") || side=""' '    side=""' "side:mine"
 IFS= read -r CAND_LINE <<'L' || true

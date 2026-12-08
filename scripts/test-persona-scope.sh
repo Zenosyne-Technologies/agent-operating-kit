@@ -16,6 +16,7 @@ HOOK="$SCRIPT_DIR/marvin-persona-scope.sh"; LIB="$SCRIPT_DIR/lib/marvin-hook-lib
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/marvin-pstest.XXXXXX") || { echo "FATAL: mktemp" >&2; exit 2; }
 WORK=$(cd -P "$WORK" && pwd -P)
 trap 'rm -rf "$WORK"' EXIT
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) printf '   (Git Bash: /tmp resolves to %s, TMPDIR is %s)\n' "$(cd -P /tmp 2>/dev/null && pwd -P)" "${TMPDIR:-unset}" ;; esac   # AOS-227
 
 PASSED=0; FAILED=0; CURRENT=""; OUT=""; RC=0
 hd()  { CURRENT="$1"; printf '\n== %s\n' "$1"; }
