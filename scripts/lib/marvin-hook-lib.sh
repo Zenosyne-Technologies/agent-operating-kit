@@ -307,7 +307,11 @@ mh_ug_ids() {
 #                heading or a table row; the start of a list item or of a callout line. A plain line break is
 #                NOT one: hard-wrapped prose stays one sentence. All but the first also end a paragraph.
 #   no-space scripts — a sentence over 60 characters with fewer than 3 spaces (CJK, Thai) is skipped: neither
-#                measured nor counted in its paragraph. A trailing CR is stripped from every line.
+#                measured nor counted in its paragraph. 。！？ end a sentence anywhere in a token (no space follows
+#                them in Japanese or Chinese). A trailing CR is stripped from every line.
+#   YAML header — a `---` block opening on line 1 is skipped through its closing `---`; when it never closes,
+#                every line after line 1 is measured as usual (the header is buffered and replayed at the end).
+#   URLs end before a trailing ) ] . , ; : ! ? so a sentence ending in a link keeps its full stop.
 IFS= read -r -d '' MH_PROSE_AWK <<'AWK' || true
 function cc(t,   n) { n = length(t); return n - gsub(/[\200-\277]/, "", t) }  # UTF-8 characters in t
 function fs() {  # end the sentence
@@ -318,34 +322,40 @@ function fp() {  # end the paragraph
   pc = 0; pl = 0 }
 function tok(t,   e) {  # one whitespace token
   if (t ~ /[A-Za-z0-9\200-\377]/) {
-    if (!sw) sl = NR
-    if (!pl) pl = NR
+    if (!sw) sl = LN
+    if (!pl) pl = LN
     sw++; if (sw < 4) sc += cc(t) + (sw > 1) }
   e = t; sub(/[])"'*_]+$/, "", e)
   if (e ~ /[.!?]$/) fs()
   else if (e ~ /(\343\200\202|\357\274\201|\357\274\237)$/) fs() }
-BEGIN { if (lim !~ /^[0-9]+$/ || lim + 0 < 1) lim = (mode == "para") ? 5 : 25
-  lim += 0 }
-{ l = $0
-  sub(/\r$/, "", l)
-  if (l ~ /^[ \t]*(```|~~~)/) { fp(); fence = !fence; next }
-  if (fence) next
-  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); next }
+function line(l,   i, n, T) {  # one text line (line number in LN)
+  if (l ~ /^[ \t]*(```|~~~)/) { fp(); fence = !fence; return }
+  if (fence) return
+  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); return }
   if (l ~ /^[ \t]*>/) { fp(); sub(/^[ \t]*(>[ \t]*)+/, "", l)
-    if (l ~ /^\|/) next
+    if (l ~ /^\|/) return
     sub(/^([-*+]|[0-9]+[.)])[ \t]+/, "", l)
     sub(/^\*\*[^*]+\*\*:?[ \t]*/, "", l) }
   else if (l ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { fp()
     sub(/^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/, "", l) }
   if (index(l, "`")) gsub(/`[^`]*`/, "", l)
-  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^ \t]*/, "", l)
-  if (index(l, "\342\200\236")) gsub(/\342\200\236([^\342]|\342[^\200]|\342\200[^\234])*\342\200\234/, "Q", l)
+  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^] \t()<>]*[^] \t()<>.,;:!?]/, "", l)
+  if (index(l, "\342\200\236")) gsub(/\342\200\236([^\342]|\342[^\200]|\342\200[^\234\235])*\342\200[\234\235]/, "Q", l)
   if (index(l, "\342\200\234")) gsub(/\342\200\234([^\342]|\342[^\200]|\342\200[^\235])*\342\200\235/, "Q", l)
   if (index(l, "\302\253")) gsub(/\302\253([^\302]|\302[^\273])*\302\273/, "Q", l)
   if (index(l, "\"")) gsub(/"[^"]*"/, "Q", l)
+  if (l ~ /\343\200\202|\357\274\201|\357\274\237/) gsub(/\343\200\202|\357\274\201|\357\274\237/, "& ", l)
   n = split(l, T)
   for (i = 1; i <= n; i++) tok(T[i]) }
-END { fp() }
+BEGIN { if (lim !~ /^[0-9]+$/ || lim + 0 < 1) lim = (mode == "para") ? 5 : 25
+  lim += 0 }
+{ l = $0; LN = NR
+  sub(/\r$/, "", l)
+  if (NR == 1 && l == "---") { yh = 1; next }
+  if (yh) { if (l == "---") { yh = 0; split("", H) } else H[NR] = l; next }
+  line(l) }
+END { if (yh) for (LN = 2; LN <= NR; LN++) line(H[LN])
+  fp() }
 AWK
 mh_prose_long()      { printf '%s\n' "${1:-}" | LC_ALL=C awk -v mode=long -v lim="${2:-}" "$MH_PROSE_AWK"; return 0; }
 mh_prose_long_para() { printf '%s\n' "${1:-}" | LC_ALL=C awk -v mode=para -v lim="${2:-}" "$MH_PROSE_AWK"; return 0; }

@@ -597,7 +597,22 @@ $(ws 24) “$(ws 10)”.
 
 $(ws 24) „$(ws 10)“.
 
-$(ws 24) «$(ws 10)»."
+$(ws 24) «$(ws 10)».
+
+$(ws 24) „$(ws 10)”."
+PL_URL="$(ws 15) see the [guide](https://example.com/guide). $(ws 15).
+$(ws 15) at https://example.com.
+$(ws 15)."
+PL_JPMIX=""; for _i in 1 2 3 4 5 6 7; do PL_JPMIX="${PL_JPMIX}設定は plain_language と update_gate で変えます。"; done
+PL_YAML="---
+doc: plain-language
+summary: $(ws 35)
+updated: 2026-12-07
+---
+
+Short body."
+PL_YAML_OPEN="---
+$(ws 30)."
 PL_DE="$GP $GP $GP. $GP $GP $GP."
 PL_FW="$(ws 30)！ $(ws 30)？"
 PL_JP="$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8$JP8。"
@@ -631,11 +646,15 @@ CURRENT="prose-long-boundaries"; F mh_prose_long "$PL_BOUND"; rc 0; eq ""
 CURRENT="prose-long-crlf"; F mh_prose_long "$PL_CRLF"; rc 0; eq ""
 CURRENT="prose-long-closer"; F mh_prose_long "$PL_CLOSER"; rc 0; eq ""
 CURRENT="prose-long-punct-not-word"; F mh_prose_long "$PL_PUNCT"; rc 0; eq ""
+CURRENT="prose-long-url-end"; F mh_prose_long "$PL_URL"; rc 0; eq ""
+CURRENT="prose-long-yaml-header"; F mh_prose_long "$PL_YAML"; rc 0; eq ""
+CURRENT="prose-long-yaml-unclosed"; F mh_prose_long "$PL_YAML_OPEN"; rc 0; eq "2${TB}30"
 
 hd "PL3 mh_prose_long: other languages"
 CURRENT="prose-long-non-english"; F mh_prose_long "$PL_DE"; rc 0; eq "1${TB}30${NL}1${TB}30"
 CURRENT="prose-long-fullwidth-enders"; F mh_prose_long "$PL_FW"; rc 0; eq "1${TB}30${NL}1${TB}30"
 CURRENT="prose-long-cjk-skipped"; F mh_prose_long "$PL_JP"; rc 0; eq ""
+CURRENT="prose-long-cjk-inner-enders"; F mh_prose_long "$PL_JPMIX"; rc 0; eq ""
 
 hd "PL4 mh_prose_long: edge inputs, rc 0 always"
 CURRENT="prose-long-empty"; F mh_prose_long ""; rc 0; eq ""
@@ -846,23 +865,23 @@ f_ug_one()     { F mh_ug_ids "$(ws 30)."; }
 f_ug_para()    { F mh_ug_ids "$PP_SIX"; }
 f_po_off()     { F mh_plain_on $'plain_language: off'; }
 hd "ML41 fences no longer skipped — prose-long-skips must catch it"
-mutlib plfence '  if (l ~ /^[ \t]*(```|~~~)/) { fp(); fence = !fence; next }' '  if (0) { fp(); fence = !fence; next }' f_pl_skips
+mutlib plfence '  if (l ~ /^[ \t]*(```|~~~)/) { fp(); fence = !fence; return }' '  if (0) { fp(); fence = !fence; return }' f_pl_skips
 hd "ML42 fence body measured — prose-long-skips must catch it"
-mutlib plinfence '  if (fence) next' '  if (0) next' f_pl_skips
+mutlib plinfence '  if (fence) return' '  if (0) return' f_pl_skips
 hd "ML43 a fence no longer ends the paragraph — prose-long-boundaries must catch it"
-mutlib plfencebd '  if (l ~ /^[ \t]*(```|~~~)/) { fp(); fence = !fence; next }' '  if (l ~ /^[ \t]*(```|~~~)/) { fence = !fence; next }' f_pl_bound
+mutlib plfencebd '  if (l ~ /^[ \t]*(```|~~~)/) { fp(); fence = !fence; return }' '  if (l ~ /^[ \t]*(```|~~~)/) { fence = !fence; return }' f_pl_bound
 hd "ML44 inline code measured — prose-long-skips must catch it"
 mutlib plcode '  if (index(l, "`")) gsub(/`[^`]*`/, "", l)' '  l = l' f_pl_skips
 hd "ML45 headings measured — prose-long-skips must catch it"
-mutlib plhead '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); next }' '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*\|/) { fp(); next }' f_pl_skips
+mutlib plhead '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); return }' '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*\|/) { fp(); return }' f_pl_skips
 hd "ML46 table rows measured — prose-long-skips must catch it"
-mutlib pltable '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); next }' '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*#+([ \t]|$)/) { fp(); next }' f_pl_skips
+mutlib pltable '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); return }' '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*#+([ \t]|$)/) { fp(); return }' f_pl_skips
 hd "ML47 blank lines, headings and table rows no longer boundaries — prose-long-boundaries must catch it"
-mutlib plskipbd '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); next }' '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) next' f_pl_bound
+mutlib plskipbd '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) { fp(); return }' '  if (l ~ /^[ \t]*$/ || l ~ /^[ \t]*(#+([ \t]|$)|\|)/) return' f_pl_bound
 hd "ML48 URLs counted — prose-long-skips must catch it"
-mutlib plurl '  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^ \t]*/, "", l)' '  l = l' f_pl_skips
+mutlib plurl '  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^] \t()<>]*[^] \t()<>.,;:!?]/, "", l)' '  l = l' f_pl_skips
 hd "ML49 a table row inside a callout measured — prose-long-skips must catch it"
-mutlib plcotable '    if (l ~ /^\|/) next' '    l = l' f_pl_skips
+mutlib plcotable '    if (l ~ /^\|/) return' '    l = l' f_pl_skips
 hd "ML50 a callout's list marker kept, so its label counts — prose-long-callout must catch it"
 mutlib plcolist '    sub(/^([-*+]|[0-9]+[.)])[ \t]+/, "", l)' '    l = l' f_pl_callout
 hd "ML51 a callout's bold label counted — prose-long-callout must catch it"
@@ -886,7 +905,7 @@ mutlib plcloser "  e = t; sub(/[])\"'*_]+\$/, \"\", e)" '  e = t' f_pl_closer
 hd "ML60 punctuation-only tokens counted as words — prose-long-punct-not-word must catch it"
 mutlib plword '  if (t ~ /[A-Za-z0-9\200-\377]/) {' '  if (1) {' f_pl_punct
 hd "ML61 a „…“ quotation counted word by word — prose-long-quote-one-word must catch it"
-mutlib plqde '  if (index(l, "\342\200\236")) gsub(/\342\200\236([^\342]|\342[^\200]|\342\200[^\234])*\342\200\234/, "Q", l)' '  l = l' f_pl_quote
+mutlib plqde '  if (index(l, "\342\200\236")) gsub(/\342\200\236([^\342]|\342[^\200]|\342\200[^\234\235])*\342\200[\234\235]/, "Q", l)' '  l = l' f_pl_quote
 hd "ML62 a “…” quotation counted word by word — prose-long-quote-one-word must catch it"
 mutlib plqen '  if (index(l, "\342\200\234")) gsub(/\342\200\234([^\342]|\342[^\200]|\342\200[^\235])*\342\200\235/, "Q", l)' '  l = l' f_pl_quote
 hd "ML63 a «…» quotation counted word by word — prose-long-quote-one-word must catch it"
@@ -907,5 +926,22 @@ hd "ML70 U5 ignores a long paragraph — ug-u5 must catch it"
 mutlib ugpara '    *) [ -z "$(mh_prose_long_para "${1:-}")" ] || echo U5 ;; esac' '    *) : ;; esac' f_ug_para
 hd "ML71 plain_language: off no longer read — plain-on must catch it"
 mutlib plainon 'mh_plain_on() { [ "$(mh_mode "${1:-}" plain_language "ste off" ste)" != off ]; }' 'mh_plain_on() { return 0; }' f_po_off
+# fix round 1 (AOS-437 review): URL end, Hungarian „…”, inner 。！？, the YAML header
+f_pl_url()     { F mh_prose_long "$PL_URL"; }
+f_pl_jpmix()   { F mh_prose_long "$PL_JPMIX"; }
+f_pl_yaml()    { F mh_prose_long "$PL_YAML"; }
+f_pl_yopen()   { F mh_prose_long "$PL_YAML_OPEN"; }
+hd "ML72 a URL swallows the full stop and the link's ) — prose-long-url-end must catch it"
+mutlib plurlend '  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^] \t()<>]*[^] \t()<>.,;:!?]/, "", l)' '  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^ \t]*/, "", l)' f_pl_url
+hd "ML73 „…” (Hungarian, Polish) no longer closes — prose-long-quote-one-word must catch it"
+mutlib plqhu '  if (index(l, "\342\200\236")) gsub(/\342\200\236([^\342]|\342[^\200]|\342\200[^\234\235])*\342\200[\234\235]/, "Q", l)' '  if (index(l, "\342\200\236")) gsub(/\342\200\236([^\342]|\342[^\200]|\342\200[^\234])*\342\200\234/, "Q", l)' f_pl_quote
+hd "ML74 。！？ inside a token no longer end a sentence — prose-long-cjk-inner-enders must catch it"
+mutlib pljpsplit '  if (l ~ /\343\200\202|\357\274\201|\357\274\237/) gsub(/\343\200\202|\357\274\201|\357\274\237/, "& ", l)' '  l = l' f_pl_jpmix
+hd "ML75 the YAML header measured — prose-long-yaml-header must catch it"
+mutlib plyaml '  if (NR == 1 && l == "---") { yh = 1; next }' '  if (0) { yh = 1; next }' f_pl_yaml
+hd "ML76 the YAML header never closes, so it is replayed — prose-long-yaml-header must catch it"
+mutlib plyclose '  if (yh) { if (l == "---") { yh = 0; split("", H) } else H[NR] = l; next }' '  if (yh) { H[NR] = l; next }' f_pl_yaml
+hd "ML77 an unclosed header swallows the text — prose-long-yaml-unclosed must catch it"
+mutlib plyopen 'END { if (yh) for (LN = 2; LN <= NR; LN++) line(H[LN])' 'END { if (0) for (LN = 2; LN <= NR; LN++) line(H[LN])' f_pl_yopen
 printf '\n----\ntest-hook-lib: %d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]
