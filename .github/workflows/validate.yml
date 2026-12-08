@@ -84,22 +84,31 @@ jobs:
           git config --global core.symlinks true
       - uses: actions/checkout@v4
       - name: Run worktree sweep tests
+        if: ${{ !cancelled() }}   # one failing suite must not hide the rest (AOS-227)
         run: bash scripts/test-worktree-sweep.sh
       - name: Run SessionStart hook tests
+        if: ${{ !cancelled() }}   # one failing suite must not hide the rest (AOS-227)
         run: bash scripts/test-session-hook.sh
       - name: Run hook library tests
+        if: ${{ !cancelled() }}   # one failing suite must not hide the rest (AOS-227)
         run: bash scripts/test-hook-lib.sh
       - name: Run ticket lint tests
+        if: ${{ !cancelled() }}   # one failing suite must not hide the rest (AOS-227)
         run: bash scripts/test-ticket-lint.sh
       - name: Run worktree marker tests
+        if: ${{ !cancelled() }}   # one failing suite must not hide the rest (AOS-227)
         run: bash scripts/test-worktree-mark.sh
       - name: Run run-state sync tests
+        if: ${{ !cancelled() }}   # one failing suite must not hide the rest (AOS-227)
         run: bash scripts/test-runs-sync.sh
       - name: Run agentic lint tests
+        if: ${{ !cancelled() }}   # one failing suite must not hide the rest (AOS-227)
         run: bash scripts/test-agentic-lint.sh
       - name: Run persona scope tests
+        if: ${{ !cancelled() }}   # one failing suite must not hide the rest (AOS-227)
         run: bash scripts/test-persona-scope.sh
       - name: Run kit manifest tests
+        if: ${{ !cancelled() }}   # one failing suite must not hide the rest (AOS-227)
         run: bash scripts/test-kit-manifest.sh
   mod:
     # The hooks module (hooks/register.tsx) is validated and tested by the Claude Code CLI itself,
