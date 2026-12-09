@@ -17,6 +17,16 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/marvin-pstest.XXXXXX") || { echo "FATAL: mktem
 WORK=$(cd -P "$WORK" && pwd -P)
 trap 'rm -rf "$WORK"' EXIT
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) printf '   (Git Bash: /tmp resolves to %s, TMPDIR is %s)\n' "$(cd -P /tmp 2>/dev/null && pwd -P)" "${TMPDIR:-unset}" ;; esac   # AOS-227
+# The hook's wall-clock budget (PS_MAXSEC) refuses any call past 6 s as too complex. A Git Bash hook run takes
+# ~3 s, so under load a case would get that refusal in place of the rule it checks: there the suite runs a copy
+# with the clock at 60 s. The record budget, which the budget cases check, is unchanged (AOS-227).
+if [ "${MARVIN_PSTEST_SLOWHOST:-}" = 1 ] || case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) true ;; *) false ;; esac; then
+  mkdir -p "$WORK/hk/lib"; cp "$LIB" "$WORK/hk/lib/"; cp "$SCRIPT_DIR/marvin-resource-gate.sh" "$WORK/hk/"
+  awk '$0 == "PS_NREC=0; PS_MAXREC=300; PS_MAXSEC=6" { print "PS_NREC=0; PS_MAXREC=300; PS_MAXSEC=60"; next } { print }' \
+    "$HOOK" > "$WORK/hk/marvin-persona-scope.sh"
+  if cmp -s "$HOOK" "$WORK/hk/marvin-persona-scope.sh"; then echo "FATAL: the PS_MAXSEC line moved; update this suite" >&2; exit 2; fi
+  HOOK="$WORK/hk/marvin-persona-scope.sh"; printf '   (slow host: the hook under test has PS_MAXSEC=60)\n'
+fi
 
 PASSED=0; FAILED=0; CURRENT=""; OUT=""; RC=0
 hd()  { CURRENT="$1"; printf '\n== %s\n' "$1"; }
@@ -1009,6 +1019,12 @@ if [ -d "${R6:-}/.git" ] && [ -f "$WORK/e6/.git" ]; then
   deny 2 Bash "printf 'persona_scope: off' > \"$WORK/e6/.marvin/PROJECT-INFO.md\"" "$DV" "$R6" "$R6"
   deny 2 Write "$WORK/e6/.claude/settings.json" "$DV" "$R6" "$R6"
   allow Write "$WORK/e6/src/a.ts" "$DV" "$WORK/e6" "$R6"; allow Bash 'git status' "$VC" "$WORK/e6" "$R6"
+  # Git for Windows lists a worktree as D:/a/...: a git that answers in drive-letter form (drive C: is $WORK
+  # through the stub cygpath) still makes e6 a root (AOS-227)
+  mkdir -p "$WORK/wingit"; printf '#!/usr/bin/env bash\nif [ "$1 $2" = "worktree list" ]; then "%s" "$@" | sed "s#^worktree $WINROOT#worktree C:#"; else exec "%s" "$@"; fi\n' \
+    "$(command -v git)" "$(command -v git)" > "$WORK/wingit/git"; chmod +x "$WORK/wingit/git"; WGP="$WORK/wingit:$WP"
+  WINPATH=$WGP deny 2 Write "$WORK/e6/.git" "$DV" "$R6" "$R6"; WINPATH=$WGP deny 2 Write "$WORK/e6/.marvin/PROJECT-INFO.md" "$DV" "$R6" "$R6"
+  WINPATH=$WGP allow Write "$WORK/e6/src/a.ts" "$DV" "$R6" "$R6"
 elif ! command -v git >/dev/null 2>&1; then ok "git not installed: worktree roots skipped"
 else bad "a7 worktree fixture missing"; fi
 hd "a7 .git in the text fallback, not .gitignore/.github/.gitattributes/.gitkeep/.gitmodules"
@@ -1687,6 +1703,7 @@ mutation longglob "$(hl "|*'*'*|*'?'*|*'['*")" '' "$DENY" Bash "echo x > src/$A5
 mutation longres "$(hl 'ps_ok_write "$PS_A"; return ;;')" '         return 0 ;;' "$DENY" Bash "echo x > src/$A5K" "$VC"
 if [ -f "$WORK/e6/.git" ]; then
 mutation wtroots '$PS_WTS' '' "$DENY" Write "$WORK/e6/.git" "$DV" "$R6" "$R6"
+WINPATH=$WGP mutation wtwin "$(hl 'g=$(mh_path "$g") ;; esac   # git on Windows lists a worktree')" '' "$DENY" Write "$WORK/e6/.git" "$DV" "$R6" "$R6"
 fi
 # a8 (C-D17) guards
 mutation gitout "$(hl 'if (lopt(t, "--output", 5)')" '' "$DENY" Bash 'git log --output=.marvin/PROJECT-INFO.md' "$DV"

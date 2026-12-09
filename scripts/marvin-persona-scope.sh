@@ -352,6 +352,7 @@ PS_XR=(); PS_NX=0
 PS_WTS=""; [ -e "$PS_PROJ/.git" ] && PS_WTS=$(cd "$PS_PROJ" 2>/dev/null && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR \
   && git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
 while IFS= read -r g; do
+  case "$g" in [A-Za-z]:[\\/]*) g=$(mh_path "$g") ;; esac   # git on Windows lists a worktree as D:/a/... (AOS-227)
   case "$g" in /*) ;; *) continue ;; esac
   ps_phys "$g" || continue
   ps_lc "$PS_P"; x=$PS_LC
