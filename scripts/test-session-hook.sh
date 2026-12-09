@@ -705,6 +705,20 @@ if mkfifo "$WORK/fifo-probe" 2>/dev/null; then
   wait "$probe" 2>/dev/null
 fi
 NOFIFO="skipped: a FIFO here never blocks its reader (Git Bash emulates it), so the timing shows nothing; the Linux and macOS jobs run it"
+# The FIFO timings are read against the hook's own run time here (fastest of three, no kit core): a FIFO
+# refused at once takes about that, one opened waits the read's 0.5 s cut-off on top. Git Bash spends about
+# 0.5 s on the hook alone, so a fixed limit cannot tell the two apart there (AOS-227).
+mk_project "$WORK/kbase" "0.38.0"
+base_ms() {  # base_ms <PATH> — the fastest of three hook runs, in ms
+  local b="" i=0
+  while [ "$i" -lt 3 ]; do
+    run_hook_deadline "$HOOK" "$WORK/kbase" "$WORK/plug38" "$SS_COMPACT" 6 "$1"
+    if [ -z "$b" ] || [ "$ELAPSED_MS" -lt "$b" ]; then b=$ELAPSED_MS; fi; i=$((i + 1))
+  done
+  printf '%s' "$b"
+}
+CUT=$(( $(base_ms "$PATH") + 400 )); CUT_NOTO=$(( $(base_ms "$NOTO") + 400 ))
+printf '   (a FIFO refused here returns under %s ms, %s ms without timeout(1))\n' "$CUT" "$CUT_NOTO"
 
 hd "K1 a small kit core, no module mark — printed whole inside the block, before the rules"
 mk_core_project "$WORK/k1"
@@ -743,7 +757,7 @@ mkfifo "$WORK/k7/.marvin/CLAUDE.marvin.md"
 run_hook_deadline "$HOOK" "$WORK/k7" "$WORK/plug38" "$SS_COMPACT" 6
 assert_no_out "$CORE_OPEN"; assert_no_out "$DIRECTIVE"
 if [ "$FIFO_BLOCKS" = 0 ]; then ok "$NOFIFO"
-elif [ "$ELAPSED_MS" -lt 450 ]; then ok "returned in ${ELAPSED_MS} ms"; else bad "took ${ELAPSED_MS} ms — a FIFO must be refused before any read"; fi
+elif [ "$ELAPSED_MS" -lt "$CUT" ]; then ok "returned in ${ELAPSED_MS} ms"; else bad "took ${ELAPSED_MS} ms (limit ${CUT}) — a FIFO must be refused before any read"; fi
 
 hd "K8 the inline limit: exactly $INLINE_MAX bytes prints whole (END line too); one byte more gets the directive"
 mk_core_project "$WORK/k8a" "$INLINE_MAX"
@@ -808,7 +822,7 @@ hd "MK2 the regular-file guard is widened to any path — K7 must catch it"
 mutate_replace_line "$HOOK" "$WORK/mut-k2.sh" "$GUARD_LINE" 'if [ ! -L "$core_file" ] && [ -e "$core_file" ]; then'
 if cmp -s "$HOOK" "$WORK/mut-k2.sh"; then bad "mutation MK2 did not change the script"; elif [ "$FIFO_BLOCKS" = 0 ]; then ok "$NOFIFO"; else
   run_hook_deadline "$WORK/mut-k2.sh" "$WORK/k7" "$WORK/plug38" "$SS_COMPACT" 6
-  if [ "$ELAPSED_MS" -ge 450 ]; then ok "mutation MK2-regular-file caught (the mutant opened the FIFO and waited ${ELAPSED_MS} ms)"; else bad "mutation MK2-regular-file survived"; fi
+  if [ "$ELAPSED_MS" -ge "$CUT" ]; then ok "mutation MK2-regular-file caught (the mutant opened the FIFO and waited ${ELAPSED_MS} ms)"; else bad "mutation MK2-regular-file survived"; fi
 fi
 
 hd "MK3 the 32 KB cap is dropped — K9 must catch it"
@@ -849,11 +863,11 @@ hd "MK10 without timeout(1): the read's own regular-file recheck is dropped — 
 # read off at about 0.5 s; with both dropped it hangs.
 if [ "$FIFO_BLOCKS" = 0 ]; then ok "$NOFIFO"; else
 run_hook_deadline "$WORK/mut-k2.sh" "$WORK/k7" "$WORK/plug38" "$SS_COMPACT" 6 "$NOTO"
-if [ "$ELAPSED_MS" -lt 450 ]; then ok "MK2's mutant, no timeout(1): the recheck refused the FIFO in ${ELAPSED_MS} ms"; else bad "MK2's mutant, no timeout(1): took ${ELAPSED_MS} ms — the recheck did not refuse the FIFO"; fi
+if [ "$ELAPSED_MS" -lt "$CUT_NOTO" ]; then ok "MK2's mutant, no timeout(1): the recheck refused the FIFO in ${ELAPSED_MS} ms"; else bad "MK2's mutant, no timeout(1): took ${ELAPSED_MS} ms (limit ${CUT_NOTO}) — the recheck did not refuse the FIFO"; fi
 mutate_replace_line "$WORK/mut-k2.sh" "$WORK/mut-k10.sh" '    [ -f "$2" ] || return 0' '    :'
 if cmp -s "$WORK/mut-k2.sh" "$WORK/mut-k10.sh"; then bad "mutation MK10 did not change the script"; else
   run_hook_deadline "$WORK/mut-k10.sh" "$WORK/k7" "$WORK/plug38" "$SS_COMPACT" 6 "$NOTO"
-  if [ "$ELAPSED_MS" -ge 450 ]; then ok "mutation MK10-recheck caught (the FIFO was opened: ${ELAPSED_MS} ms)"; else bad "mutation MK10-recheck survived (${ELAPSED_MS} ms)"; fi
+  if [ "$ELAPSED_MS" -ge "$CUT_NOTO" ]; then ok "mutation MK10-recheck caught (the FIFO was opened: ${ELAPSED_MS} ms)"; else bad "mutation MK10-recheck survived (${ELAPSED_MS} ms)"; fi
   if [ "$ELAPSED_MS" -lt 2500 ]; then ok "and the read guard still cut it off within the budget"; else bad "the read guard did not cut the FIFO read off (${ELAPSED_MS} ms)"; fi
 fi
 fi

@@ -181,8 +181,9 @@ printf '#!/bin/sh
 for a; do case "$a" in -*U*) exit 2 ;; esac; done
 exec "%s" "$@"
 ' "$REAL_GREP" > "$NOU/grep"; chmod +x "$NOU/grep"
-OUT=$(PATH="$NOU:$PATH" bash "$TOOL" check "$WORK/l" 2>&1); RC=$?
-assert_rc 0 "a CRLF copy, with a grep that has no -U"; assert_empty
+if [ "$IS_WIN" = 1 ]; then ok "skipped: Git Bash's grep has -U, and one without it reads text mode and never sees a CR (AOS-227)"
+else OUT=$(PATH="$NOU:$PATH" bash "$TOOL" check "$WORK/l" 2>&1); RC=$?
+assert_rc 0 "a CRLF copy, with a grep that has no -U"; assert_empty; fi
 { sed $'s/$/\r/' "$WORK/l/.marvin/kit-manifest"; printf '\r\n\n'; } > "$WORK/crlfm" && cat "$WORK/crlfm" > "$WORK/l/.marvin/kit-manifest"
 run "$TOOL" check "$WORK/l"; assert_rc 0 "a CRLF manifest with trailing newlines"; assert_empty
 mk_kit "$WORK/l2"; printf 'one\r\ntwo\r' > "$WORK/l2/.marvin/agents/briefing.md"

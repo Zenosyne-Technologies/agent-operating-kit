@@ -953,7 +953,10 @@ mutlib pllistpara '  else if (l ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { fp()' '  
 hd "ML55 a plain line break ends the sentence — prose-long-hard-wrap must catch it"
 mutlib plwrap '  for (i = 1; i <= n; i++) tok(T[i]) }' '  for (i = 1; i <= n; i++) tok(T[i]); fs() }' f_pl_wrap
 hd "ML56 the trailing CR kept — prose-long-crlf must catch it"
-mutlib plcr '  sub(/\r$/, "", l)' '  l = l' f_pl_crlf
+# An awk that reads its input in text mode (Git Bash's) drops each CR before a LF itself, so keeping it in the
+# lib changes nothing there: an equivalent mutant, skipped only where this awk is seen to do that (AOS-227).
+if [ "$(printf 'a\r\n' | LC_ALL=C awk '{ print length($0) }')" = 1 ]; then ok "skipped: this awk drops a CR before a LF itself, so the mutant is equivalent here"
+else mutlib plcr '  sub(/\r$/, "", l)' '  l = l' f_pl_crlf; fi
 hd "ML57 . ! ? no longer end a sentence — prose-long-non-english must catch it"
 mutlib plend '  if (e ~ /[.!?]$/) fs()' '  if (0) fs()' f_pl_de
 hd "ML58 。！？ no longer end a sentence — prose-long-fullwidth-enders must catch it"

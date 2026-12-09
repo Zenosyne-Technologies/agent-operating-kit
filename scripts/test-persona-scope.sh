@@ -16,7 +16,7 @@ HOOK="$SCRIPT_DIR/marvin-persona-scope.sh"; LIB="$SCRIPT_DIR/lib/marvin-hook-lib
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/marvin-pstest.XXXXXX") || { echo "FATAL: mktemp" >&2; exit 2; }
 WORK=$(cd -P "$WORK" && pwd -P)
 trap 'rm -rf "$WORK"' EXIT
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) printf '   (Git Bash: /tmp resolves to %s, TMPDIR is %s)\n' "$(cd -P /tmp 2>/dev/null && pwd -P)" "${TMPDIR:-unset}" ;; esac   # AOS-227
+GITBASH=0; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) GITBASH=1; printf '   (Git Bash: /tmp resolves to %s, TMPDIR is %s)\n' "$(cd -P /tmp 2>/dev/null && pwd -P)" "${TMPDIR:-unset}" ;; esac   # AOS-227
 
 PASSED=0; FAILED=0; CURRENT=""; OUT=""; RC=0
 hd()  { CURRENT="$1"; printf '\n== %s\n' "$1"; }
@@ -881,7 +881,11 @@ hd "a6 Bash over 128 KiB fails closed"
 CMD130=$(head -c 133000 /dev/zero | tr '\0' a)
 run "$P" "$(pre_in Bash "$(cmdj "echo $CMD130")")"; assert_out '"permissionDecision":"deny"'; assert_out 'larger than'; assert_out '128 KiB'
 mode_proj 'persona_scope: advise'; run "$WORK/m" "$(pre_in Bash "$(cmdj "echo $CMD130")" "$DV" "$WORK/m")"; assert_out '"additionalContext"'; assert_out 'larger than'
-CMD120=$(head -c 120000 /dev/zero | tr '\0' a); allow Bash "echo $CMD120" "$DV"
+CMD120=$(head -c 120000 /dev/zero | tr '\0' a)
+if [ "$GITBASH" = 1 ]; then   # this case ran 56 min with no output on Git Bash: bound it, so a hang is one failure (AOS-227)
+  printf '#!/bin/bash\nexec timeout -k 5 120 bash "%s"\n' "$HOOK" > "$WORK/hook120.sh"
+  T0=$SECONDS; HOOKX="$WORK/hook120.sh" allow Bash "echo $CMD120" "$DV"; printf '   (120 KB command: %s s)\n' "$((SECONDS - T0))"
+else allow Bash "echo $CMD120" "$DV"; fi
 hd "a6 re-recording the kit manifest is agent config"
 for c in 'bash "$CLAUDE_PLUGIN_ROOT/scripts/marvin-kit-manifest.sh" record . 0.48.0' 'sh scripts/marvin-kit-manif"es"t.sh record' \
   'S=marvin-kit-manifest.sh; bash ~/p/scripts/$S $'"'"'\x72ecord'"'"' .'; do deny 2 Bash "$c" "$DV"; done

@@ -83,6 +83,25 @@ jobs:
           git config --global core.autocrlf false
           git config --global core.symlinks true
       - uses: actions/checkout@v4
+      - name: Diagnose the persona scope hook on a large command (temporary, AOS-227)
+        # The 120 KB allowed-command case ran 56 min with no output here. Times 30/60/120 KB under a deadline and
+        # keeps a line-number trace of the 120 KB run, so the slow spot shows in minutes. Remove once found.
+        continue-on-error: true
+        run: |
+          d="$TMPDIR/psdiag"; mkdir -p "$d/p/.marvin"; printf -- '---\npersona_scope: block\n---\n' > "$d/p/.marvin/PROJECT-INFO.md"
+          for n in 30 60 120; do
+            c=$(head -c "${n}000" /dev/zero | tr '\0' a)
+            printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo %s","description":"d"},"agent_type":"marvin:developer","cwd":"%s"}' "$c" "$d/p" > "$d/in$n.json"
+            s=$SECONDS; rc=0
+            if [ "$n" = 120 ]; then
+              CLAUDE_PROJECT_DIR="$d/p" PS4='+|$SECONDS|$LINENO| ' timeout -k 5 120 bash -x scripts/marvin-persona-scope.sh < "$d/in$n.json" 2>&1 >/dev/null | cut -c1-240 > "$d/trace" || rc=$?
+            else
+              CLAUDE_PROJECT_DIR="$d/p" timeout -k 5 60 bash scripts/marvin-persona-scope.sh < "$d/in$n.json" > /dev/null 2>&1 || rc=$?
+            fi
+            echo "${n} KB: rc $rc in $((SECONDS - s)) s"
+          done
+          echo "--- busiest trace lines (count, line):"; cut -d'|' -f3 "$d/trace" | sort | uniq -c | sort -rn | head -15 || true
+          echo "--- last trace lines:"; tail -25 "$d/trace"
       - name: Run worktree sweep tests
         if: ${{ !cancelled() }}   # one failing suite must not hide the rest (AOS-227)
         run: bash scripts/test-worktree-sweep.sh
