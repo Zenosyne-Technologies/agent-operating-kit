@@ -12,7 +12,7 @@
 # writes; exit 0. Mutation block at the end. bash 3.2 + POSIX awk; python3 optional.
 set -uo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-HOOK="$SCRIPT_DIR/marvin-persona-scope.sh"; LIB="$SCRIPT_DIR/lib/marvin-hook-lib.sh"
+HOOK="$SCRIPT_DIR/marvin-persona-scope.sh"; HOOK_REAL=$HOOK; LIB="$SCRIPT_DIR/lib/marvin-hook-lib.sh"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/marvin-pstest.XXXXXX") || { echo "FATAL: mktemp" >&2; exit 2; }
 WORK=$(cd -P "$WORK" && pwd -P)
 trap 'rm -rf "$WORK"' EXIT
@@ -28,6 +28,7 @@ if [ "${MARVIN_PSTEST_SLOWHOST:-}" = 1 ] || case "$(uname -s)" in MINGW*|MSYS*|C
   HOOK="$WORK/hk/marvin-persona-scope.sh"; printf '   (slow host: the hook under test has PS_MAXSEC=60)\n'
 fi
 
+HOOK_TEST=$HOOK
 PASSED=0; FAILED=0; CURRENT=""; OUT=""; RC=0
 hd()  { CURRENT="$1"; printf '\n== %s\n' "$1"; }
 ok()  { PASSED=$((PASSED+1)); printf '   ok    %s\n' "$1"; }
@@ -920,7 +921,8 @@ for f in ".env.${LS}taging" "src/credential${LS}.json5" "cfg/.env.prod${UU}"; do
 NOPY=1 deny 3 Bash "cat .env.${LS}taging" "$DV"; NOPY=1 allow Read "docs/${UU}ber.md" "$DV"
 hd "scope: padded command fails closed before the host time-out"
 PAD=""; i=0; while [ "$i" -lt 800 ]; do PAD="${PAD}cp a src/b$i; "; i=$((i + 1)); done
-T0=$SECONDS; call Bash "${PAD}echo x > .claude/settings.json" "$DV"; T1=$((SECONDS - T0))
+# The shipped hook, clock at 6 s: this case checks that clock cuts a long check short (AOS-227).
+HOOK=$HOOK_REAL; T0=$SECONDS; call Bash "${PAD}echo x > .claude/settings.json" "$DV"; T1=$((SECONDS - T0)); HOOK=$HOOK_TEST
 assert_out '"permissionDecision":"deny"'; assert_out 'too complex'
 if [ "$T1" -lt 8 ]; then ok "800-segment check took ${T1}s (< 8 s)"; else bad "800-segment check took ${T1}s"; fi
 mode_proj 'persona_scope: advise'; call Bash "${PAD}echo x" "$DV" "$WORK/m" "$WORK/m"; assert_out '"additionalContext"'; assert_out 'too complex'
@@ -1020,9 +1022,11 @@ if [ -d "${R6:-}/.git" ] && [ -f "$WORK/e6/.git" ]; then
   deny 2 Write "$WORK/e6/.claude/settings.json" "$DV" "$R6" "$R6"
   allow Write "$WORK/e6/src/a.ts" "$DV" "$WORK/e6" "$R6"; allow Bash 'git status' "$VC" "$WORK/e6" "$R6"
   # Git for Windows lists a worktree as D:/a/...: a git that answers in drive-letter form (drive C: is $WORK
-  # through the stub cygpath) still makes e6 a root (AOS-227)
-  mkdir -p "$WORK/wingit"; printf '#!/usr/bin/env bash\nif [ "$1 $2" = "worktree list" ]; then "%s" "$@" | sed "s#^worktree $WINROOT#worktree C:#"; else exec "%s" "$@"; fi\n' \
-    "$(command -v git)" "$(command -v git)" > "$WORK/wingit/git"; chmod +x "$WORK/wingit/git"; WGP="$WORK/wingit:$WP"
+  # through the stub cygpath) still makes e6 a root (AOS-227). The wrapper maps the POSIX form, and the D:/a/...
+  # form real Git for Windows already prints, onto the stub's C:.
+  WINM=$WINROOT; command -v cygpath >/dev/null 2>&1 && WINM=$(cygpath -m -- "$WINROOT")
+  mkdir -p "$WORK/wingit"; printf '#!/usr/bin/env bash\nif [ "$1 $2" = "worktree list" ]; then "%s" "$@" | sed -e "s#^worktree %s#worktree C:#" -e "s#^worktree %s#worktree C:#"; else exec "%s" "$@"; fi\n' \
+    "$(command -v git)" "$WINROOT" "$WINM" "$(command -v git)" > "$WORK/wingit/git"; chmod +x "$WORK/wingit/git"; WGP="$WORK/wingit:$WP"
   WINPATH=$WGP deny 2 Write "$WORK/e6/.git" "$DV" "$R6" "$R6"; WINPATH=$WGP deny 2 Write "$WORK/e6/.marvin/PROJECT-INFO.md" "$DV" "$R6" "$R6"
   WINPATH=$WGP allow Write "$WORK/e6/src/a.ts" "$DV" "$R6" "$R6"
 elif ! command -v git >/dev/null 2>&1; then ok "git not installed: worktree roots skipped"
