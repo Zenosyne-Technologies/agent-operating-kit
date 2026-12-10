@@ -16,6 +16,7 @@ test('the hooks module registers the question tools, the pane and the band', () 
     { tool: 'mcp__marvin__questions_get' },
     { tool: 'mcp__marvin__questions_list' },
     { tool: 'mcp__marvin__questions_resolve' },
+    { tool: 'mcp__marvin__questions_adopt' },
     { tool: ['Write', 'Edit', 'MultiEdit', 'Bash'] },
   ])
   expect(hooked.filter(h => h.event === 'ui.render').map(h => h.matcher)).toEqual([
@@ -28,4 +29,14 @@ test('the hooks module registers the question tools, the pane and the band', () 
   // The doorbell's arrival starts a pickup of the answers this session is due.
   expect(hooked.filter(h => h.event === 'session.receive')).toHaveLength(1)
   expect(hooked.filter(h => h.event === 'session.compact')).toHaveLength(1)
+})
+
+test('register: five question tools are registered', () => {
+  const tools: unknown[] = []
+  const on = (event: unknown, matcher: unknown) => {
+    if (event === 'tool.call') tools.push((matcher as { tool: unknown }).tool)
+    return { catch: () => undefined }
+  }
+  register(on as never, {})
+  expect(tools.filter(t => typeof t === 'string' && t.startsWith('mcp__marvin__questions_'))).toHaveLength(5)
 })

@@ -388,7 +388,7 @@ test('pickup: an answer whose entry left the full record is not sent again', asy
     const q = await asked(sub)
     await answer(orch.host(), q, 'No')
     expect(await pickUpAnswers(sub.host())).toEqual([q])
-    expect(await resolveQuestion(sub.host(), q)).toBe('ok')
+    expect(await resolveQuestion(sub.host(), q)).toEqual({ resolved: 'ok' })
   }
   const kept = sub.storeData.get(await deliveredKey(CHILD)) as Record
   expect(kept.sent.some(s => s.e.startsWith(`${first}:`))).toBe(false)

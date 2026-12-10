@@ -772,25 +772,121 @@ export async function markAnswered(
   return 'ok'
 }
 
-/**
- * Deletes a resolved question in the CURRENT worktree only: a tracked file as a
- * staged `git rm` that rides the next commit (`-f`, since an answer written
- * after `git add` leaves the index differing from both HEAD and the file), an
- * untracked one with `rm`. The file must still be a plain file where its folder
- * really is. 'elsewhere' when only another worktree in scope holds it: a fleet
- * master never removes a file from a child's index.
- */
-export async function resolveQuestion($: Host, q: number): Promise<'ok' | 'gone' | 'elsewhere'> {
-  const root = await currentRoot($)
-  const at = await locateIn($, q, [homePlace(root)], root)
-  if (at === null) return (await locate($, q)) === null ? 'gone' : 'elsewhere'
-  const stat = await $.fs.stat(at.path, { resolve: true }).catch(() => undefined)
-  if (stat === undefined || stat.isLink || stat.kind !== 'file' || norm(stat.realPath ?? '') !== at.real) {
+/** Throws unless the file is still a plain file (no link) whose real path is `real`. */
+async function assertPlain($: Host, q: number, path: string, real: string): Promise<void> {
+  const stat = await $.fs.stat(path, { resolve: true }).catch(() => undefined)
+  if (stat === undefined || stat.isLink || stat.kind !== 'file' || norm(stat.realPath ?? '') !== real) {
     throw new Error(`Q${q}.md is not a plain file inside the worktree; nothing was removed`)
   }
+}
+
+/**
+ * Whether Q<q>'s file is tracked in a worktree's index: a READ (`git ls-files
+ * --error-unmatch`, run there), never a write to that index. true or false as
+ * git says; null when git could not tell (not a work tree, git failed).
+ */
+export async function trackedIn($: Host, worktree: string, q: number): Promise<boolean | null> {
+  const r = await git($, ['ls-files', '--error-unmatch', '--', `${QUESTIONS_DIR}/Q${q}.md`], worktree).catch(() => null)
+  return r === null ? null : r.exitCode === 0 ? true : r.exitCode === 1 ? false : null
+}
+
+/**
+ * Removes Q<q>'s file from a worktree, home or not, with a plain `rm`: never
+ * `git rm`, so another worktree's index, where a lane may be mid-commit, is
+ * never touched. It must be a plain file where that worktree's safe folder
+ * really is, and untracked there; otherwise it throws and removes nothing.
+ * 'gone' when there is no such file.
+ */
+export async function removeUntracked($: Host, q: number, worktree: string): Promise<'ok' | 'gone'> {
+  const safe = await safeFolder($, worktree)
+  if (safe === null) throw new Error(`${QUESTIONS_DIR} in ${worktree} is a link or lies outside it; nothing was removed`)
+  const path = `${safe.dir}/Q${q}.md`
+  if ((await $.fs.stat(path).catch(() => undefined)) === undefined) return 'gone'
+  await assertPlain($, q, path, `${safe.real}/Q${q}.md`)
+  const tracked = await trackedIn($, worktree, q)
+  if (tracked !== false) {
+    throw new Error(`Q${q}.md is ${tracked === true ? 'tracked' : 'perhaps tracked (git could not tell)'} in ${worktree}; nothing was removed`)
+  }
+  const r = await $.process.run(['rm', '--', path])
+  if (r.exitCode !== 0) throw new Error(`could not remove ${path}: ${r.stderr.trim()}`)
+  return 'ok'
+}
+
+/**
+ * Moves Q<q> from another worktree into home, byte for byte. Refused unless it
+ * is found in another worktree only, `open` (an answered one's answer is bound
+ * to its worktree; a gate is the host's), and home's folder is safe; a question
+ * no worktree holds (its worktree removed, say) is gone, never a throw. The copy
+ * must read back as written, and as trusted when the original was; otherwise the
+ * copy is deleted and the original stays. Then the original goes by
+ * `removeUntracked`; if it cannot, the copy is taken back. An untrusted file is
+ * adopted untrusted: trust is recomputed on read, never granted by the move.
+ * Who may adopt (take.ts `mayTake`) is the caller's check.
+ */
+export async function adoptQuestion($: Host, q: number): Promise<{ adopted: string } | { refused: string }> {
+  const gone = { refused: `Q${q} is gone` }
+  const root = await currentRoot($)
+  const home = fileOf(root, q)
+  const at = await locate($, q)
+  if (at === null) return gone
+  // A copy in home is home's, whichever copy `locate` prefers (a child's epic copy, say).
+  if (await $.fs.exists(home)) return { refused: `Q${q} is already in home` }
+  const text = await $.fs.read(at.path).catch(() => undefined)
+  if (typeof text !== 'string') return gone
+  const original = await toQuestion($, text, at.place, q)
+  if (original.status === 'answered') {
+    return { refused: `Q${q} is answered: its answer belongs to ${at.place.location}, so act on it and resolve it in place (questions_resolve)` }
+  }
+  if (original.status === 'gate') return { refused: `Q${q} is a gate: answer it in the host's question tool` }
+  if ((await safeFolder($, root)) === null) return { refused: `${QUESTIONS_DIR} is a link or lies outside this worktree; nothing was moved` }
+
+  const takeBack = () => $.process.run(['rm', '--', home]).catch(() => undefined)
+  await $.fs.write(home, text)
+  const copy = await $.fs.read(home).catch(() => undefined)
+  const copied = typeof copy === 'string' ? await toQuestion($, copy, homePlace(root), q) : null
+  if (copied === null || copy !== text || (original.trusted && !copied.trusted)) {
+    await takeBack()
+    return { refused: `the copy of Q${q} did not read back as written; it was removed and the original stays in ${at.place.location}` }
+  }
+  try {
+    // 'gone': the original went meanwhile, so the copy is the question now.
+    await removeUntracked($, q, at.worktree)
+  } catch (error) {
+    await takeBack()
+    return { refused: `${error instanceof Error ? error.message : String(error)}; the copy was taken back` }
+  }
+  return { adopted: at.place.location }
+}
+
+/**
+ * Deletes a resolved question in home: a tracked file as a staged `git rm`
+ * that rides the next commit (`-f`, since an answer written after `git add`
+ * leaves the index differing from both HEAD and the file), an untracked one
+ * with `rm`. The file must still be a plain file where its folder really is.
+ * Not in home: `elsewhere` with the location of the worktree that holds it, or
+ * `gone` when none does. With `inPlace` (the caller's `mayTake` said yes), an
+ * untracked file elsewhere is removed there by `removeUntracked`; a tracked one
+ * stays `elsewhere`: no session stages anything in another worktree's index.
+ */
+export async function resolveQuestion(
+  $: Host,
+  q: number,
+  opts: { inPlace?: boolean } = {},
+): Promise<{ resolved: 'ok' | 'gone' } | { resolved: 'elsewhere'; location: string }> {
+  const root = await currentRoot($)
+  const at = await locateIn($, q, [homePlace(root)], root)
+  if (at === null) {
+    const other = await locate($, q)
+    if (other === null) return { resolved: 'gone' }
+    if (opts.inPlace === true && (await trackedIn($, other.worktree, q)) === false) {
+      return { resolved: await removeUntracked($, q, other.worktree) }
+    }
+    return { resolved: 'elsewhere', location: other.place.location }
+  }
+  await assertPlain($, q, at.path, at.real)
   const rel = `${QUESTIONS_DIR}/Q${q}.md`
   const isTracked = (await git($, ['ls-files', '--error-unmatch', '--', rel], at.worktree)).exitCode === 0
   const r = isTracked ? await git($, ['rm', '-q', '-f', '--', rel], at.worktree) : await $.process.run(['rm', '--', at.path])
   if (r.exitCode !== 0) throw new Error(`could not remove ${rel}: ${r.stderr.trim()}`)
-  return 'ok'
+  return { resolved: 'ok' }
 }

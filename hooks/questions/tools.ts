@@ -1,10 +1,11 @@
-// Marvin's four question tools, `mcp__marvin__questions_<name>`: registered at
+// Marvin's five question tools, `mcp__marvin__questions_<name>`: registered at
 // session start (start.ts) with their schemas in the prompt (not behind
 // ToolSearch), each served by a `tool.call` hook over the store. The cascade guide the descriptions
-// name, questions.md, says when the model opens, reads and resolves a question.
+// name, questions.md, says when the model opens, reads, resolves and adopts a question.
 import type { EngineInterface, On, ToolSpec } from 'claude-code'
 
 import {
+  adoptQuestion,
   AGENT,
   AGENT_MAX,
   BRIEF_MAX,
@@ -14,12 +15,14 @@ import {
   listQuestions,
   openQuestion,
   originProblem,
+  readQuestion,
   readQuestionFile,
   resolveQuestion,
   type OpenInput,
   type Option,
   type Origin,
 } from './store'
+import { mayTake } from './take'
 
 const GUIDE = '.marvin/agents/questions.md'
 
@@ -98,8 +101,18 @@ const SPECS: ToolSpec[] = [
     name: 'questions_resolve',
     description:
       `Resolve a question once its answer is acted on, as ${GUIDE} says: deletes .marvin/questions/Q<n>.md in this worktree ` +
-      '(a tracked file as a staged git rm that rides your next commit); one held only in another worktree is refused. ' +
-      'Returns {"q": n, "resolved": "ok" | "gone"}.',
+      '(a tracked file as a staged git rm that rides your next commit). One in another worktree is removed there only when it is ' +
+      'untracked and you asked it, or its asking session and successor are gone; otherwise it is refused with its location: ' +
+      "adopt it (questions_adopt) or leave it to that worktree's session. Returns {\"q\": n, \"resolved\": \"ok\" | \"gone\"}.",
+    inputSchema: { type: 'object', properties: NUMBER, required: ['q'], additionalProperties: false },
+    isDeferred: false,
+  },
+  {
+    name: 'questions_adopt',
+    description:
+      `Move a question stranded in another worktree of the repository into this session's home, as ${GUIDE} says: ` +
+      'only an open, untracked question you asked, or one whose asking session and successor are gone. ' +
+      'The file moves byte for byte, so it stays as trusted as it was.',
     inputSchema: { type: 'object', properties: NUMBER, required: ['q'], additionalProperties: false },
     isDeferred: false,
   },
@@ -198,7 +211,7 @@ const failure = (tool: string, error: unknown) => ({
   deny: `${tool} failed: ${error instanceof Error ? error.message : String(error)}`,
 })
 
-/** Registers the four tools; called from the plugin's one session.start hook (start.ts). */
+/** Registers the five tools; called from the plugin's one session.start hook (start.ts). */
 export async function registerToolSpecs($: Pick<EngineInterface, 'tool'>): Promise<void> {
   for (const spec of SPECS) await $.tool.register(spec)
 }
@@ -258,13 +271,38 @@ export const registerQuestionTools = (on: On): void => {
     const q = numberOf(e)
     if (q === null) return { deny: 'questions_resolve refused: q must be a positive integer.' }
     try {
-      const resolved = await resolveQuestion($, q)
-      if (resolved === 'elsewhere') {
-        return { deny: `questions_resolve refused: Q${q} is in another worktree; resolve it from the session in that worktree.` }
+      let out = await resolveQuestion($, q)
+      if (out.resolved === 'elsewhere') {
+        // Not in home: taken in place only when mayTake says so (untracked there, and mine or its sessions gone).
+        const read = await readQuestion($, q)
+        if (read === null) return { result: JSON.stringify({ q, resolved: 'gone' }) }
+        if ((await mayTake($, read)) === true) out = await resolveQuestion($, q, { inPlace: true })
       }
-      return { result: JSON.stringify({ q, resolved }) }
+      if (out.resolved === 'elsewhere') {
+        return {
+          deny: `questions_resolve: Q${q} is in ${out.location} — adopt it (questions_adopt) or resolve it from that worktree's session.`,
+        }
+      }
+      return { result: JSON.stringify({ q, resolved: out.resolved }) }
     } catch (error) {
       return failure('questions_resolve', error)
     }
   }).catch(() => failure('questions_resolve', 'its hook failed'))
+
+  on('tool.call', { tool: 'mcp__marvin__questions_adopt' }, async ($, e) => {
+    if (isSubAgent(e)) return { deny: `questions_adopt refused: ${ORCHESTRATOR_ONLY}` }
+    const q = numberOf(e)
+    if (q === null) return { deny: 'questions_adopt refused: q must be a positive integer.' }
+    try {
+      const read = await readQuestion($, q)
+      if (read === null) return { deny: `questions_adopt refused: Q${q} is gone.` }
+      const may = await mayTake($, read)
+      if (may !== true) return { deny: `questions_adopt refused: ${may}.` }
+      const out = await adoptQuestion($, q)
+      if ('refused' in out) return { deny: `questions_adopt refused: ${out.refused}.` }
+      return { result: JSON.stringify({ q, adopted: out.adopted }) }
+    } catch (error) {
+      return failure('questions_adopt', error)
+    }
+  }).catch(() => failure('questions_adopt', 'its hook failed'))
 }

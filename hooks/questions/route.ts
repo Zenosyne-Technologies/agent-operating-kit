@@ -66,7 +66,7 @@ async function readMarker($: Host, gitDir: string): Promise<string | null> {
 }
 
 /** The session id the question's worktree last started, from `<its git dir>/marvin-session`; null when none. */
-async function successorOf($: Host, worktree: string): Promise<string | null> {
+export async function successorOf($: Host, worktree: string): Promise<string | null> {
   try {
     const gd = await gitPath($, '--git-dir', worktree)
     return gd === null ? null : await readMarker($, gd)

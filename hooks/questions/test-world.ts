@@ -46,6 +46,10 @@ export class World {
   submitResult: unknown = { turnId: 't1' }
   /** Runs just before `ln` claims a target: a second writer winning the race. */
   onLink?: (target: string) => void
+  /** Paths whose next write lands corrupted (a disk or a rival writer changed it): each is taken out once used. */
+  corruptWrites = new Set<string>()
+  /** Paths whose reads fail while listed (a worktree removed between a look and a read). */
+  failReads = new Set<string>()
 
   constructor(worktrees: string[] = ['/repo/main'], current?: string) {
     this.worktrees = worktrees
@@ -103,13 +107,16 @@ export class World {
   }
 
   read(path: string): string {
+    if (this.failReads.has(path)) throw new Error(`EIO: ${path}`)
     const text = this.files.get(path)
     if (text === undefined) throw new Error(`ENOENT: ${path}`)
     return text
   }
 
   write(path: string, text: string): void {
-    this.files.set(path, text)
+    // A corrupted write lands once, with a byte that was not given: the next read differs from what was written.
+    const corrupt = this.corruptWrites.delete(path)
+    this.files.set(path, corrupt ? `${text}corrupted\n` : text)
     this.writes.push(path)
   }
 
