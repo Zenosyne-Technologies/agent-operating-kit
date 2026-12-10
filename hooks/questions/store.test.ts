@@ -271,6 +271,9 @@ test('store: open records who asked, when, the epic and the worktree', async () 
     fp: expect.stringMatching(/^[0-9a-f]{64}$/),
     context: ASK.context,
     worktree: '/repo/main',
+    // Every read says where the file lives (AOS-463); the child's own question is never relay-only here.
+    location: 'home',
+    relayOnly: false,
     trusted: true,
   })
   expect(w.files.get(w.q('/repo/main', q))!.startsWith(`---\nq: ${q}\nstatus: open\nbrief: "Which database for the cache?"\n`)).toBe(true)
@@ -299,16 +302,17 @@ test('store: resolve', async () => {
   expect(w.runs.some(r => r.argv.includes('commit'))).toBe(false)
 })
 
-test('store: fleet role and worktree scope', async () => {
+test('store: fleet role, and a scope of every worktree whatever the role', async () => {
   const w = new World(['/repo/main', '/repo/wt-b'])
   const $ = w.host()
   expect(await fleetRole($)).toBe('')
-  expect(await worktrees($)).toEqual(['/repo/main'])
+  // The scope is the whole repository (AOS-463): an unmarked session sees wt-b too.
+  expect(await worktrees($)).toEqual(['/repo/main', '/repo/wt-b'])
 
   w.marker('/repo/main', 'role=master\n')
   expect(await fleetRole($)).toBe('master')
-  // An unmarked worktree is no child of the fleet: only marked children are in scope.
-  expect(await worktrees($)).toEqual(['/repo/main'])
+  // The role no longer narrows it: an unmarked worktree is in a master's scope as well.
+  expect(await worktrees($)).toEqual(['/repo/main', '/repo/wt-b'])
   w.marker('/repo/wt-b', 'role=child\nepic=AOS-2\n')
   expect(await worktrees($)).toEqual(['/repo/main', '/repo/wt-b'])
 
@@ -437,7 +441,7 @@ const fleetWorld = () => {
   return w
 }
 
-test('store: a master lists its root and its children, one row per question', async () => {
+test('store: a master lists every worktree, one row per question, the child copy preferred', async () => {
   const w = fleetWorld()
   const $ = w.host()
   w.current = w.root = CHILD
@@ -449,9 +453,13 @@ test('store: a master lists its root and its children, one row per question', as
   w.files.set(w.q(SCRATCH, 40), text.replace(`q: ${q}`, 'q: 40'))
   w.current = w.root = '/repo/main'
 
-  expect(await worktrees($)).toEqual(['/repo/main', CHILD])
+  // The scope is every worktree now (AOS-463), so the scratch worktree's own Q40 lists too; Q<q> still lists once.
+  expect(await worktrees($)).toEqual(['/repo/main', SCRATCH, CHILD])
   const all = await listQuestions($)
-  expect(all.map(x => [x.q, x.worktree])).toEqual([[q, CHILD]])
+  expect(all.map(x => [x.q, x.worktree])).toEqual([
+    [q, CHILD],
+    [40, SCRATCH],
+  ])
   expect((await readQuestion($, q))?.worktree).toBe(CHILD)
 
   expect(await markAnswered($, q, 'yes')).toBe('ok')
@@ -488,6 +496,122 @@ test('store: resolve acts only on the current worktree', async () => {
   expect(await resolveQuestion($, q)).toBe('ok')
   expect(w.files.has(w.q('/repo/main', q))).toBe(false)
   expect(w.files.has(w.q(CHILD, q))).toBe(true)
+})
+
+test('store: every worktree is listed, home first, each with its location', async () => {
+  const cases: [string, string, string, string, string][] = [
+    ['/repo/main', '/repo/wt-a', '/repo/wt-b', '/repo/wt-a', '/repo/wt-b'],
+    // Lanes inside home's checkout read relative to it.
+    ['/repo/main', '/repo/main/.claude/worktrees/x', '/repo/main/.claude/worktrees/y', '.claude/worktrees/x', '.claude/worktrees/y'],
+    // Git for Windows prints D:/… paths: they compare and read the same way.
+    ['D:/repo/main', 'D:/repo/main/.claude/worktrees/x', 'D:/repo/wt-b', '.claude/worktrees/x', 'D:/repo/wt-b'],
+  ]
+  for (const [home, a, b, locA, locB] of cases) {
+    const w = new World([home, a, b])
+    seed(w, home, 1)
+    seed(w, a, 2)
+    seed(w, b, 3)
+    const $ = w.host()
+
+    const rows = await listQuestions($)
+    expect(rows.map(x => [x.q, x.worktree, x.location])).toEqual([
+      [1, home, 'home'],
+      [2, a, locA],
+      [3, b, locB],
+    ])
+    // questions_get reads any worktree, and says where the file lives.
+    expect(await readQuestion($, 2)).toMatchObject({ q: 2, worktree: a, location: locA })
+
+    // From wt-b, home is wt-b: it lists first, and home's checkout reads as an absolute path.
+    w.current = w.root = b
+    expect(await worktrees($)).toEqual([b, home, a])
+    expect((await listQuestions($)).map(x => [x.q, x.location])).toEqual([
+      [1, home],
+      // a is not inside wt-b, so it reads as its absolute path, even when it lies inside main.
+      [2, a],
+      [3, 'home'],
+    ])
+  }
+})
+
+test("store: of two copies, home's beats a lane's for a non-master session", async () => {
+  const w = new World(['/repo/main', '/repo/wt-a'])
+  const $ = w.host()
+  w.current = w.root = '/repo/wt-a'
+  const { q } = (await openQuestion($, ASK, 'session-A')) as { q: number }
+  const text = w.files.get(w.q('/repo/wt-a', q))!
+  // A tracked file checked out on main's branch too: the same number, so a copy.
+  w.files.set(w.q('/repo/main', q), text)
+
+  expect((await listQuestions($)).map(x => [x.q, x.worktree, x.location])).toEqual([[q, '/repo/wt-a', 'home']])
+  expect(await markAnswered($, q, 'Redis')).toBe('ok')
+  expect(w.files.get(w.q('/repo/wt-a', q))).toContain('status: answered')
+  expect(w.files.get(w.q('/repo/main', q))).toBe(text)
+})
+
+test('store: a broken worktree does not hide the rest', async () => {
+  const w = new World(['/repo/main', '/repo/wt-a', '/repo/wt-b', '/repo/wt-gone'])
+  seed(w, '/repo/wt-a', 2)
+  seed(w, '/repo/wt-b', 3)
+  seed(w, '/repo/wt-gone', 4)
+  // wt-a's .marvin is a link out of the worktree.
+  w.links.add('/repo/wt-a/.marvin')
+  w.realPaths.set('/repo/wt-a/.marvin', '/elsewhere/target')
+  // wt-gone was removed after git listed it: stat fails there, and git cannot start in it.
+  const $ = w.host()
+  const { run } = $.process
+  const { stat } = $.fs
+  $.process.run = (async (argv: readonly string[], init?: { cwd?: string }) => {
+    if (init?.cwd?.startsWith('/repo/wt-gone')) throw new Error('ENOENT: no such directory')
+    return run(argv, init)
+  }) as never
+  $.fs.stat = (async (path: string, options?: { resolve?: boolean }) => {
+    if (path.startsWith('/repo/wt-gone')) throw new Error(`ENOENT: ${path}`)
+    return stat(path, options)
+  }) as never
+
+  expect((await listQuestions($)).map(x => [x.q, x.worktree])).toEqual([[3, '/repo/wt-b']])
+  expect(await readQuestion($, 3)).toMatchObject({ q: 3, location: '/repo/wt-b' })
+  expect(await readQuestion($, 4)).toBe(null)
+})
+
+test("store: a child's epic question is relay-only elsewhere", async () => {
+  const CHILD_C = '/repo/wt-c'
+  const w = new World(['/repo/main', CHILD_C])
+  w.marker(CHILD_C, 'role=child\nepic=AOS-9\n')
+  w.files.set(w.q(CHILD_C, 3), '---\nq: 3\nepic: "AOS-9"\n---\nthe child asks\n')
+  w.files.set(w.q(CHILD_C, 4), '---\nq: 4\nepic: "AOS-5"\n---\nanother epic\n')
+  w.files.set(w.q(CHILD_C, 5), '---\nq: 5\n---\nno epic\n')
+  // A copy of Q3 in main (a tracked file): the child's copy is the one that lists.
+  w.files.set(w.q('/repo/main', 3), w.files.get(w.q(CHILD_C, 3))!)
+  const $ = w.host()
+  const relay = async () => (await listQuestions($)).map(x => [x.q, x.worktree, x.relayOnly])
+
+  // An unmarked session in main.
+  expect(await relay()).toEqual([
+    [3, CHILD_C, true],
+    [4, CHILD_C, false],
+    [5, CHILD_C, false],
+  ])
+  expect((await readQuestion($, 3))?.relayOnly).toBe(true)
+
+  // The fleet master answers it (E-relay).
+  w.marker('/repo/main', 'role=master\n')
+  expect(await relay()).toEqual([
+    [3, CHILD_C, false],
+    [4, CHILD_C, false],
+    [5, CHILD_C, false],
+  ])
+
+  // The child itself, from its own worktree.
+  w.marker('/repo/main', '')
+  w.current = w.root = CHILD_C
+  expect(await relay()).toEqual([
+    [3, CHILD_C, false],
+    [4, CHILD_C, false],
+    [5, CHILD_C, false],
+  ])
+  expect((await readQuestion($, 3))?.relayOnly).toBe(false)
 })
 
 test('store: an escape past U+10FFFF makes its file untrusted, and the rest still list', async () => {

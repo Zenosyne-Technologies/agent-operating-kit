@@ -9,6 +9,10 @@ export type QuestionsRow = {
   status: 'open' | 'gate' | 'answered'
   epic?: string
   trusted: boolean
+  /** Where the file lives: 'home', a path relative to home's top level when inside it, else absolute. */
+  location: string
+  /** Set only when true: a fleet child's epic question, answered at the master, not here. */
+  relayOnly?: true
   /** The ISO timestamp the file's `opened` frontmatter holds. */
   opened: string
   /** Where it came from: display-only, set only when the asker gave it. */

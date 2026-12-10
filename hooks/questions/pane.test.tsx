@@ -507,7 +507,9 @@ test('pane: the list atom carries the origin and the opened time, never a contex
   expect(rows).toHaveLength(1)
   expect(rows[0]).toMatchObject({ q: 1, brief: 'Which auth flow?', status: 'open', trusted: true, ...ORIGIN })
   expect(typeof rows[0]!.opened).toBe('string')
-  expect(Object.keys(rows[0]!).sort()).toEqual(['agent', 'brief', 'issue', 'issueTitle', 'issueUrl', 'opened', 'q', 'sessionTitle', 'status', 'step', 'trusted'])
+  // `location` joined the row with the repo-wide scope (AOS-463); `relayOnly` is set only when true, so not here.
+  expect(Object.keys(rows[0]!).sort()).toEqual(['agent', 'brief', 'issue', 'issueTitle', 'issueUrl', 'location', 'opened', 'q', 'sessionTitle', 'status', 'step', 'trusted'])
+  expect(rows[0]!.location).toBe('home')
   expect(JSON.stringify(rows)).not.toContain('Context for')
 })
 

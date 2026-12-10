@@ -190,6 +190,8 @@ export async function refresh($: $): Promise<void> {
       status: r.status,
       ...(r.epic === undefined ? {} : { epic: r.epic }),
       trusted: r.trusted,
+      location: r.location,
+      ...(r.relayOnly ? { relayOnly: true as const } : {}),
       opened: r.opened,
       ...(r.issue === undefined ? {} : { issue: r.issue }),
       ...(r.issueTitle === undefined ? {} : { issueTitle: r.issueTitle }),

@@ -38,6 +38,10 @@ export type Question = Origin & {
   fp: string
   context: string
   worktree: string
+  /** Where the file lives: 'home' (the session's worktree), a path relative to home's top level when inside it, else absolute. */
+  location: string
+  /** A fleet child's epic question seen from a session that is neither that child nor a fleet master: answered at the master. */
+  relayOnly: boolean
   trusted: boolean
 }
 
@@ -218,23 +222,42 @@ export async function everyWorktree($: Host, timeoutMs?: number): Promise<string
   return allWorktrees($, await currentRoot($, timeoutMs), timeoutMs)
 }
 
-/** A worktree in scope; `childEpic` is the epic of a fleet child's marker. */
-type Place = { worktree: string; childEpic?: string }
+/**
+ * A worktree in scope. `childEpic` is the epic of a fleet child's marker; `location` is how a row
+ * names it (see `locationOf`); `relayEpic`, set only off home and when this session is no fleet
+ * master, is the child epic whose questions this session shows but answers only at the master.
+ */
+type Place = { worktree: string; location: string; childEpic?: string; relayEpic?: string }
+
+/** 'home' for home itself, the path relative to home's top level when inside it, else the normalised absolute path. */
+const locationOf = (home: string, worktree: string): string => {
+  const at = norm(worktree)
+  if (at === home) return 'home'
+  return at.startsWith(`${home}/`) ? at.slice(home.length + 1) : at
+}
+
+const homePlace = (root: string): Place => ({ worktree: root, location: 'home' })
 
 /**
- * The worktrees whose questions this session lists and reads, the current one
- * first: only it, or for a fleet master also every worktree whose marker says
- * `role=child` (never an agent's scratch worktree or another unmarked one).
+ * The worktrees whose questions this session lists and reads: home (the
+ * session root's worktree) first, then every other non-bare worktree of the
+ * repository. Each marker is read once here; one that cannot be read counts as
+ * none, so a removed or broken worktree never fails the listing.
  */
 async function scope($: Host): Promise<{ root: string; places: Place[] }> {
   const root = await currentRoot($)
-  if ((await fleet($, root)).role !== 'master') return { root, places: [{ worktree: root }] }
-  const places: Place[] = [{ worktree: root }]
-  for (const worktree of await allWorktrees($, root)) {
-    if (worktree === root) continue
-    const marker = await fleet($, worktree)
-    if (marker.role === 'child') places.push(marker.epic === undefined ? { worktree } : { worktree, childEpic: marker.epic })
-  }
+  const home = norm(root)
+  const none: FleetMarker = { role: '', mode: 'fleet' }
+  const others = (await allWorktrees($, root)).filter(w => norm(w) !== home)
+  const [own, ...markers] = await Promise.all([root, ...others].map(w => fleet($, w).catch(() => none)))
+  const isMaster = own!.role === 'master'
+  const places: Place[] = [root, ...others].map((worktree, i) => {
+    const marker = i === 0 ? own! : markers[i - 1]!
+    const childEpic = marker.role === 'child' ? marker.epic : undefined
+    const place: Place = { worktree, location: locationOf(home, worktree) }
+    if (childEpic === undefined) return place
+    return i === 0 || isMaster ? { ...place, childEpic } : { ...place, childEpic, relayEpic: childEpic }
+  })
   return { root, places }
 }
 
@@ -319,18 +342,19 @@ async function nextNumber($: Host, root: string, claims: string): Promise<number
   return Math.max(0, ...seen) + 1
 }
 
-type Located = { worktree: string; path: string; real: string }
+type Located = { worktree: string; place: Place; path: string; real: string }
 
 /** Where Q<q> is among the places, a plain file in a safe folder; of several copies, the preferred one. */
 async function locateIn($: Host, q: number, places: Place[], root: string): Promise<Located | null> {
   if (!Number.isSafeInteger(q) || q < 1 || q > MAX_Q) return null
   const copies: (Located & { epic?: string | undefined })[] = []
-  for (const { worktree } of places) {
+  for (const place of places) {
+    const { worktree } = place
     const safe = await safeFolder($, worktree)
     if (safe === null) continue
     const path = `${safe.dir}/Q${q}.md`
     const stat = await $.fs.stat(path).catch(() => undefined)
-    if (stat !== undefined && stat.kind === 'file' && !stat.isLink) copies.push({ worktree, path, real: `${safe.real}/Q${q}.md` })
+    if (stat !== undefined && stat.kind === 'file' && !stat.isLink) copies.push({ worktree, place, path, real: `${safe.real}/Q${q}.md` })
   }
   if (copies.length <= 1) return copies[0] ?? null
   for (const c of copies) {
@@ -405,7 +429,7 @@ const unquote = (raw: string): string | null => {
   return out
 }
 
-type Fields = Omit<Question, 'fp' | 'context' | 'worktree' | 'trusted'>
+type Fields = Omit<Question, 'fp' | 'context' | 'worktree' | 'location' | 'relayOnly' | 'trusted'>
 
 const frontmatter = (f: Fields, fp?: string): string => {
   const lines = [`q: ${f.q}`, `status: ${f.status}`, `brief: ${quote(f.brief)}`, `asked_by: ${quote(f.askedBy)}`]
@@ -544,7 +568,8 @@ async function signed($: Host, f: Fields, context: string): Promise<string> {
   return frontmatter(f, await fingerprint($, frontmatter(f) + context)) + context
 }
 
-async function toQuestion($: Host, text: string, worktree: string, n: number): Promise<Question> {
+/** A question file read in a place: its worktree and location, and relay-only when it carries the place's relay epic. */
+async function toQuestion($: Host, text: string, place: Place, n: number): Promise<Question> {
   const p = parse(text)
   const f = p.fields
   const trusted =
@@ -559,7 +584,9 @@ async function toQuestion($: Host, text: string, worktree: string, n: number): P
     suggested: f.suggested ?? 0,
     fp: p.fp,
     context: p.context,
-    worktree,
+    worktree: place.worktree,
+    location: place.location,
+    relayOnly: place.relayEpic !== undefined && f.epic === place.relayEpic,
     trusted,
   }
   if (f.epic !== undefined) question.epic = f.epic
@@ -594,18 +621,19 @@ async function minute($: Host): Promise<string> {
 // ── the store's operations ───────────────────────────────────────────────────
 
 /**
- * Every question in the role-scoped worktrees, oldest (lowest number) first.
- * Throws when the listing itself fails (no git work tree, the worktree list,
- * the fingerprint key in the store), so a caller can keep what it had. A file
- * that cannot be read is left out; one that does not parse lists as untrusted.
+ * Every question in every worktree of the repository (home first), oldest
+ * (lowest number) first, each with its location. Throws when the listing
+ * itself fails (no git work tree, the worktree list, the fingerprint key in the
+ * store), so a caller can keep what it had. A worktree or file that cannot be
+ * read is left out; a file that does not parse lists as untrusted.
  */
 export async function listQuestionsStrict($: Host): Promise<Question[]> {
   const { root, places } = await scope($)
   const copies = new Map<number, Question[]>()
-  for (const { worktree } of places) {
-    for (const n of await numbersIn($, worktree)) {
-      const text = await $.fs.read(fileOf(worktree, n)).catch(() => undefined)
-      if (typeof text === 'string') copies.set(n, [...(copies.get(n) ?? []), await toQuestion($, text, worktree, n)])
+  for (const place of places) {
+    for (const n of await numbersIn($, place.worktree)) {
+      const text = await $.fs.read(fileOf(place.worktree, n)).catch(() => undefined)
+      if (typeof text === 'string') copies.set(n, [...(copies.get(n) ?? []), await toQuestion($, text, place, n)])
     }
   }
   return [...copies.values()].map(all => preferred(all, places, root)).sort((a, b) => a.q - b.q)
@@ -620,18 +648,18 @@ export async function listQuestions($: Host): Promise<Question[]> {
   }
 }
 
-/** The question file's whole text and whether its fingerprint holds, or null when no role-scoped worktree holds it. */
+/** The question file's whole text and whether its fingerprint holds, or null when no worktree of the repository holds it. */
 export async function readQuestionFile($: Host, q: number): Promise<{ text: string; trusted: boolean } | null> {
   const at = await locate($, q)
   const text = at === null ? undefined : await $.fs.read(at.path).catch(() => undefined)
   if (typeof text !== 'string') return null
-  return { text, trusted: (await toQuestion($, text, at!.worktree, q)).trusted }
+  return { text, trusted: (await toQuestion($, text, at!.place, q)).trusted }
 }
 
 export async function readQuestion($: Host, q: number): Promise<Question | null> {
   const at = await locate($, q)
   const text = at === null ? undefined : await $.fs.read(at.path).catch(() => undefined)
-  return typeof text === 'string' ? toQuestion($, text, at!.worktree, q) : null
+  return typeof text === 'string' ? toQuestion($, text, at!.place, q) : null
 }
 
 /**
@@ -724,11 +752,11 @@ export async function markAnswered(
   const at = await locate($, q)
   const raw = at === null ? undefined : await $.fs.read(at.path).catch(() => undefined)
   if (typeof raw !== 'string') return 'gone'
-  const question = await toQuestion($, raw, at!.worktree, q)
+  const question = await toQuestion($, raw, at!.place, q)
   if (question.status === 'gate') return 'gate'
   if (!question.trusted) return 'untrusted'
   if (secretHit(text) !== null) return 'refused'
-  const { fp: _fp, context, worktree: _w, trusted: _t, ...fields } = question
+  const { fp: _fp, context, worktree: _w, location: _l, relayOnly: _r, trusted: _t, ...fields } = question
   // Signed with the answer: the worktree it belongs to (a copy elsewhere is never picked up) and its exact time.
   const realRoot = at!.real.slice(0, -`/${QUESTIONS_DIR}/Q${q}.md`.length)
   const next = {
@@ -753,7 +781,7 @@ export async function markAnswered(
  */
 export async function resolveQuestion($: Host, q: number): Promise<'ok' | 'gone' | 'elsewhere'> {
   const root = await currentRoot($)
-  const at = await locateIn($, q, [{ worktree: root }], root)
+  const at = await locateIn($, q, [homePlace(root)], root)
   if (at === null) return (await locate($, q)) === null ? 'gone' : 'elsewhere'
   const stat = await $.fs.stat(at.path, { resolve: true }).catch(() => undefined)
   if (stat === undefined || stat.isLink || stat.kind !== 'file' || norm(stat.realPath ?? '') !== at.real) {
