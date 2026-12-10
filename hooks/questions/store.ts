@@ -144,9 +144,11 @@ function git($: Host, args: string[], cwd?: string, timeoutMs?: number) {
 }
 
 export async function currentRoot($: Host, timeoutMs?: number): Promise<string> {
-  const r = await git($, ['rev-parse', '--show-toplevel'], undefined, timeoutMs)
+  // Anchored to the session's root, never the shell's cwd: a `cd` must not move the questions folder.
+  const from = norm(await $.session.root())
+  const r = await git($, ['rev-parse', '--show-toplevel'], from, timeoutMs)
   const root = r.stdout.trim()
-  if (r.exitCode !== 0 || root === '') throw new Error('not inside a git work tree')
+  if (r.exitCode !== 0 || root === '') throw new Error(`not inside a git work tree: ${from}`)
   return root
 }
 

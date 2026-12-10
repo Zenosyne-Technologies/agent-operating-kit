@@ -118,9 +118,9 @@ test('tools: list scope', async ($, on) => {
   const w = new World(['/repo/main', '/repo/wt-b'])
   await start($, w, on)
   expect(JSON.parse((await call($, OPEN, ASK)).result)).toEqual({ q: 1 })
-  w.current = '/repo/wt-b'
+  w.current = w.root = '/repo/wt-b'
   expect(JSON.parse((await call($, OPEN, { ...ASK, gate: true })).result)).toEqual({ q: 2 })
-  w.current = '/repo/main'
+  w.current = w.root = '/repo/main'
 
   w.marker('/repo/main', 'role=child\nepic=AOS-288\n')
   const child = JSON.parse((await call($, LIST)).result)
@@ -155,10 +155,10 @@ test('tools: resolve denies a question held only in another worktree', async ($,
   await start($, w, on)
   w.marker('/repo/main', 'role=master\n')
   w.marker('/repo/wt-c', 'role=child\nepic=AOS-7\n')
-  w.current = '/repo/wt-c'
+  w.current = w.root = '/repo/wt-c'
   expect(JSON.parse((await call($, OPEN, ASK)).result)).toEqual({ q: 1 })
   w.tracked.add(w.q('/repo/wt-c', 1))
-  w.current = '/repo/main'
+  w.current = w.root = '/repo/main'
 
   const denied = await call($, RESOLVE, { q: 1 })
   expect(denied.deny).toContain('resolve it from the session in that worktree')

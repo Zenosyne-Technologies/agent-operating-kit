@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import {
+  currentRoot,
   fingerprint,
   fleetMarker, fleetRole,
   hmacSha256Hex,
@@ -100,7 +101,7 @@ test('store: concurrent numbers across two worktrees', async () => {
 test('store: a claimed number is never reused', async () => {
   const w = new World(['/repo/main', '/repo/wt-b'])
   w.files.set(w.claim(9), '/repo/wt-b\n')
-  w.current = '/repo/wt-b'
+  w.current = w.root = '/repo/wt-b'
   const $ = w.host()
 
   expect(await openQuestion($, ASK, 'session-B')).toEqual({ q: 10 })
@@ -439,14 +440,14 @@ const fleetWorld = () => {
 test('store: a master lists its root and its children, one row per question', async () => {
   const w = fleetWorld()
   const $ = w.host()
-  w.current = CHILD
+  w.current = w.root = CHILD
   const { q } = (await openQuestion($, ASK, 'session-C')) as { q: number }
   const text = w.files.get(w.q(CHILD, q))!
   // Committed copies: the scratch worktree's and the master's own checkout.
   w.files.set(w.q(SCRATCH, q), text)
   w.files.set(w.q('/repo/main', q), text)
   w.files.set(w.q(SCRATCH, 40), text.replace(`q: ${q}`, 'q: 40'))
-  w.current = '/repo/main'
+  w.current = w.root = '/repo/main'
 
   expect(await worktrees($)).toEqual(['/repo/main', CHILD])
   const all = await listQuestions($)
@@ -473,10 +474,10 @@ test('store: a copy whose epic names no child is the root copy', async () => {
 test('store: resolve acts only on the current worktree', async () => {
   const w = fleetWorld()
   const $ = w.host()
-  w.current = CHILD
+  w.current = w.root = CHILD
   const { q } = (await openQuestion($, ASK, 'session-C')) as { q: number }
   w.tracked.add(w.q(CHILD, q))
-  w.current = '/repo/main'
+  w.current = w.root = '/repo/main'
 
   const ran = w.runs.length
   expect(await resolveQuestion($, q)).toBe('elsewhere')
@@ -654,4 +655,23 @@ test('store: mode=sub read from marker', async () => {
   const s = new World()
   s.marker('/repo/main', 'role=child\nmode=sub\n')
   expect(await fleetRole(s.host())).toBe('child')
+})
+
+test('store: a shell cd does not move the questions folder', async () => {
+  const rel = '/repo/main/.claude/worktrees/rel'
+  const w = new World(['/repo/main', rel])
+  w.root = rel
+  w.current = '/repo/main' // the shell drifted
+  const $ = w.host()
+  const { q } = (await openQuestion($, ASK, 'session-A')) as { q: number }
+  expect(q).toBe(1)
+  expect(w.files.has(w.q(rel, 1))).toBe(true)
+  expect([...w.files.keys()].filter(k => k.startsWith('/repo/main/.marvin/questions'))).toEqual([])
+  expect(await resolveQuestion($, 1)).toBe('ok')
+})
+
+test('store: a root outside git throws naming it', async () => {
+  const w = new World()
+  w.root = '/elsewhere/not-git'
+  await expect(currentRoot(w.host())).rejects.toThrow('/elsewhere/not-git')
 })

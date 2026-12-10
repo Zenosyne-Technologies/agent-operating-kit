@@ -2364,7 +2364,7 @@ test('refresh: turn.complete refreshes the list, and outside a git work tree the
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
   expect(await texts(band)).toContain('❓ 2 waiting · oldest <1m')
 
-  w.current = '/not/a/repo'
+  w.current = w.root = '/not/a/repo'
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' } as never)
   expect(await texts(band)).toContain('❓ 2 waiting · oldest <1m')
   await band.unmount()
@@ -2418,7 +2418,7 @@ test('store: listQuestions never throws, listQuestionsStrict does, and an unpars
     [2, false],
   ])
 
-  w.current = '/not/a/repo'
+  w.current = w.root = '/not/a/repo'
   expect(await listQuestions(w.host() as never)).toEqual([])
   let thrown = false
   await listQuestionsStrict(w.host() as never).catch(() => (thrown = true))

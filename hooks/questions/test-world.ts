@@ -24,6 +24,8 @@ export class World {
   realPaths = new Map<string, string>()
   worktrees: string[]
   current: string
+  /** The session's root (`$.session.root()`): fixed at launch, unlike `current`, which a shell `cd` moves. */
+  root: string
   gitDirs = new Map<string, string>()
   head: string[] = []
   tracked = new Set<string>()
@@ -48,6 +50,7 @@ export class World {
   constructor(worktrees: string[] = ['/repo/main'], current?: string) {
     this.worktrees = worktrees
     this.current = current ?? worktrees[0]!
+    this.root = this.current
   }
 
   /**
@@ -156,7 +159,9 @@ export class World {
   }
 
   rootOf(cwd: string): string | undefined {
-    return this.worktrees.find(w => cwd === w || cwd.startsWith(`${w}/`))
+    return this.worktrees
+      .filter(w => cwd === w || cwd.startsWith(`${w}/`))
+      .sort((a, b) => b.length - a.length)[0]
   }
 
   run(argv: readonly string[], cwd = this.current): Ran {
@@ -215,6 +220,7 @@ export class World {
     o('store.set', (_, e) => (this.storeData.set(e.key, e.value), { value: undefined }))
     o('session.id', () => ({ value: this.sessionId }))
     o('session.cwd', () => ({ value: this.current }))
+    o('session.root', () => ({ value: this.root }))
     o('clock.now', () => ({ value: this.now }))
     o('tool.register', (_, e) => (this.registered.push(e), { value: { tool: `mcp__marvin__${e.name}` } }))
   }
@@ -236,6 +242,7 @@ export class World {
       },
       session: {
         id: async () => this.sessionId,
+        root: async () => this.root,
         send: async (input: { to: unknown; text: string }) => {
           this.sends.push(input)
           if (this.sendResult instanceof Error) throw this.sendResult
