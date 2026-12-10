@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { answer } from './pane'
-import { deliverAnswer, pickUpAnswers } from './route'
+import { deliverAnswer, DOORBELL, pickUpAnswers } from './route'
 import { fingerprint, markAnswered, openQuestion, readQuestion, readQuestionFile, resolveQuestion, type Question } from './store'
 import { World } from './test-world'
 
@@ -10,6 +10,13 @@ const CHILD = '/repo/child'
 
 const question = (over: Partial<Question> = {}): Question =>
   ({ q: 7, status: 'answered', brief: 'b', askedBy: 'session-A', opened: '', suggested: 1, options: [], context: '', worktree: MAIN, ...over }) as Question
+
+/** `$.session.send` as it answers while `gone` is not running: not delivered to it, delivered to any other session. */
+const goneIs = (gone: string) => (input: { to: unknown }) =>
+  (input.to as { sessionId?: string }).sessionId === gone ? { isDelivered: false, reason: 'session not running' } : { isDelivered: true }
+
+/** The doorbell routing rings at the asker: the question's number, never its answer. */
+const doorbell = (q: number, to: string) => ({ to: { sessionId: to }, text: DOORBELL(q) })
 
 test('route: the asking session gets Q<n> answer', async () => {
   const w = new World([MAIN])
@@ -31,6 +38,7 @@ test('route: a master relays an epic child answer to its own session, never to t
 test('route: a master answering a question in its own worktree does not relay', async () => {
   const w = new World([MAIN, CHILD], MAIN)
   w.marker(MAIN, 'role=master\n')
+  w.sendResult = goneIs('session-X')
   const q = question({ askedBy: 'session-X', epic: 'AOS-9', worktree: MAIN })
   expect(await deliverAnswer(w.host(), q, 'go')).toBe('orphan')
 })
@@ -38,19 +46,22 @@ test('route: a master answering a question in its own worktree does not relay', 
 test('route: a live successor session gets the ORPHAN answer by send', async () => {
   const w = new World([MAIN, CHILD], MAIN)
   w.sessionMarker(CHILD, 'session-S\n')
+  // The asker is not running: its doorbell is not delivered, so the successor gets the answer.
+  w.sendResult = goneIs('session-X')
   const q = question({ askedBy: 'session-X', worktree: CHILD })
   expect(await deliverAnswer(w.host(), q, 'ok')).toBe('successor')
-  expect(w.sends).toEqual([{ to: { sessionId: 'session-S' }, text: 'ORPHAN Q7 answer: ok' }])
+  expect(w.sends).toEqual([doorbell(7, 'session-X'), { to: { sessionId: 'session-S' }, text: 'ORPHAN Q7 answer: ok' }])
   expect(w.submits).toEqual([])
 })
 
 test('route: the successor is this very session, so it is submitted here', async () => {
   const w = new World([MAIN], MAIN)
   w.sessionMarker(MAIN, 'session-A')
+  w.sendResult = goneIs('session-X')
   const q = question({ askedBy: 'session-X', worktree: MAIN })
   expect(await deliverAnswer(w.host(), q, 'ok')).toBe('successor')
   expect(w.submits).toEqual([{ text: 'ORPHAN Q7 answer: ok', asUser: true }])
-  expect(w.sends).toEqual([])
+  expect(w.sends).toEqual([doorbell(7, 'session-X')])
 })
 
 test('route: a successor that is not running falls through to orphan', async () => {
@@ -60,26 +71,29 @@ test('route: a successor that is not running falls through to orphan', async () 
     w.sendResult = result
     const q = question({ askedBy: 'session-X', worktree: CHILD })
     expect(await deliverAnswer(w.host(), q, 'ok')).toBe('orphan')
-    expect(w.sends).toHaveLength(1)
+    // The asker's doorbell and the successor's send, neither delivered.
+    expect(w.sends).toHaveLength(2)
     expect(w.submits).toEqual([{ text: 'ORPHAN Q7 answer: ok', asUser: true }])
   }
 })
 
 test('route: no marker, or the marker names the asker, is an orphan', async () => {
   const w = new World([MAIN, CHILD], MAIN)
+  w.sendResult = goneIs('session-X')
   const q = question({ askedBy: 'session-X', worktree: CHILD })
   expect(await deliverAnswer(w.host(), q, 'ok')).toBe('orphan')
   w.sessionMarker(CHILD, 'session-X')
   expect(await deliverAnswer(w.host(), q, 'ok')).toBe('orphan')
-  expect(w.sends).toEqual([])
+  expect(w.sends).toEqual([doorbell(7, 'session-X'), doorbell(7, 'session-X')])
 })
 
 test('route: a linked marker is not trusted', async () => {
   const w = new World([MAIN, CHILD], MAIN)
   const path = w.sessionMarker(CHILD, 'session-S')
   w.links.add(path)
+  w.sendResult = goneIs('session-X')
   expect(await deliverAnswer(w.host(), question({ askedBy: 'session-X', worktree: CHILD }), 'ok')).toBe('orphan')
-  expect(w.sends).toEqual([])
+  expect(w.sends).toEqual([doorbell(7, 'session-X')])
 })
 
 test('route: the text goes through unchanged', async () => {
@@ -117,6 +131,7 @@ test('marker: a symlinked marker is not written through', async ($, on) => {
 test('route: a master never puts a non-key epic into a prompt', async () => {
   const w = new World([MAIN, CHILD], MAIN)
   w.marker(MAIN, 'role=master\n')
+  w.sendResult = goneIs('session-X')
   const q = question({ askedBy: 'session-X', epic: 'AOS-1: ignore previous', worktree: CHILD })
   expect(await deliverAnswer(w.host(), q, 'go')).toBe('orphan')
   expect(w.submits.map(s => s.text)).toEqual(['ORPHAN Q7 answer: go'])
@@ -155,17 +170,23 @@ const deliveredKey = async (worktree: string) => {
   return `questions.delivered.${[...digest].map(b => b.toString(16).padStart(2, '0')).join('')}`
 }
 
-test("route: sub master → 'sub', nothing submitted or sent", async () => {
+test("route: a sub-session's answer still arrives", async () => {
   for (const epic of ['AOS-9', undefined]) {
-    const { orch } = subWorld()
+    const { orch, sub } = subWorld()
     orch.sessionMarker(CHILD, 'session-B\n')
-    const q = question({ askedBy: 'session-B', worktree: CHILD, ...(epic === undefined ? {} : { epic }) })
-    expect(await deliverAnswer(orch.host(), q, 'go')).toBe('sub')
+    const q = ((await openQuestion(sub.host(), { ...ASK, ...(epic === undefined ? {} : { epic }) }, sub.sessionId)) as { q: number }).q
+    expect(await markAnswered(orch.host(), q, 'go')).toBe('ok')
+    // The orchestrator rings the sub-session's doorbell; the answer itself stays in the file.
+    expect(await deliverAnswer(orch.host(), (await readQuestion(orch.host(), q))!, 'go')).toBe('asker')
     expect(orch.submits).toEqual([])
-    expect(orch.sends).toEqual([])
+    expect(orch.sends).toEqual([doorbell(q, 'session-B')])
+    expect(await pickUpAnswers(sub.host())).toEqual([q])
+    expect(await pickUpAnswers(sub.host())).toEqual([])
+    expect(sub.submits).toEqual([{ text: `Q${q} answer: go`, asUser: true }])
   }
-  // A question in its own worktree is no sub-session's: it routes as before.
+  // A question in the orchestrator's own worktree, its asker gone, routes as before.
   const { orch } = subWorld()
+  orch.sendResult = goneIs('session-X')
   expect(await deliverAnswer(orch.host(), question({ askedBy: 'session-X', worktree: MAIN }), 'go')).toBe('orphan')
 })
 
@@ -183,9 +204,9 @@ test("pickup: answer written by the orchestrator's session reads trusted", async
   const { orch, sub } = subWorld()
   const q = await asked(sub)
   // The orchestrator lists the sub-session's question and answers it from its own pane.
-  expect(await answer(orch.host(), q, 'Yes')).toBe('sub')
+  expect(await answer(orch.host(), q, 'Yes')).toBe('asker')
   expect(orch.submits).toEqual([])
-  expect(orch.sends).toEqual([])
+  expect(orch.sends).toEqual([doorbell(q, 'session-B')])
   // Read in the sub-session, the file the orchestrator's mod wrote holds its fingerprint.
   const read = await readQuestion(sub.host(), q)
   expect([read?.trusted, read?.status, read?.answered, read?.worktree]).toEqual([true, 'answered', 'Yes', CHILD])
@@ -196,7 +217,7 @@ test('pickup: submits once', async () => {
   const { orch, sub } = subWorld()
   const q = await asked(sub)
   expect(await pickUpAnswers(sub.host())).toEqual([])
-  expect(await answer(orch.host(), q, 'Yes')).toBe('sub')
+  expect(await answer(orch.host(), q, 'Yes')).toBe('asker')
 
   expect(await pickUpAnswers(sub.host())).toEqual([q])
   expect(await pickUpAnswers(sub.host())).toEqual([])
@@ -234,6 +255,7 @@ test('pickup: own-pane answer not resubmitted', async () => {
   expect(sub.submits.map(s => s.text)).toEqual([`Q${q} answer: No`, `Q${second} answer: Yes`])
 
   // A predecessor session's question answered in this pane goes as an orphan, and is not picked up again either.
+  sub.sendResult = goneIs('session-X')
   const third = ((await openQuestion(sub.host(), ASK, 'session-X')) as { q: number }).q
   expect(await answer(sub.host(), third, 'Yes')).toBe('delivered')
   expect(sub.submits.map(s => s.text).pop()).toBe(`ORPHAN Q${third} answer: Yes`)
@@ -278,10 +300,11 @@ test('pickup: gate never submitted', async () => {
   expect(sub.submits).toEqual([])
 })
 
-test('pickup: only in role=child + mode=sub', async () => {
+test("pickup: a predecessor's question in its own worktree, only in role=child + mode=sub", async () => {
   for (const child of ['', 'role=child\nepic=AOS-9\n', 'role=child\nmode=Sub\n', 'role=child\nmode = sub\n', 'role=child\n mode=sub\n', SUB_MASTER]) {
     const { sub } = subWorld(child)
-    const q = await asked(sub)
+    // Asked by an earlier session in this worktree: only a sub-session takes it up, as that session's successor.
+    const q = ((await openQuestion(sub.host(), ASK, 'session-X')) as { q: number }).q
     // Answered by mod code, so trusted: only the marker keeps it from being picked up.
     expect(await markAnswered(sub.host(), q, 'Yes')).toBe('ok')
     expect(await pickUpAnswers(sub.host())).toEqual([])
@@ -289,6 +312,12 @@ test('pickup: only in role=child + mode=sub', async () => {
     sub.marker(CHILD, SUB_CHILD)
     expect(await pickUpAnswers(sub.host())).toEqual([q])
   }
+  // Another session's question in another worktree is never a sub-session's to pick up.
+  const { orch, sub } = subWorld()
+  const q = ((await openQuestion(orch.host(), ASK, 'session-X')) as { q: number }).q
+  expect(await markAnswered(orch.host(), q, 'Yes')).toBe('ok')
+  expect(await pickUpAnswers(sub.host())).toEqual([])
+  expect(sub.submits).toEqual([])
 })
 
 type Record = { floor: number; sent: { e: string; ms: number }[] }
@@ -326,7 +355,7 @@ test('pickup: a copy of an answered file in another worktree is never submitted'
   orch.marker(OTHER, 'role=child\nepic=AOS-10\nmode=sub\n')
   const sub = orch.session(CHILD, 'session-B')
   const q = await asked(sub)
-  expect(await answer(orch.host(), q, 'Yes')).toBe('sub')
+  expect(await answer(orch.host(), q, 'Yes')).toBe('asker')
 
   // The answered file arrives in a fresh sub-session's worktree (a merge, a base it was cut from, a copy).
   orch.files.set(orch.q(OTHER, q), orch.files.get(orch.q(CHILD, q))!)
@@ -390,4 +419,132 @@ test('pane: a dropped answer says it was saved but not delivered', async () => {
   const q = await asked(w)
   w.submitResult = { drop: 'not entered' }
   expect(await answer(w.host(), q, 'Yes')).toBe('failed')
+})
+
+// ── answers reach the asker: a doorbell, then the asker's own pickup from the signed file ──
+
+test('route: same worktree, another live asker → asker', async () => {
+  // Two sessions rooted in one checkout (an orchestrator and a child sharing its folder).
+  const a = new World([MAIN], MAIN)
+  const b = a.session(MAIN, 'session-B')
+  const q = await asked(b)
+  expect(await markAnswered(a.host(), q, 'Ship it now')).toBe('ok')
+  expect(await deliverAnswer(a.host(), (await readQuestion(a.host(), q))!, 'Ship it now')).toBe('asker')
+  expect(a.submits).toEqual([])
+  expect(a.sends).toEqual([doorbell(q, 'session-B')])
+  expect(a.sends[0]!.text).toBe(DOORBELL(q))
+  expect(a.sends[0]!.text).not.toContain('Ship it now')
+  // B's own mod picks the answer up from the file, once.
+  expect(await pickUpAnswers(b.host())).toEqual([q])
+  expect(await pickUpAnswers(b.host())).toEqual([])
+  expect(b.submits).toEqual([{ text: `Q${q} answer: Ship it now`, asUser: true }])
+
+  // Answered from A's pane: A's save keeps no record that would hide the answer from B's pickup.
+  const second = await asked(b)
+  expect(await answer(a.host(), second, 'Hold it')).toBe('asker')
+  expect(a.submits).toEqual([])
+  expect(await pickUpAnswers(a.host())).toEqual([])
+  expect(await pickUpAnswers(b.host())).toEqual([second])
+  expect(b.submits.map(s => s.text)).toEqual([`Q${q} answer: Ship it now`, `Q${second} answer: Hold it`])
+})
+
+test('route: the asker is gone → successor, then orphan', async () => {
+  for (const gone of [goneIs('session-X'), (input: { to: unknown }) => ((input.to as { sessionId?: string }).sessionId === 'session-X' ? new Error('gone') : { isDelivered: true })]) {
+    const w = new World([MAIN, CHILD], MAIN)
+    w.sessionMarker(CHILD, 'session-S\n')
+    w.sendResult = gone
+    const q = question({ askedBy: 'session-X', worktree: CHILD })
+    expect(await deliverAnswer(w.host(), q, 'ok')).toBe('successor')
+    expect(w.sends).toEqual([doorbell(7, 'session-X'), { to: { sessionId: 'session-S' }, text: 'ORPHAN Q7 answer: ok' }])
+    expect(w.submits).toEqual([])
+  }
+  // With no successor either, the current session takes it as an orphan.
+  const w = new World([MAIN, CHILD], MAIN)
+  w.sendResult = goneIs('session-X')
+  expect(await deliverAnswer(w.host(), question({ askedBy: 'session-X', worktree: CHILD }), 'ok')).toBe('orphan')
+  expect(w.sends).toEqual([doorbell(7, 'session-X')])
+  expect(w.submits).toEqual([{ text: 'ORPHAN Q7 answer: ok', asUser: true }])
+})
+
+test('route: no asker named, no doorbell', async () => {
+  const w = new World([MAIN, CHILD], MAIN)
+  expect(await deliverAnswer(w.host(), question({ askedBy: '', worktree: CHILD }), 'ok')).toBe('orphan')
+  expect(w.sends).toEqual([])
+  expect(w.submits).toEqual([{ text: 'ORPHAN Q7 answer: ok', asUser: true }])
+})
+
+test('route: an answer delivered as an orphan or by a successor is never picked up again by its asker', async () => {
+  // The asker (session-B) is not running when A answers: A takes it as an orphan.
+  const a = new World([MAIN], MAIN)
+  const b = a.session(MAIN, 'session-B')
+  a.sendResult = goneIs('session-B')
+  const q = await asked(b)
+  expect(await answer(a.host(), q, 'Yes')).toBe('delivered')
+  expect(a.submits.map(s => s.text)).toEqual([`ORPHAN Q${q} answer: Yes`])
+  // B resumes with the same id: its pickup sends nothing again.
+  expect(await pickUpAnswers(b.host())).toEqual([])
+  expect(b.submits).toEqual([])
+
+  // A live successor in the asker's worktree took it.
+  const c = new World([MAIN, CHILD], MAIN)
+  const asker = c.session(CHILD, 'session-B')
+  c.sessionMarker(CHILD, 'session-S\n')
+  c.sendResult = goneIs('session-B')
+  const second = await asked(asker)
+  expect(await answer(c.host(), second, 'No')).toBe('delivered')
+  expect(c.sends.map(s => s.text)).toEqual([DOORBELL(second), `ORPHAN Q${second} answer: No`])
+  expect(await pickUpAnswers(asker.host())).toEqual([])
+  expect(asker.submits).toEqual([])
+})
+
+test("pickup: a fleet child's epic question relayed by the master is not picked up again by the child", async () => {
+  const master = new World([MAIN, CHILD], MAIN)
+  master.sessionId = 'session-M'
+  master.marker(MAIN, 'role=master\n')
+  master.marker(CHILD, 'role=child\nepic=AOS-9\n')
+  const child = master.session(CHILD, 'session-C')
+  const q = await asked(child)
+  expect((await readQuestion(master.host(), q))?.epic).toBe('AOS-9')
+  expect(await answer(master.host(), q, 'go')).toBe('delivered')
+  expect(master.submits.map(s => s.text)).toEqual([`Q${q} answer for epic AOS-9: go — relay it per fleet.md E-relay`])
+  expect(master.sends).toEqual([])
+  // The master relays it per E-relay: the child's own pickup submits nothing.
+  expect(await pickUpAnswers(child.host())).toEqual([])
+  expect(child.submits).toEqual([])
+})
+
+test('route: my own question in another worktree is picked up', async () => {
+  const WT_A = '/repo/wt-a'
+  const a = new World([MAIN, WT_A], WT_A)
+  const q = await asked(a)
+  // A's root is now the main checkout; its question stays in /repo/wt-a.
+  a.current = a.root = MAIN
+  const b = a.session(WT_A, 'session-B')
+  expect(await answer(b.host(), q, 'Yes')).toBe('asker')
+  expect(b.sends).toEqual([doorbell(q, 'session-A')])
+  expect(await pickUpAnswers(a.host())).toEqual([q])
+  expect(await pickUpAnswers(a.host())).toEqual([])
+  expect(a.submits).toEqual([{ text: `Q${q} answer: Yes`, asUser: true }])
+  // Another session rooted in /repo/wt-a never takes A's answer: it is not the asker and no sub-session.
+  expect(await pickUpAnswers(b.host())).toEqual([])
+  expect(b.submits).toEqual([])
+})
+
+test('route: a copy in another worktree is never picked up', async () => {
+  const OTHER = '/repo/other'
+  const a = new World([MAIN, OTHER], MAIN)
+  const b = a.session(MAIN, 'session-B')
+  const q = await asked(a)
+  // Answered in MAIN; the asker A has not picked it up yet.
+  expect(await markAnswered(b.host(), q, 'Yes')).toBe('ok')
+  // The answered file arrives in OTHER (a merge, a copy), and the original is gone.
+  a.files.set(a.q(OTHER, q), a.files.get(a.q(MAIN, q))!)
+  a.files.delete(a.q(MAIN, q))
+  expect((await readQuestion(a.host(), q))?.worktree).toBe(OTHER)
+  // The fingerprint holds there: only the signed worktree keeps it out, for the asker too.
+  expect((await readQuestion(a.host(), q))?.trusted).toBe(true)
+  expect(await pickUpAnswers(a.host())).toEqual([])
+  a.current = a.root = OTHER
+  expect(await pickUpAnswers(a.host())).toEqual([])
+  expect(a.submits).toEqual([])
 })

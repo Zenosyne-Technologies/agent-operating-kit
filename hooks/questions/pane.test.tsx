@@ -3,6 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { bandCap, bandSummary, kept, originFor, questionsLast } from './band'
 import { STORY } from './card'
 import { answer, opening, TITLE, withTitle } from './pane'
+import { DOORBELL } from './route'
 import { listQuestions, listQuestionsStrict, openQuestion, type OpenInput } from './store'
 import { MINI_SIZE, STORY_COLOR } from './story'
 import { World } from './test-world'
@@ -785,7 +786,7 @@ const subWorlds = () => {
   return { orch, sub: orch.session(SUB, 'session-B') }
 }
 
-test('pane: sub answer says "saved for its sub-session"', async ($, on) => {
+test('pane: an answer for a live asker says it was sent to the asking session', async ($, on) => {
   const boot = harness(on)
   for (const surface of SURFACES) {
     const { orch, sub } = subWorlds()
@@ -795,10 +796,11 @@ test('pane: sub answer says "saved for its sub-session"', async ($, on) => {
     await ui.press({ key: 'q:1' })
     await ui.press({ key: 'opt:1:1' })
 
-    expect(await ui.find({ text: 'Q1: answer saved for its sub-session, which picks it up.' })).toBeDefined()
+    expect(await ui.find({ text: 'Q1: answer sent to the asking session; its mod delivers it.' })).toBeDefined()
     expect(sub.files.get(sub.q(SUB, 1))).toContain('answered: "Keep it"')
     expect(h.submits).toEqual([])
-    expect(orch.sends).toEqual([])
+    // Only the doorbell crosses to the asker: the answer stays in the file.
+    expect(orch.sends).toEqual([{ to: 'session-B', text: DOORBELL(1) }])
     await ui.unmount()
   }
 })
@@ -814,7 +816,7 @@ test('pickup: the sub-session polls while a question waits, submits the answer o
 
   // The orchestrator's pane answers it; the sub-session's next tick submits it, once.
   orch.now = clock.now()
-  expect(await answer(orch.host() as never, 1, 'Keep it')).toBe('sub')
+  expect(await answer(orch.host() as never, 1, 'Keep it')).toBe('asker')
   await clock.advance(15_000)
   await eventually(() => h.submits.length > 0)
   expect(h.submits).toEqual(['Q1 answer: Keep it'])
@@ -832,7 +834,7 @@ test('pickup: a reload at session start submits an answer that came while it was
   const boot = harness(on)
   const { orch, sub } = subWorlds()
   await seed(sub, ASK('Ship behind a flag?'))
-  expect(await answer(orch.host() as never, 1, 'Change it')).toBe('sub')
+  expect(await answer(orch.host() as never, 1, 'Change it')).toBe('asker')
   let h = await boot($, sub)
   await eventually(() => h.submits.length > 0)
   expect(h.submits).toEqual(['Q1 answer: Change it'])
@@ -850,7 +852,7 @@ test('pickup: session.start and turn.complete never wait on a submit that has no
   h.submitHangs = true
   const { orch, sub } = subWorlds()
   await seed(sub, ASK('Ship behind a flag?'), ASK('Rename the module?'))
-  expect(await answer(orch.host() as never, 1, 'Keep it')).toBe('sub')
+  expect(await answer(orch.host() as never, 1, 'Keep it')).toBe('asker')
   const { setTimeout: later } = globalThis as unknown as { setTimeout: (run: () => void, ms: number) => unknown }
   const within = (p: Promise<unknown>) => Promise.race([p.then(() => 'returned'), new Promise(done => later(() => done('hung'), 1_000))])
 
@@ -858,21 +860,66 @@ test('pickup: session.start and turn.complete never wait on a submit that has no
   await eventually(() => h.submits.length === 1)
   expect(h.submits).toEqual(['Q1 answer: Keep it'])
 
-  expect(await answer(orch.host() as never, 2, 'Change it')).toBe('sub')
+  expect(await answer(orch.host() as never, 2, 'Change it')).toBe('asker')
   expect(await within($.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never))).toBe('returned')
   await eventually(() => h.submits.length === 2)
   expect(h.submits).toEqual(['Q1 answer: Keep it', 'Q2 answer: Change it'])
 })
 
-test('pickup: a session that is not a sub-session never polls', async ($, on) => {
+test('pickup: a session with no waiting question of its own never polls', async ($, on) => {
   const boot = harness(on, ['clock.now'])
   const clock = mock.clock(on, { now: Date.UTC(2026, 10, 26, 14, 3, 27) })
   const w = new World([MAIN])
-  await seed(w, ASK('Ship behind a flag?'))
+  // Asked by another session in this checkout: this session is not due its answer.
+  await openQuestion(w.host() as never, ASK('Ship behind a flag?'), 'session-X')
   await boot($, w)
   const before = w.runs.length
   await clock.advance(60_000)
   expect(w.runs.length).toBe(before)
+})
+
+test('pickup: an ordinary asker polls while its own question waits, in any worktree, then stops', async ($, on) => {
+  const WT = '/repo/wt-a'
+  const boot = harness(on, ['clock.now'])
+  const clock = mock.clock(on, { now: Date.UTC(2026, 10, 26, 14, 3, 27) })
+  // Session A asked in /repo/wt-a, then its root moved to the main checkout: no fleet marker anywhere.
+  const a = new World([MAIN, WT], WT)
+  await seed(a, ASK('Ship behind a flag?'))
+  a.current = a.root = MAIN
+  const h = await boot($, a)
+  const pickups = () => a.runs.filter(r => r.argv.join(' ') === 'git rev-parse --show-toplevel').length
+
+  // Another session answers it from its own pane; A's next tick picks it up, once.
+  const b = a.session(WT, 'session-B')
+  b.now = clock.now()
+  expect(await answer(b.host() as never, 1, 'Keep it')).toBe('asker')
+  await clock.advance(15_000)
+  await eventually(() => h.submits.length > 0)
+  expect(h.submits).toEqual(['Q1 answer: Keep it'])
+  await clock.advance(15_000)
+  expect(h.submits).toEqual(['Q1 answer: Keep it'])
+
+  // Nothing of A's waits any more: the poll has stopped.
+  const before = pickups()
+  await clock.advance(60_000)
+  expect(pickups()).toBe(before)
+})
+
+test("pickup: the doorbell's arrival starts a pickup", async ($, on) => {
+  const boot = harness(on, ['clock.now'])
+  mock.clock(on, { now: Date.UTC(2026, 10, 26, 14, 3, 27) })
+  on('session.receive', (_: unknown, e: { text: string }) => ({ text: e.text }))
+  const a = new World([MAIN])
+  await seed(a, ASK('Ship behind a flag?'))
+  const h = await boot($, a)
+  const b = a.session(MAIN, 'session-B')
+  expect(await answer(b.host() as never, 1, 'Change it')).toBe('asker')
+  expect(h.submits).toEqual([])
+  // No tick, no turn's end: the doorbell alone starts the pickup, and still reaches the model.
+  const got = await $.session.receive({ origin: { kind: 'peer', plugin: 'marvin' }, text: DOORBELL(1) } as never)
+  expect(got).toEqual({ text: DOORBELL(1) })
+  await eventually(() => h.submits.length > 0)
+  expect(h.submits).toEqual(['Q1 answer: Change it'])
 })
 
 test('pane: fleet groups', async ($, on) => {
@@ -1765,7 +1812,9 @@ test('band: the age moves on while the list does not change, and the minute time
   const clock = mock.clock(on, { now: start })
   const w = new World([MAIN])
   w.now = start
-  await seedAged(w, [58 * MIN, ASK('Waiting?')], [10 * MIN, ASK('Newer?')])
+  // Asked by another session in this checkout: this session keeps no pickup poll for them, so only the beat runs.
+  const asker = w.session(MAIN, 'session-X')
+  await seedAged(asker, [58 * MIN, ASK('Waiting?')], [10 * MIN, ASK('Newer?')])
   // Not named `h`: this scope draws JSX, whose factory that is.
   const engine = await boot($, w)
   const listings = () => w.runs.filter(r => r.argv.join(' ') === 'git rev-parse --show-toplevel').length
@@ -1797,8 +1846,8 @@ test('band: the age moves on while the list does not change, and the minute time
   expect(draws).toBe(seen)
 
   // A new question starts it again.
-  w.now = clock.now()
-  await seed(w, ASK('Later?'))
+  asker.now = clock.now()
+  await seed(asker, ASK('Later?'))
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' } as never)
   expect((await bandLine(band)).text).toBe('❓ 1 waiting · oldest <1m')
   await clock.advance(3 * MIN)
@@ -2340,7 +2389,9 @@ test('poll: refreshes every 15 s while the pane is open, and stops when it close
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await band.find({ text: /waiting/ })).toBeUndefined()
 
-  await seed(w, ASK('Asked while the pane was open?'))
+  // Asked by another session: no pickup poll of this session's own runs beside the pane's.
+  const asker = w.session(MAIN, 'session-X')
+  await seed(asker, ASK('Asked while the pane was open?'))
   let before = listings()
   await clock.advance(15_000)
   // The tick's refresh is under way, not awaited by the clock: wait for what it draws, then assert.
@@ -2350,7 +2401,7 @@ test('poll: refreshes every 15 s while the pane is open, and stops when it close
 
   await runCommand($)
   expect(h.panes.has(ID)).toBe(false)
-  await seed(w, ASK('Asked after it closed?'))
+  await seed(asker, ASK('Asked after it closed?'))
   before = listings()
   await clock.advance(45_000)
   expect(listings()).toBe(before)

@@ -38,7 +38,7 @@ export class World {
   /** What `$.prompt.submit` was given, and what `$.session.send` was given. */
   submits: { text: string; asUser?: true }[] = []
   sends: { to: unknown; text: string }[] = []
-  /** What `$.session.send` answers (a function to answer per call); rejects when an Error. */
+  /** What `$.session.send` answers, or a function of the send that answers per call; rejects when an Error. */
   sendResult: unknown = { isDelivered: true }
   /** Makes `$.prompt.submit` reject, as a final delivery failure would. */
   submitFails = false
@@ -221,6 +221,8 @@ export class World {
     o('session.id', () => ({ value: this.sessionId }))
     o('session.cwd', () => ({ value: this.current }))
     o('session.root', () => ({ value: this.root }))
+    // An event, not a noun: its hook answers the result itself. The engine spells the plugin's `{ sessionId }` as a string.
+    o('session.send', (_, e) => this.host().session.send({ to: e.to, text: e.text }))
     o('clock.now', () => ({ value: this.now }))
     o('tool.register', (_, e) => (this.registered.push(e), { value: { tool: `mcp__marvin__${e.name}` } }))
   }
@@ -245,8 +247,9 @@ export class World {
         root: async () => this.root,
         send: async (input: { to: unknown; text: string }) => {
           this.sends.push(input)
-          if (this.sendResult instanceof Error) throw this.sendResult
-          return this.sendResult
+          const result = typeof this.sendResult === 'function' ? (this.sendResult as (i: typeof input) => unknown)(input) : this.sendResult
+          if (result instanceof Error) throw result
+          return result
         },
       },
       prompt: {

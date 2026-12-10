@@ -134,7 +134,8 @@ export const secretHit = (text: string): string | null => SECRETS.find(([, , re]
 // ── git and the worktrees ────────────────────────────────────────────────────
 
 const isAbsolute = (p: string) => p.startsWith('/') || p.startsWith('\\\\') || /^[A-Za-z]:[\\/]/.test(p)
-const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
+/** The one path normaliser every comparison of worktree paths goes through: forward slashes, no trailing slash. */
+export const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
 
 /** A question number from a name match: a safe integer from 1 to MAX_Q, else null. */
 const numberIn = (m: RegExpExecArray | null): number | null => {

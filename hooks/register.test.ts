@@ -25,5 +25,7 @@ test('the hooks module registers the question tools, the pane and the band', () 
   ])
   expect(hooked.filter(h => h.event === 'command.run').map(h => h.matcher)).toEqual([{ command: 'marvin-questions' }])
   expect(hooked.filter(h => h.event === 'turn.complete')).toHaveLength(1)
+  // The doorbell's arrival starts a pickup of the answers this session is due.
+  expect(hooked.filter(h => h.event === 'session.receive')).toHaveLength(1)
   expect(hooked.filter(h => h.event === 'session.compact')).toHaveLength(1)
 })
