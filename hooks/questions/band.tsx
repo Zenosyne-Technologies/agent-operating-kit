@@ -2,9 +2,11 @@
 // the chat. Folded (a new session starts so) it is one line that says what
 // waits on the person and a chevron: `❓ <W> waiting · oldest <age> ▸` (W
 // waiting cards, the age of the oldest) in the warning colour; with none
-// waiting, `❓ <G> gate(s) ▸` in the permission colour. Answered and untrusted
-// cards are not counted. A press unfolds it (`▾`): `open pane` beside the
-// words, then one line per question the pane lists, the most pressing first
+// waiting, `❓ <G> gate(s) ▸` in the permission colour. It counts the whole
+// repo: every listed open card, whichever worktree holds it. A relay-only card
+// (a fleet child's epic question, answered at the fleet master) counts as the
+// gate it is drawn as. Answered and untrusted cards are not counted. A press
+// unfolds it (`▾`): `open pane` beside the words, then one line per question the pane lists, the most pressing first
 // (card.ts `sortCards`): the state's mark, `Q<n>` and the brief, where it came
 // from (issue · agent, when known and when there is room), the story as five
 // dots and the age. A row opens the full pane with that question expanded.
@@ -41,7 +43,7 @@ import type { On } from 'claude-code'
 import type { ThemeKey } from 'claude-code'
 
 import type { QuestionsRow } from '../../types'
-import { age, breadcrumbs, COLOR, isStale, LABEL, sortCards, stateOf, STORY, storyIndex } from './card'
+import { age, breadcrumbs, COLOR, isStale, labelOf, sortCards, stateOf, STORY, storyIndex } from './card'
 import { DIMMED, focusQuestion, GLYPH, listRows, openPane, readBeat } from './pane'
 import { MINI_SIZE, storyMini } from './story'
 
@@ -160,7 +162,7 @@ export const registerQuestionsBand = (on: On): void => {
       const state = stateOf(r)
       const at = storyIndex(state)
       if (Svg !== undefined) {
-        const drawn = storyMini(at, COLOR[state], `Step ${at + 1} of ${STORY.length}: ${STORY[at]} — ${LABEL[state]}`)
+        const drawn = storyMini(at, COLOR[state], `Step ${at + 1} of ${STORY.length}: ${STORY[at]} — ${labelOf(r)}`)
         return <Svg source={drawn.source} alt={drawn.alt} width={MINI_SIZE.width} height={MINI_SIZE.height} />
       }
       // The same story as text: the steps behind ✓, the current one ● in the state's colour, the steps ahead ·.

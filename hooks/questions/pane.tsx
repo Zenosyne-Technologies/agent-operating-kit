@@ -1,10 +1,13 @@
 // The Questions pane: each question a card that says, without expanding, what
 // is asked, where it came from (issue, step, agent, session), what state it is
 // in and how long it has waited, with the story of a question as one line
-// (card.ts is the model, story.ts the stepper). The most pressing card comes
-// first (grouped by epic for a fleet master); a card expands to its context,
-// its options and a free-text answer. `answer` records the person's answer,
-// then delivers it (route.ts). `/marvin-questions` toggles the pane; the list
+// (card.ts is the model, story.ts the stepper). Home's cards come first, the
+// most pressing first (grouped by epic for a fleet master), then the other
+// worktrees' under `Elsewhere`, each saying where it lives. A fleet child's
+// epic question seen here is relay-only: drawn read-only as a gate is, it says
+// `answer it at the fleet master`, and a save of it is refused. A card expands
+// to its context, its options and a free-text answer. `answer` records the
+// person's answer, then delivers it (route.ts). `/marvin-questions` toggles the pane; the list
 // refreshes at session start, at each turn's end, when the pane opens, and
 // every 15 s while it is open or while a question this session asked waits;
 // each refresh, and each delivery that reaches the session (another session's
@@ -31,7 +34,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, Timer } from 'claude-code'
 
 import type { QuestionsExpanded, QuestionsList, QuestionsRow } from '../../types'
-import { age, breadcrumbs, COLOR, isStale, LABEL, sortCards, stateOf, STORY, storyIndex, WEIGHT, type CardState } from './card'
+import { age, breadcrumbs, COLOR, isStale, LABEL, labelOf, RELAY_LINE, sortCards, stateOf, STORY, storyIndex, WEIGHT, whereOf, type CardState } from './card'
 import { deliverAnswer, deliversItself, isPickedUpBy, pickUpAnswers, picker, recordAnswered, serial, type RouteHost } from './route'
 import { fleetMarker, listQuestionsStrict, markAnswered, readQuestion, type Question } from './store'
 import { STORY_SIZE, storySvg } from './story'
@@ -40,7 +43,7 @@ export const PANE = 'marvin-questions'
 export const TITLE = 'Questions'
 const POLL_MS = 15_000
 
-const list = atom({ plugin: 'marvin', key: 'questions.list' } as const, { isMaster: false, rows: [] }, { shape: 'list-2' })
+const list = atom({ plugin: 'marvin', key: 'questions.list' } as const, { isMaster: false, rows: [] }, { shape: 'list-3' })
 const expanded = atom({ plugin: 'marvin', key: 'questions.expanded' } as const, null, { shape: 'expanded-1' })
 /**
  * The answer typed into each question's field, by question number. A drawn `Input` value replaces what the person
@@ -108,13 +111,14 @@ async function tickBeat($: $): Promise<void> {
 
 // ── answering ────────────────────────────────────────────────────────────────
 
-export type Answered = 'delivered' | 'asker' | 'gone' | 'gate' | 'untrusted' | 'refused' | 'failed'
+export type Answered = 'delivered' | 'asker' | 'gone' | 'gate' | 'relay' | 'untrusted' | 'refused' | 'failed'
 
 /**
  * Records the answer to Q<q> and delivers it. Re-reads the file first, so a
  * pane drawn before the question was resolved or answered delivers nothing
- * ('gone'); a gate, an untrusted file or a secret leaves the file as it was and
- * delivers nothing; a delivery that fails after the answer was saved is 'failed'.
+ * ('gone'); a gate, a relay-only question ('relay': a fleet child's epic
+ * question, answered at the fleet master), an untrusted file or a secret
+ * leaves the file as it was and delivers nothing; a delivery that fails after the answer was saved is 'failed'.
  * Another live session's question (a sub-session's included) is saved and its
  * asker's doorbell rung ('asker'): that session's own mod picks it up from the
  * file and submits it there.
@@ -134,6 +138,7 @@ const SAID: Record<Answered, (q: number) => string> = {
   asker: q => `Q${q}: answer sent to the asking session; its mod delivers it.`,
   gone: q => `Q${q} is already resolved; nothing was sent.`,
   gate: q => `Q${q} is a decision gate: answer in the question prompt.`,
+  relay: q => `Q${q} is read-only here: ${RELAY_LINE}; nothing was sent.`,
   untrusted: q => `Q${q} was not opened here; it is read-only and nothing was sent.`,
   refused: () => 'that answer looks like it contains a secret; it was not saved',
   failed: q => `Q${q}: answer saved but not delivered — tell Marvin \`Q${q} answer: …\` in the prompt`,
@@ -156,19 +161,22 @@ async function send($: $, q: number, text: string): Promise<void> {
 }
 
 /**
- * The save of an answer, as one route.ts `serial` step: re-reads Q<q>, records
- * the answer, and when this session delivers it itself (route.ts
- * `deliversItself`: its own question, its worktree's in a sub-session, or a
+ * The save of an answer, as one route.ts `serial` step: re-reads Q<q>, refuses
+ * a relay-only one ('relay', writing nothing: the card is read-only, and this
+ * holds when a save comes past it, or the card was drawn before the question
+ * became relay-only), records the answer, and when this session delivers it
+ * itself (route.ts `deliversItself`: its own question, its worktree's in a sub-session, or a
  * fleet master's relay) records it as delivered in that same step, so no
  * pickup in any session sends it between the save and the delivery. Never
  * merely because the file is in this worktree: the record is shared by every
  * session, and another asker in the same folder picks its answer up from it.
  * `answer` runs it, then `deliverAnswer`, which reads the same rule.
  */
-export function saveAnswer($: RouteHost, q: number, text: string): Promise<Question | 'gone' | 'gate' | 'untrusted' | 'refused'> {
+export function saveAnswer($: RouteHost, q: number, text: string): Promise<Question | 'gone' | 'gate' | 'relay' | 'untrusted' | 'refused'> {
   return serial(async () => {
     const current = await readQuestion($, q)
     if (current === null || current.status === 'answered') return 'gone'
+    if (current.relayOnly) return 'relay'
     const marked = await markAnswered($, q, text)
     if (marked !== 'ok') return marked
     const me = await picker($).catch(() => null)
@@ -435,16 +443,31 @@ const storyText = (at: number): { before: string; now: string; after: string } =
     .join(''),
 })
 
-/** The groups in the order they came (a fleet master: one per epic, `other` last), the cards of each sorted. */
+/** The heading of the other worktrees' cards. */
+const ELSEWHERE = 'Elsewhere'
+
+/**
+ * The groups in the order they came, the cards of each sorted. Home's cards
+ * first, under no heading (a fleet master: one group per epic, then `other`;
+ * an epic's questions group under it wherever they live, as a child asks in its
+ * own worktree); then the other worktrees' cards under `Elsewhere`.
+ */
 const groupsOf = (value: QuestionsList, now: number): { head: string | null; rows: QuestionsRow[] }[] => {
-  if (!value.isMaster) return value.rows.length === 0 ? [] : [{ head: null, rows: sortCards(value.rows, now) }]
-  const groups = new Map<string, QuestionsRow[]>()
-  for (const r of value.rows.filter(r => r.epic !== undefined)) groups.set(r.epic!, [...(groups.get(r.epic!) ?? []), r])
-  const other = value.rows.filter(r => r.epic === undefined)
-  return [...[...groups].map(([head, rows]) => ({ head, rows })), ...(other.length > 0 ? [{ head: 'other', rows: other }] : [])].map(g => ({
-    head: g.head,
-    rows: sortCards(g.rows, now),
-  }))
+  const isHere = (r: QuestionsRow) => whereOf(r) === null || (value.isMaster && r.epic !== undefined)
+  const here = value.rows.filter(isHere)
+  const away = value.rows.filter(r => !isHere(r))
+  const groups: { head: string | null; rows: QuestionsRow[] }[] = []
+  if (!value.isMaster) {
+    if (here.length > 0) groups.push({ head: null, rows: here })
+  } else {
+    const epics = new Map<string, QuestionsRow[]>()
+    for (const r of here.filter(r => r.epic !== undefined)) epics.set(r.epic!, [...(epics.get(r.epic!) ?? []), r])
+    groups.push(...[...epics].map(([head, rows]) => ({ head, rows })))
+    const other = here.filter(r => r.epic === undefined)
+    if (other.length > 0) groups.push({ head: 'other', rows: other })
+  }
+  if (away.length > 0) groups.push({ head: ELSEWHERE, rows: away })
+  return groups.map(g => ({ head: g.head, rows: sortCards(g.rows, now) }))
 }
 
 export const registerQuestionsPane = (on: On): void => {
@@ -589,10 +612,11 @@ export const registerQuestionsPane = (on: On): void => {
       )
     }
 
-    const story = (state: CardState) => {
+    const story = (r: QuestionsRow) => {
+      const state = stateOf(r)
       const at = storyIndex(state)
       if (Svg !== undefined) {
-        const drawn = storySvg(at, COLOR[state], `Step ${at + 1} of ${STORY.length}: ${STORY[at]} — ${LABEL[state]}`)
+        const drawn = storySvg(at, COLOR[state], `Step ${at + 1} of ${STORY.length}: ${STORY[at]} — ${labelOf(r)}`)
         return <Svg source={drawn.source} alt={drawn.alt} width={storyWidth} height={storyHeight} />
       }
       const told = storyText(at)
@@ -607,8 +631,9 @@ export const registerQuestionsPane = (on: On): void => {
       )
     }
 
-    const detail = (d: QuestionsExpanded) => {
-      const canAnswer = d.trusted && d.status === 'open'
+    // A relay-only question is read-only here, as a gate is: no options and no field (its save is refused too).
+    const detail = (d: QuestionsExpanded, r: QuestionsRow) => {
+      const canAnswer = d.trusted && d.status === 'open' && r.relayOnly !== true
       const text = drafts.get(d.q) ?? ''
       return (
         <Box flexDirection="column" marginTop="sm" paddingLeft={isRich ? 0 : 2}>
@@ -642,8 +667,9 @@ export const registerQuestionsPane = (on: On): void => {
       const state = stateOf(r)
       const color = COLOR[state]
       const isDim = DIMMED[state]
-      const label = `${GLYPH[state]} ${LABEL[state]}`
+      const label = `${GLYPH[state]} ${labelOf(r)}`
       const crumbs = breadcrumbs(r)
+      const where = whereOf(r)
       // Only a file written here, and only an https address, is ever a link: a hand-edited file may carry any.
       const isLinked = r.trusted && Boolean(r.issue) && typeof r.issueUrl === 'string' && r.issueUrl.startsWith('https://')
       // The frame's padding is a step name: each rich surface sizes it on its own spacing scale.
@@ -682,8 +708,13 @@ export const registerQuestionsPane = (on: On): void => {
               {r.sessionTitle}
             </Text>
           )}
-          {story(state)}
-          {open?.q === r.q && detail(open)}
+          {where !== null && (
+            <Text dimColor wrap="truncate-end">
+              {where}
+            </Text>
+          )}
+          {story(r)}
+          {open?.q === r.q && detail(open, r)}
         </Box>
       )
     }

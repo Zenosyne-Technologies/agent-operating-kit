@@ -412,7 +412,8 @@ test('pane: order', async ($, on) => {
     await boot($, fleet)
     const grouped = await $.ui.mount({ ...PANE, surface })
     const seen = await texts(grouped)
-    const want = ['AOS-1', 'Q6 Older for one?', 'Q2 Newer for one?', 'Q1 Gate for one?', 'AOS-2', 'Q3 For two?', 'other', 'Q4 No epic, older?', 'Q5 No epic, a gate?']
+    // The child worktree's questions with no epic are another worktree's: `Elsewhere`, last (AOS-466).
+    const want = ['AOS-1', 'Q6 Older for one?', 'Q2 Newer for one?', 'Q1 Gate for one?', 'AOS-2', 'Q3 For two?', 'Elsewhere', 'Q4 No epic, older?', 'Q5 No epic, a gate?']
     expect(want.map(t => seen.indexOf(t)).every((at, i, all) => at >= 0 && (i === 0 || at > all[i - 1]!))).toBe(true)
     expect(await order(grouped)).toEqual(want.filter(t => t.startsWith('Q')))
     await grouped.unmount()
@@ -932,15 +933,18 @@ test('pane: fleet groups', async ($, on) => {
     await seed(w, ASK('First for two', { epic: 'AOS-2' }), ASK('No epic at all'))
     expect([...w.files.keys()].some(k => k.startsWith(w.q('/repo/wt-b', 1).replace(/Q1\.md$/, '')))).toBe(true)
     w.current = w.root = MAIN
-    await seed(w, ASK('Second for one', { epic: 'AOS-1' }))
+    await seed(w, ASK('Second for one', { epic: 'AOS-1' }), ASK('Home without an epic'))
     w.marker('/repo/wt-b', 'role=child\nepic=AOS-2\n')
     await boot($, w)
     const ui = await $.ui.mount({ ...PANE, surface })
 
+    // An epic's questions group under it wherever they live (a child's are in its worktree); of the rest, home's
+    // are `other` and another worktree's are `Elsewhere`, last (AOS-466).
     const shown = await texts(ui)
-    const order = ['AOS-1', 'Q1 First for one', 'Q4 Second for one', 'AOS-2', 'Q2 First for two', 'other', 'Q3 No epic at all']
+    const order = ['AOS-1', 'Q1 First for one', 'Q4 Second for one', 'AOS-2', 'Q2 First for two', 'other', 'Q5 Home without an epic', 'Elsewhere', 'Q3 No epic at all']
     expect(order.map(t => shown.indexOf(t)).every((at, i, all) => at >= 0 && (i === 0 || at > all[i - 1]!))).toBe(true)
-    for (const key of ['g:AOS-1', 'g:AOS-2', 'g:other', 'row:1', 'row:2', 'row:3', 'row:4']) expect(await ui.find({ key })).toBeDefined()
+    for (const key of ['g:AOS-1', 'g:AOS-2', 'g:other', 'g:Elsewhere', 'row:1', 'row:2', 'row:3', 'row:4', 'row:5']) expect(await ui.find({ key })).toBeDefined()
+    expect(shown).toContain('in /repo/wt-b')
     await ui.unmount()
   }
 })
@@ -954,6 +958,108 @@ test('pane: a worktree that is not a master lists without groups', async ($, on)
   expect(await texts(ui)).not.toContain('AOS-1')
   expect(await ui.find({ type: 'Button', text: 'Q1 First for one' })).toBeDefined()
   await ui.unmount()
+})
+
+/** A worktree inside home's checkout (its location is relative), one outside it (absolute), and a fleet child's. */
+const NESTED = `${MAIN}/.claude/worktrees/wt-a`
+const APART = '/elsewhere/wt-b'
+const CHILD = '/repo/wt-child'
+
+test("pane: other worktrees' questions group under Elsewhere with their location", async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN, NESTED, APART])
+    await seed(w, ASK('Home one?'))
+    w.current = w.root = NESTED
+    await seed(w, ASK('Over there?'))
+    w.current = w.root = APART
+    await seed(w, ASK('Far away?'))
+    w.current = w.root = MAIN
+    await seed(w, ASK('Home two?'))
+    await boot($, w)
+    const ui = await $.ui.mount({ ...PANE, surface })
+
+    // Home's cards first, as before, under no heading; then `Elsewhere`, then the other worktrees' cards.
+    const shown = await texts(ui)
+    const order = ['Q1 Home one?', 'Q4 Home two?', 'Elsewhere', 'Q2 Over there?', 'Q3 Far away?']
+    expect(order.map(t => shown.indexOf(t)).every((at, i, all) => at >= 0 && (i === 0 || at > all[i - 1]!))).toBe(true)
+    expect(await ui.find({ key: 'g:Elsewhere' })).toBeDefined()
+    // Each card from elsewhere says where, in one dim line; a home card says nothing of the kind.
+    const where = async (q: number) => lines(await cardOf(ui, q)).filter(l => l.text.startsWith('in '))
+    expect(await where(2)).toEqual([{ text: 'in .claude/worktrees/wt-a', props: expect.objectContaining({ dimColor: true }) }])
+    expect(await where(3)).toEqual([{ text: 'in /elsewhere/wt-b', props: expect.objectContaining({ dimColor: true }) }])
+    expect(await where(1)).toEqual([])
+    expect(await where(4)).toEqual([])
+    // The header counts the whole repo.
+    expect(shown.join(' ')).toContain('4 waiting')
+    await ui.unmount()
+
+    // Only home's questions: no Elsewhere heading at all.
+    const solo = new World([MAIN, NESTED])
+    await seed(solo, ASK('Home one?'))
+    await boot($, solo)
+    const alone = await $.ui.mount({ ...PANE, surface })
+    expect(await texts(alone)).not.toContain('Elsewhere')
+    expect(await alone.find({ key: 'g:Elsewhere' })).toBeUndefined()
+    await alone.unmount()
+  }
+})
+
+/** An unmarked session in main, and a fleet child's worktree holding Q1, a question of its epic (relay-only from main). */
+const relayWorld = async (isMarked = true) => {
+  const w = new World([MAIN, CHILD])
+  w.current = w.root = CHILD
+  await seed(w, ASK('Ship behind a flag?', { epic: 'AOS-9' }))
+  w.current = w.root = MAIN
+  if (isMarked) w.marker(CHILD, 'role=child\nepic=AOS-9\n')
+  return w
+}
+
+test('pane: a relay-only card refuses an answer', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    // Drawn read-only, as a gate is, with the line that says where it is answered.
+    const w = await relayWorld()
+    const before = w.files.get(w.q(CHILD, 1))
+    let h = await boot($, w)
+    let ui = await $.ui.mount({ ...PANE, surface })
+    const card = await cardOf(ui, 1)
+    expect(lines(card).map(l => l.text)).toContain('◆ answer it at the fleet master')
+    expect(lines(card).find(l => l.text === '◆ answer it at the fleet master')?.props).toMatchObject({ color: 'permission' })
+    expect(shown(card)).not.toContain('waiting on you')
+    await ui.press({ key: 'q:1' })
+    expect(await ui.find({ text: /Context for Ship behind a flag\?/ })).toBeDefined()
+    expect(await ui.findAll({ type: 'Button', text: /Keep it|Change it/ })).toHaveLength(0)
+    expect(await ui.find({ type: 'Input' })).toBeUndefined()
+    // A save forced past the card is refused all the same: nothing written, nothing sent.
+    const writes = w.writes.length
+    expect(await answer(w.host() as never, 1, 'Keep it')).toBe('relay')
+    expect(w.files.get(w.q(CHILD, 1))).toBe(before)
+    expect(w.writes.length).toBe(writes)
+    expect(h.submits).toEqual([])
+    expect(w.sends).toEqual([])
+    await ui.unmount()
+
+    // A card drawn answerable that turned relay-only before the press (the child's marker came meanwhile):
+    // the save re-reads the file, refuses, and says so.
+    const late = await relayWorld(false)
+    const was = late.files.get(late.q(CHILD, 1))
+    h = await boot($, late)
+    ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'q:1' })
+    expect(await ui.find({ key: 'opt:1:1' })).toBeDefined()
+    late.marker(CHILD, 'role=child\nepic=AOS-9\n')
+    const lateWrites = late.writes.length
+    await ui.press({ key: 'opt:1:1' })
+    expect(await ui.find({ text: 'Q1 is read-only here: answer it at the fleet master; nothing was sent.' })).toBeDefined()
+    expect(late.files.get(late.q(CHILD, 1))).toBe(was)
+    expect(late.writes.length).toBe(lateWrites)
+    expect(h.submits).toEqual([])
+    expect(late.sends).toEqual([])
+    // The refresh after the refusal redraws it read-only.
+    expect(await ui.findAll({ type: 'Button', text: /Keep it|Change it/ })).toHaveLength(0)
+    await ui.unmount()
+  }
 })
 
 // A stand-in for the progress mod's band hook: its segment first, then what is beneath (`[mine][next]`), dropping
@@ -1179,6 +1285,32 @@ test('band: waiting wins over gates, and answered and untrusted are not counted'
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await bandLine(ui)).toEqual({ text: '❓ 1 waiting · oldest 45m', color: 'warning' })
   await ui.unmount()
+})
+
+test('band: counts open questions across the repo', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  for (const surface of BAND_SURFACES) {
+    // One waiting at home, one in another worktree, and a fleet child's epic question, relay-only from here.
+    const w = await relayWorld()
+    w.worktrees.push(APART)
+    w.current = w.root = APART
+    await seedAged(w, [3 * HOUR, ASK('Far away?')])
+    w.current = w.root = MAIN
+    await seedAged(w, [20 * MIN, ASK('Home one?')])
+    await boot($, w)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    // Every open question the person can answer here counts, wherever it lives; the relay-only one waits on
+    // the fleet master's sidebar, so it counts as a gate does: only when nothing else waits.
+    expect(await bandLine(ui)).toEqual({ text: '❓ 2 waiting · oldest 3h', color: 'warning' })
+    await ui.unmount()
+
+    const relayOnly = await relayWorld()
+    await boot($, relayOnly)
+    const only = await $.ui.mount({ ...BAND, surface })
+    expect(await bandLine(only)).toEqual({ text: '❓ 1 gate', color: 'permission' })
+    await only.unmount()
+  }
 })
 
 test('band: gates only reads in the singular and the plural, in the permission colour', async ($, on) => {
@@ -1928,7 +2060,7 @@ test('pane: typing an answer is never drawn over — no draw per key, per poll o
 
 test('band: the oldest wait is the one the pane sorts first', () => {
   const now = Date.UTC(2026, 10, 30, 12)
-  const row = (q: number, opened: string) => ({ q, brief: 'b', status: 'open' as const, trusted: true, opened })
+  const row = (q: number, opened: string) => ({ q, brief: 'b', status: 'open' as const, trusted: true, location: 'home', opened })
   // An unparsable time counts as newest, as in the pane's order: the real wait is the oldest.
   expect(bandSummary([row(1, 'garbage'), row(2, new Date(now - 3 * 3600_000).toISOString())], now)?.text).toBe('❓ 2 waiting · oldest 3h')
 })
@@ -1939,7 +2071,7 @@ test('band: the cap keeps two of the band\'s rows, and the origin never costs th
   for (const none of [undefined, null, Number.NaN, '9']) expect(bandCap(none)).toBe(5)
   expect(bandCap(6.9)).toBe(4)
 
-  const row = { q: 1, brief: 'Which auth flow for the mobile client?', status: 'open', trusted: true, opened: '2026-11-26T14:03:27.000Z' } as const
+  const row = { q: 1, brief: 'Which auth flow for the mobile client?', status: 'open', trusted: true, location: 'home', opened: '2026-11-26T14:03:27.000Z' } as const
   const whole = { ...row, issue: 'AOS-291', issueTitle: 'Questions pane', step: 'validate', agent: 'marvin:validator-security' } as const
   // The issue and the agent while the brief keeps 24 cells (or its own length, when shorter); else the issue; else nothing.
   expect(originFor(whole, 80)).toBe('AOS-291 · validator security')
