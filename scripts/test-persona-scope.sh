@@ -12,11 +12,23 @@
 # writes; exit 0. Mutation block at the end. bash 3.2 + POSIX awk; python3 optional.
 set -uo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-HOOK="$SCRIPT_DIR/marvin-persona-scope.sh"; LIB="$SCRIPT_DIR/lib/marvin-hook-lib.sh"
+HOOK="$SCRIPT_DIR/marvin-persona-scope.sh"; HOOK_REAL=$HOOK; LIB="$SCRIPT_DIR/lib/marvin-hook-lib.sh"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/marvin-pstest.XXXXXX") || { echo "FATAL: mktemp" >&2; exit 2; }
 WORK=$(cd -P "$WORK" && pwd -P)
 trap 'rm -rf "$WORK"' EXIT
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) printf '   (Git Bash: /tmp resolves to %s, TMPDIR is %s)\n' "$(cd -P /tmp 2>/dev/null && pwd -P)" "${TMPDIR:-unset}" ;; esac   # AOS-227
+# The hook's wall-clock budget (PS_MAXSEC) refuses any call past 6 s as too complex. A Git Bash hook run takes
+# ~3 s, so under load a case would get that refusal in place of the rule it checks: there the suite runs a copy
+# with the clock at 60 s. The record budget, which the budget cases check, is unchanged (AOS-227).
+if [ "${MARVIN_PSTEST_SLOWHOST:-}" = 1 ] || case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) true ;; *) false ;; esac; then
+  mkdir -p "$WORK/hk/lib"; cp "$LIB" "$WORK/hk/lib/"; cp "$SCRIPT_DIR/marvin-resource-gate.sh" "$WORK/hk/"
+  awk '$0 == "PS_NREC=0; PS_MAXREC=300; PS_MAXSEC=6" { print "PS_NREC=0; PS_MAXREC=300; PS_MAXSEC=60"; next } { print }' \
+    "$HOOK" > "$WORK/hk/marvin-persona-scope.sh"
+  if cmp -s "$HOOK" "$WORK/hk/marvin-persona-scope.sh"; then echo "FATAL: the PS_MAXSEC line moved; update this suite" >&2; exit 2; fi
+  HOOK="$WORK/hk/marvin-persona-scope.sh"; printf '   (slow host: the hook under test has PS_MAXSEC=60)\n'
+fi
 
+HOOK_TEST=$HOOK
 PASSED=0; FAILED=0; CURRENT=""; OUT=""; RC=0
 hd()  { CURRENT="$1"; printf '\n== %s\n' "$1"; }
 ok()  { PASSED=$((PASSED+1)); printf '   ok    %s\n' "$1"; }
@@ -84,11 +96,11 @@ call() {
 deny()  {  # deny <rule n> <tool> <arg> <agent> [cwd] [project]
   call "$2" "$3" "$4" "${5:-$P}" "${6:-$P}"
   if [ "$RC" = 0 ] && printf '%s' "$OUT" | grep -Fq '"permissionDecision":"deny"' && printf '%s' "$OUT" | grep -Fq "rule $1"; then
-    ok "deny rule $1: $2 $3 ($4)"; else bad "not denied (rule $1, exit $RC): $2 $3 ($4) -> $(printf '%s' "$OUT" | head -c 120)"; fi
+    ok "deny rule $1: $2 ${3:0:300} ($4)"; else bad "not denied (rule $1, exit $RC): $2 ${3:0:300} ($4) -> $(printf '%s' "$OUT" | head -c 120)"; fi
 }
 allow() {  # allow <tool> <arg> <agent> [cwd] [project]
   call "$1" "$2" "$3" "${4:-$P}" "${5:-$P}"
-  if [ "$RC" = 0 ] && [ -z "$OUT" ]; then ok "allow: $1 $2 ($3)"; else bad "not allowed (exit $RC): $1 $2 ($3) -> $(printf '%s' "$OUT" | head -c 160)"; fi
+  if [ "$RC" = 0 ] && [ -z "$OUT" ]; then ok "allow: $1 ${2:0:300} ($3)"; else bad "not allowed (exit $RC): $1 ${2:0:300} ($3) -> $(printf '%s' "$OUT" | head -c 160)"; fi
 }
 VC=marvin:validator-completion; VS=marvin:validator-security; VV=marvin:validator-visual; RS=marvin:researcher; DV=marvin:developer
 
@@ -880,7 +892,8 @@ hd "a6 Bash over 128 KiB fails closed"
 CMD130=$(head -c 133000 /dev/zero | tr '\0' a)
 run "$P" "$(pre_in Bash "$(cmdj "echo $CMD130")")"; assert_out '"permissionDecision":"deny"'; assert_out 'larger than'; assert_out '128 KiB'
 mode_proj 'persona_scope: advise'; run "$WORK/m" "$(pre_in Bash "$(cmdj "echo $CMD130")" "$DV" "$WORK/m")"; assert_out '"additionalContext"'; assert_out 'larger than'
-CMD120=$(head -c 120000 /dev/zero | tr '\0' a); allow Bash "echo $CMD120" "$DV"
+CMD120=$(head -c 120000 /dev/zero | tr '\0' a)
+allow Bash "echo $CMD120" "$DV"   # allow/deny print 300 chars of a command: a 120 KB log line stalled the Actions runner (AOS-227)
 hd "a6 re-recording the kit manifest is agent config"
 for c in 'bash "$CLAUDE_PLUGIN_ROOT/scripts/marvin-kit-manifest.sh" record . 0.48.0' 'sh scripts/marvin-kit-manif"es"t.sh record' \
   'S=marvin-kit-manifest.sh; bash ~/p/scripts/$S $'"'"'\x72ecord'"'"' .'; do deny 2 Bash "$c" "$DV"; done
@@ -908,7 +921,8 @@ for f in ".env.${LS}taging" "src/credential${LS}.json5" "cfg/.env.prod${UU}"; do
 NOPY=1 deny 3 Bash "cat .env.${LS}taging" "$DV"; NOPY=1 allow Read "docs/${UU}ber.md" "$DV"
 hd "scope: padded command fails closed before the host time-out"
 PAD=""; i=0; while [ "$i" -lt 800 ]; do PAD="${PAD}cp a src/b$i; "; i=$((i + 1)); done
-T0=$SECONDS; call Bash "${PAD}echo x > .claude/settings.json" "$DV"; T1=$((SECONDS - T0))
+# The shipped hook, clock at 6 s: this case checks that clock cuts a long check short (AOS-227).
+HOOK=$HOOK_REAL; T0=$SECONDS; call Bash "${PAD}echo x > .claude/settings.json" "$DV"; T1=$((SECONDS - T0)); HOOK=$HOOK_TEST
 assert_out '"permissionDecision":"deny"'; assert_out 'too complex'
 if [ "$T1" -lt 8 ]; then ok "800-segment check took ${T1}s (< 8 s)"; else bad "800-segment check took ${T1}s"; fi
 mode_proj 'persona_scope: advise'; call Bash "${PAD}echo x" "$DV" "$WORK/m" "$WORK/m"; assert_out '"additionalContext"'; assert_out 'too complex'
@@ -1007,6 +1021,14 @@ if [ -d "${R6:-}/.git" ] && [ -f "$WORK/e6/.git" ]; then
   deny 2 Bash "printf 'persona_scope: off' > \"$WORK/e6/.marvin/PROJECT-INFO.md\"" "$DV" "$R6" "$R6"
   deny 2 Write "$WORK/e6/.claude/settings.json" "$DV" "$R6" "$R6"
   allow Write "$WORK/e6/src/a.ts" "$DV" "$WORK/e6" "$R6"; allow Bash 'git status' "$VC" "$WORK/e6" "$R6"
+  # Git for Windows lists a worktree as D:/a/...: a git that answers in drive-letter form (drive C: is $WORK
+  # through the stub cygpath) still makes e6 a root (AOS-227). The wrapper maps the POSIX form, and the D:/a/...
+  # form real Git for Windows already prints, onto the stub's C:.
+  WINM=$WINROOT; command -v cygpath >/dev/null 2>&1 && WINM=$(cygpath -m -- "$WINROOT")
+  mkdir -p "$WORK/wingit"; printf '#!/usr/bin/env bash\nif [ "$1 $2" = "worktree list" ]; then "%s" "$@" | sed -e "s#^worktree %s#worktree C:#" -e "s#^worktree %s#worktree C:#"; else exec "%s" "$@"; fi\n' \
+    "$(command -v git)" "$WINROOT" "$WINM" "$(command -v git)" > "$WORK/wingit/git"; chmod +x "$WORK/wingit/git"; WGP="$WORK/wingit:$WP"
+  WINPATH=$WGP deny 2 Write "$WORK/e6/.git" "$DV" "$R6" "$R6"; WINPATH=$WGP deny 2 Write "$WORK/e6/.marvin/PROJECT-INFO.md" "$DV" "$R6" "$R6"
+  WINPATH=$WGP allow Write "$WORK/e6/src/a.ts" "$DV" "$R6" "$R6"
 elif ! command -v git >/dev/null 2>&1; then ok "git not installed: worktree roots skipped"
 else bad "a7 worktree fixture missing"; fi
 hd "a7 .git in the text fallback, not .gitignore/.github/.gitattributes/.gitkeep/.gitmodules"
@@ -1685,6 +1707,7 @@ mutation longglob "$(hl "|*'*'*|*'?'*|*'['*")" '' "$DENY" Bash "echo x > src/$A5
 mutation longres "$(hl 'ps_ok_write "$PS_A"; return ;;')" '         return 0 ;;' "$DENY" Bash "echo x > src/$A5K" "$VC"
 if [ -f "$WORK/e6/.git" ]; then
 mutation wtroots '$PS_WTS' '' "$DENY" Write "$WORK/e6/.git" "$DV" "$R6" "$R6"
+WINPATH=$WGP mutation wtwin "$(hl 'g=$(mh_path "$g") ;; esac   # git on Windows lists a worktree')" '' "$DENY" Write "$WORK/e6/.git" "$DV" "$R6" "$R6"
 fi
 # a8 (C-D17) guards
 mutation gitout "$(hl 'if (lopt(t, "--output", 5)')" '' "$DENY" Bash 'git log --output=.marvin/PROJECT-INFO.md' "$DV"

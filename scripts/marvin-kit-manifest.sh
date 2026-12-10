@@ -114,7 +114,9 @@ hash_files() {
   done
   [ "${#paths[@]}" -gt 0 ] || return 0
   big=$(find "$CORE_REL" "$AGENTS_REL" -type f -size +"${MAX_FILE}c" ! -path "*$NL*" -print 2>/dev/null)
-  crs=$(grep -l "$CR" -- "${paths[@]}" 2>/dev/null)
+  # -U: grep on Windows (Git Bash) reads text mode and drops each line's CR, so a CRLF checkout would never
+  # be normalised; a grep without -U (rc 2) is asked again without it (AOS-227)
+  crs=$(grep -lU "$CR" -- "${paths[@]}" 2>/dev/null); [ $? -le 1 ] || crs=$(grep -l "$CR" -- "${paths[@]}" 2>/dev/null)
   for p in "${paths[@]}"; do
     case "$NL$big$NL" in *"$NL$p$NL"*) printf '%s  %s\n' "$NONREG" "$p"; continue ;; esac  # over the cap: never opened
     cr=0

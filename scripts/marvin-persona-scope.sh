@@ -352,6 +352,7 @@ PS_XR=(); PS_NX=0
 PS_WTS=""; [ -e "$PS_PROJ/.git" ] && PS_WTS=$(cd "$PS_PROJ" 2>/dev/null && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR \
   && git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
 while IFS= read -r g; do
+  case "$g" in [A-Za-z]:[\\/]*) g=$(mh_path "$g") ;; esac   # git on Windows lists a worktree as D:/a/... (AOS-227)
   case "$g" in /*) ;; *) continue ;; esac
   ps_phys "$g" || continue
   ps_lc "$PS_P"; x=$PS_LC
@@ -364,11 +365,15 @@ $PS_ROOTS
 $PS_WTS
 EOF
 PS_TMPL=""; [ -n "${TMPDIR:-}" ] && g=$(cd -P "$TMPDIR" 2>/dev/null && pwd -P) && { ps_lc "${g%/}"; PS_TMPL=$PS_LC; }
+# /tmp as ps_phys resolves it, when that is not /tmp itself (Git Bash on Windows maps it to the user's temp
+# folder); a path under /tmp resolves through the same function, so it lands under this prefix (AOS-227)
+PS_TMPPL=""; if ps_phys /tmp; then ps_lc "${PS_P%/}"; case "$PS_LC" in ""|/|/tmp|/private/tmp) ;; *) PS_TMPPL=$PS_LC ;; esac; fi
 
 # ps_istmp <case-folded physical path> — a system temp dir ($TMPDIR, /tmp, /var/folders)
 ps_istmp() {
   case "$1" in /tmp|/tmp/*|/private/tmp|/private/tmp/*|/var/folders/*|/private/var/folders/*) return 0 ;; esac
   if [ -n "$PS_TMPL" ]; then case "$1" in "$PS_TMPL"|"$PS_TMPL"/*) return 0 ;; esac; fi
+  if [ -n "$PS_TMPPL" ]; then case "$1" in "$PS_TMPPL"|"$PS_TMPPL"/*) return 0 ;; esac; fi
   return 1
 }
 

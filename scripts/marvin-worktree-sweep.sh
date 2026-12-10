@@ -59,8 +59,9 @@ for a in "$@"; do case "$a" in --hook) HOOK=1 ;; esac; done
   [ "$HOOK" = 1 ] && exit 0; printf 'marvin-worktree-sweep: hook library lib/marvin-hook-lib.sh not found\n' >&2; exit 2; }
 
 q()    { mh_q "$1"; }
+pq()   { q "$(mh_path "$1")"; }   # a worktree path, printed in one form: git on Windows lists D:/a/..., Git Bash is /d/a/... (AOS-227)
 say()  { [ "$HOOK" = 1 ] || printf '%s\n' "$1"; }
-keep() { say "kept: $(q "$1") — $2"; }
+keep() { say "kept: $(pq "$1") — $2"; }
 die()  { [ "$HOOK" = 1 ] && exit 0; printf 'marvin-worktree-sweep: %s\n' "$2" >&2; exit "$1"; }
 
 for a in "$@"; do
@@ -92,7 +93,7 @@ if [ "$HOOK" = 1 ]; then
 fi
 WT_DIR="$ROOT/.claude/worktrees"
 if [ -L "$ROOT/.claude" ] || [ -L "$WT_DIR" ]; then
-  say "refused: $(q "$WT_DIR") or its parent is a symlink — never followed"
+  say "refused: $(pq "$WT_DIR") or its parent is a symlink — never followed"
   { [ "$HOOK" = 1 ] || [ "$ATRISK" = 1 ]; } && exit 0; exit 1
 fi
 [ -d "$WT_DIR" ] || exit 0
@@ -204,7 +205,7 @@ consider() {  # one linked worktree: globals p sha b locked prunable
   if [ "$ATRISK" = 1 ]; then   # report only, marked or not; a prunable entry has no checkout git can list
     if [ -z "$prunable" ]; then
       why=$(g8 "$p") && why=$(g9 "$p") && return 0
-      say "at-risk: $(q "$p") — $why"
+      say "at-risk: $(pq "$p") — $why"
     fi
     return 0
   fi
@@ -222,7 +223,7 @@ consider() {  # one linked worktree: globals p sha b locked prunable
   why=$(g8 "$p") || { keep "$p" "$why"; return; }
   why=$(g9 "$p") || { keep "$p" "$why"; return; }
   landed "$sha" "$b" || { keep "$p" "G5 commits not in any other branch"; return; }
-  if [ "$MODE" = check ]; then say "would remove: $(q "$p")"; tally; return 0; fi
+  if [ "$MODE" = check ]; then say "would remove: $(pq "$p")"; tally; return 0; fi
   git -C "$ROOT" worktree remove "$p" >/dev/null 2>&1 || { keep "$p" "git refused the removal"; return; }
   note=""
   if [ -n "$b" ]; then
@@ -233,7 +234,7 @@ consider() {  # one linked worktree: globals p sha b locked prunable
       else note=" (branch $(q "$b") kept: it moved)"; fi
     else note=" (branch $(q "$b") kept: no origin copy)"; fi
   fi
-  say "removed: $(q "$p")$note"
+  say "removed: $(pq "$p")$note"
   tally
 }
 

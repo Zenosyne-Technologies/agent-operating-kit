@@ -564,6 +564,7 @@ mh_fleet_role() {
   MH_FLEET_ROLE=; MH_FLEET_EPIC=; MH_FLEET_MODE=
   gd=$(git -C "$root" rev-parse --git-dir 2>/dev/null) || return 0
   [ -n "$gd" ] || return 0
+  gd=$(mh_path "$gd")   # git on Windows gives a linked worktree's git dir as D:/a/...: never relative (AOS-227)
   case "$gd" in /*) ;; *) gd="$root/$gd" ;; esac
   mk="$gd/marvin-fleet"
   [ ! -L "$mk" ] && [ -f "$mk" ] || return 0
