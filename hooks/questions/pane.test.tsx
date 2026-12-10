@@ -402,10 +402,11 @@ test('pane: order', async ($, on) => {
     const fleet = new World([MAIN, '/repo/wt-b'])
     fleet.marker(MAIN, 'role=master\n')
     await seedAged(fleet, [HOUR, ASK('Gate for one?', { epic: 'AOS-1', gate: true })], [HOUR, ASK('Newer for one?', { epic: 'AOS-1' })])
-    fleet.current = '/repo/wt-b'
+    fleet.current = fleet.root = '/repo/wt-b'
     await seedAged(fleet, [HOUR, ASK('For two?', { epic: 'AOS-2' })], [2 * HOUR, ASK('No epic, older?')], [HOUR, ASK('No epic, a gate?', { gate: true })])
-    fleet.current = MAIN
+    fleet.current = fleet.root = MAIN
     await seedAged(fleet, [6 * HOUR, ASK('Older for one?', { epic: 'AOS-1' })])
+    expect([...fleet.files.keys()].some(k => k.startsWith(fleet.q('/repo/wt-b', 1).replace(/Q1\.md$/, '')))).toBe(true)
     fleet.marker('/repo/wt-b', 'role=child\nepic=AOS-2\n')
     await boot($, fleet)
     const grouped = await $.ui.mount({ ...PANE, surface })
@@ -878,9 +879,10 @@ test('pane: fleet groups', async ($, on) => {
     const w = new World([MAIN, '/repo/wt-b'])
     w.marker(MAIN, 'role=master\n')
     await seed(w, ASK('First for one', { epic: 'AOS-1' }))
-    w.current = '/repo/wt-b'
+    w.current = w.root = '/repo/wt-b'
     await seed(w, ASK('First for two', { epic: 'AOS-2' }), ASK('No epic at all'))
-    w.current = MAIN
+    expect([...w.files.keys()].some(k => k.startsWith(w.q('/repo/wt-b', 1).replace(/Q1\.md$/, '')))).toBe(true)
+    w.current = w.root = MAIN
     await seed(w, ASK('Second for one', { epic: 'AOS-1' }))
     w.marker('/repo/wt-b', 'role=child\nepic=AOS-2\n')
     await boot($, w)
