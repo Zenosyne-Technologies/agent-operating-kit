@@ -85,12 +85,16 @@ async function successorOf($: Host, worktree: string): Promise<string | null> {
  * before it submits or sends): each answer is delivered once repo-wide, so the
  * asker's own pickup never sends one the relay, a successor or an orphan
  * already took. On `asker` nothing is recorded: the asker's pickup takes it.
+ * The doorbell is rung only when this session does not deliver the answer
+ * itself (`deliversItself`, the rule the pane's save records by).
  */
 export async function deliverAnswer($: RouteHost, q: Question, text: string): Promise<Route> {
   const submit = (body: string) => submitOrThrow($, body)
   const delivered = () => serial(() => recordAnswered($, q.q))
   const n = `Q${q.q}`
-  const me = await $.session.id()
+  // Not provably anything (outside git, say): no relay, and this session does not deliver it itself.
+  const p = await picker($).catch(() => null)
+  const me = p?.me ?? (await $.session.id())
 
   if (q.askedBy === me) {
     // Recorded before it is sent: no pickup in this session sends it again.
@@ -99,25 +103,17 @@ export async function deliverAnswer($: RouteHost, q: Question, text: string): Pr
     return 'current'
   }
 
-  if (q.epic !== undefined && EPIC.test(q.epic)) {
-    let isRelay = false
-    try {
-      // A fleet master only: an orchestrator over sub-sessions (`mode=sub`) rings the asker like any other session.
-      const marker = await fleetMarker($)
-      isRelay = marker.role === 'master' && marker.mode !== 'sub' && (await currentRoot($)) !== q.worktree
-    } catch {
-      // Not provably the master: fall through to the asker, successor and orphan branches.
-    }
-    if (isRelay) {
-      // Recorded first, and a failed submit surfaces: once recorded, no other branch may take it.
-      await delivered()
-      await submit(`${n} answer for epic ${q.epic}: ${text} — relay it per fleet.md E-relay`)
-      return 'relay'
-    }
+  if (p !== null && isRelayFor(q, p)) {
+    // Recorded first (the pane's save already did), and a failed submit surfaces: once recorded, no other branch may take it.
+    await delivered()
+    await submit(`${n} answer for epic ${q.epic}: ${text} — relay it per fleet.md E-relay`)
+    return 'relay'
   }
 
   // Another session asked: ring its doorbell (no answer text); its own mod picks the answer up from the file.
-  if (q.askedBy !== '' && (await ring($, q.askedBy, DOORBELL(q.q)))) return 'asker'
+  // Never when this session delivers the answer itself: its save already recorded it, so no pickup would.
+  const isMine = p !== null && deliversItself(q, p)
+  if (!isMine && q.askedBy !== '' && (await ring($, q.askedBy, DOORBELL(q.q)))) return 'asker'
 
   const orphan = `ORPHAN ${n} answer: ${text}`
   const successor = await successorOf($, q.worktree)
@@ -226,16 +222,26 @@ export async function recordAnswered($: Host, q: number): Promise<void> {
   }
 }
 
-/** This session as pickup reads it: its id, its root's worktree, and whether it is a sub-session (`role=child` + `mode=sub`) there. */
-export type Picker = { me: string; root: string; isSub: boolean }
+/**
+ * This session as routing and pickup read it: its id, its root's worktree, whether it is a sub-session
+ * (`role=child` + `mode=sub`) there, and whether it is a fleet master (`role=master`, not `mode=sub`).
+ */
+export type Picker = { me: string; root: string; isSub: boolean; isFleetMaster: boolean }
 
-/** Who this session is for pickup; throws outside git. A marker that cannot be read counts as none. */
+/** Who this session is for routing and pickup; throws outside git. A marker that cannot be read counts as none. */
 export async function picker($: Host): Promise<Picker> {
   const root = await currentRoot($)
   const none: FleetMarker = { role: '', mode: 'fleet' }
   const marker = await fleetMarker($, root).catch(() => none)
-  return { me: await $.session.id(), root, isSub: marker.role === 'child' && marker.mode === 'sub' }
+  return {
+    me: await $.session.id(),
+    root,
+    isSub: marker.role === 'child' && marker.mode === 'sub',
+    isFleetMaster: marker.role === 'master' && marker.mode !== 'sub',
+  }
 }
+
+type Routed = Pick<Question, 'askedBy' | 'worktree' | 'epic'>
 
 /**
  * Whether this session's pickup is due a question's answer: its own question in
@@ -244,6 +250,20 @@ export async function picker($: Host): Promise<Picker> {
  */
 export const isPickedUpBy = (q: Pick<Question, 'askedBy' | 'worktree'>, p: Picker): boolean =>
   (p.me !== '' && q.askedBy === p.me) || (p.isSub && norm(q.worktree) === norm(p.root))
+
+/** Whether a fleet master relays this answer to its own session (fleet.md E-relay): an epic's question in another worktree. */
+export const isRelayFor = (q: Routed, p: Picker): boolean =>
+  p.isFleetMaster && q.epic !== undefined && EPIC.test(q.epic) && norm(q.worktree) !== norm(p.root)
+
+/**
+ * The one rule of who delivers an answer given in this session's pane: true
+ * when this session delivers it itself (its own question, its worktree's in a
+ * sub-session, or a fleet master's relay), so the pane's save records it as
+ * delivered in the same step as the answer, and `deliverAnswer` never rings the
+ * asker for it. False: the asker's own pickup takes it, after the doorbell.
+ */
+export const deliversItself = (q: Routed, p: Picker): boolean =>
+  (p.me !== '' && q.askedBy === p.me) || isPickedUpBy(q, p) || isRelayFor(q, p)
 
 /**
  * Submits each answered question this session is due (`isPickedUpBy`) that

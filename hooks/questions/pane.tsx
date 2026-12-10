@@ -32,7 +32,7 @@ import type { EngineInterface, On, Timer } from 'claude-code'
 
 import type { QuestionsExpanded, QuestionsList, QuestionsRow } from '../../types'
 import { age, breadcrumbs, COLOR, isStale, LABEL, sortCards, stateOf, STORY, storyIndex, WEIGHT, type CardState } from './card'
-import { deliverAnswer, isPickedUpBy, pickUpAnswers, picker, recordAnswered, serial, type RouteHost } from './route'
+import { deliverAnswer, deliversItself, isPickedUpBy, pickUpAnswers, picker, recordAnswered, serial, type RouteHost } from './route'
 import { fleetMarker, listQuestionsStrict, markAnswered, readQuestion, type Question } from './store'
 import { STORY_SIZE, storySvg } from './story'
 
@@ -120,7 +120,7 @@ export type Answered = 'delivered' | 'asker' | 'gone' | 'gate' | 'untrusted' | '
  * file and submits it there.
  */
 export async function answer($: RouteHost, q: number, text: string): Promise<Answered> {
-  const saved = await serial(() => save($, q, text))
+  const saved = await saveAnswer($, q, text)
   if (typeof saved === 'string') return saved
   try {
     return (await deliverAnswer($, saved, text)) === 'asker' ? 'asker' : 'delivered'
@@ -156,21 +156,25 @@ async function send($: $, q: number, text: string): Promise<void> {
 }
 
 /**
- * The save of an answer, run under route.ts `serial`: re-reads Q<q>, records the
- * answer, and when this session's own pickup would be due it (route.ts
- * `isPickedUpBy`: its own question, or its worktree's in a sub-session) records
- * it as delivered with the save, so no pickup here sends it again. Never merely
- * because the file is in this worktree: the record is shared by every session,
- * and another asker in the same folder picks its answer up from it.
+ * The save of an answer, as one route.ts `serial` step: re-reads Q<q>, records
+ * the answer, and when this session delivers it itself (route.ts
+ * `deliversItself`: its own question, its worktree's in a sub-session, or a
+ * fleet master's relay) records it as delivered in that same step, so no
+ * pickup in any session sends it between the save and the delivery. Never
+ * merely because the file is in this worktree: the record is shared by every
+ * session, and another asker in the same folder picks its answer up from it.
+ * `answer` runs it, then `deliverAnswer`, which reads the same rule.
  */
-async function save($: RouteHost, q: number, text: string): Promise<Question | 'gone' | 'gate' | 'untrusted' | 'refused'> {
-  const current = await readQuestion($, q)
-  if (current === null || current.status === 'answered') return 'gone'
-  const marked = await markAnswered($, q, text)
-  if (marked !== 'ok') return marked
-  const me = await picker($).catch(() => null)
-  if (me !== null && isPickedUpBy(current, me)) await recordAnswered($, q)
-  return current
+export function saveAnswer($: RouteHost, q: number, text: string): Promise<Question | 'gone' | 'gate' | 'untrusted' | 'refused'> {
+  return serial(async () => {
+    const current = await readQuestion($, q)
+    if (current === null || current.status === 'answered') return 'gone'
+    const marked = await markAnswered($, q, text)
+    if (marked !== 'ok') return marked
+    const me = await picker($).catch(() => null)
+    if (me !== null && deliversItself(current, me)) await recordAnswered($, q)
+    return current
+  })
 }
 
 // ── the list ─────────────────────────────────────────────────────────────────

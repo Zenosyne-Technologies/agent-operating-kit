@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { answer } from './pane'
+import { answer, saveAnswer } from './pane'
 import { deliverAnswer, DOORBELL, pickUpAnswers } from './route'
 import { fingerprint, markAnswered, openQuestion, readQuestion, readQuestionFile, resolveQuestion, type Question } from './store'
 import { World } from './test-world'
@@ -547,4 +547,43 @@ test('route: a copy in another worktree is never picked up', async () => {
   a.current = a.root = OTHER
   expect(await pickUpAnswers(a.host())).toEqual([])
   expect(a.submits).toEqual([])
+})
+
+// ── one rule: a session that delivers an answer itself records it with the save, and never rings ──
+
+test("route: a sub-session answering another live session's question in its own worktree submits it once, there", async () => {
+  for (const sessionMarker of ['session-B\n', undefined]) {
+    const { orch, sub } = subWorld()
+    if (sessionMarker !== undefined) orch.sessionMarker(CHILD, sessionMarker)
+    // Another running session in the sub-session's worktree asked it.
+    const peer = orch.session(CHILD, 'session-P')
+    const q = await asked(peer)
+    expect(await answer(sub.host(), q, 'Yes')).toBe('delivered')
+    // Delivered by the sub-session itself (its successor or orphan submit), never rung at the asker.
+    expect(sub.sends).toEqual([])
+    expect(sub.submits).toEqual([{ text: `ORPHAN Q${q} answer: Yes`, asUser: true }])
+    // Exactly once: neither the asker's pickup nor the sub-session's own sends it again.
+    expect(await pickUpAnswers(peer.host())).toEqual([])
+    expect(await pickUpAnswers(sub.host())).toEqual([])
+    expect(peer.submits).toEqual([])
+    expect(sub.submits).toHaveLength(1)
+  }
+})
+
+test("route: a relay answer is recorded with the save, so the child's pickup between save and delivery sends nothing", async () => {
+  const master = new World([MAIN, CHILD], MAIN)
+  master.sessionId = 'session-M'
+  master.marker(MAIN, 'role=master\n')
+  master.marker(CHILD, 'role=child\nepic=AOS-9\n')
+  const child = master.session(CHILD, 'session-C')
+  const q = await asked(child)
+  const saved = await saveAnswer(master.host(), q, 'go')
+  if (typeof saved === 'string') throw new Error(`not saved: ${saved}`)
+  // The child (the asker) picks up before the master's delivery runs: the answer is already recorded.
+  expect(await pickUpAnswers(child.host())).toEqual([])
+  expect(await deliverAnswer(master.host(), saved, 'go')).toBe('relay')
+  expect(master.submits).toEqual([{ text: `Q${q} answer for epic AOS-9: go — relay it per fleet.md E-relay`, asUser: true }])
+  expect(master.sends).toEqual([])
+  expect(await pickUpAnswers(child.host())).toEqual([])
+  expect(child.submits).toEqual([])
 })
