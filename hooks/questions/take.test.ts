@@ -149,3 +149,17 @@ test('take: a relay-only question is refused even where no child marker is read'
   expect(await mayTake(w.host(), q)).toBe(true)
   expect(await mayTake(w.host(), { ...q, relayOnly: true })).toBe(`Q${q.q} belongs to epic AOS-7; answer it at the fleet master`)
 })
+
+test('take: a gone asker\'s stray in a mode=sub child lane may be taken (sub-sessions have no E-relay)', async () => {
+  const w = new World([MAIN, LANE])
+  w.marker(LANE, 'role=child\nepic=AOS-7\nmode=sub\n')
+  w.sendResult = goneIs('session-B')
+  const q = await stray(w, 'session-B')
+  expect(q.epic).toBe('AOS-7')
+  expect(q.relayOnly).toBe(false)
+  expect(await mayTake(w.host(), q)).toBe(true)
+
+  // From the sub-session orchestrator (role=master, mode=sub) too.
+  w.marker(MAIN, 'role=master\nmode=sub\n')
+  expect(await mayTake(w.host(), (await readQuestion(w.host(), q.q))!)).toBe(true)
+})

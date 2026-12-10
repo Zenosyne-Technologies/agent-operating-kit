@@ -1004,3 +1004,21 @@ test('removeUntracked: an unsafe folder in that worktree is refused by name', as
   await expect(removeUntracked($, 86, LANE_E)).rejects.toThrow(`in ${LANE_E} is a link or lies outside it; nothing was removed`)
   expect(w.files.has(path)).toBe(true)
 })
+
+test('store: relayOnly is set for a fleet child\'s epic question, never for a mode=sub child\'s', async () => {
+  for (const [marker, relayOnly] of [
+    ['role=child\nepic=AOS-7\n', true],
+    ['role=child\nepic=AOS-7\nmode=sub\n', false],
+  ] as const) {
+    const w = new World(['/repo/main', LANE_E])
+    w.marker(LANE_E, marker)
+    w.current = w.root = LANE_E
+    const { q } = (await openQuestion(w.host(), ASK, 'session-B')) as { q: number }
+    w.current = w.root = '/repo/main'
+    // Seen from an unmarked session.
+    const read = (await readQuestion(w.host(), q))!
+    expect(read.epic).toBe('AOS-7')
+    expect(read.relayOnly).toBe(relayOnly)
+    expect((await listQuestions(w.host()))[0]!.relayOnly).toBe(relayOnly)
+  }
+})

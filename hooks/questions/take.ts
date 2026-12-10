@@ -4,15 +4,16 @@
 // there, a fleet child's epic question); only then the asker test, which rings
 // the asking session (never this one) and then that worktree's successor.
 import { ring, successorOf, type RouteHost } from './route'
-import { currentRoot, fleetMarker, norm, trackedIn, type FleetMarker, type Question } from './store'
+import { currentRoot, fleetChildEpic, fleetMarker, norm, trackedIn, type FleetMarker, type Question } from './store'
 
 /** The probe rung at the asker, and then at the successor: delivered means that session is running. */
 export const TAKEOVER = (q: number) => `Q${q} is being taken over by another session's Questions sidebar.`
 
 /**
  * true when this session may take Q<n> from the worktree that holds it: it is
- * not in home, untracked there, not a fleet child's epic question (E-relay
- * stays the only route for one, at the master too), and either this session
+ * not in home, untracked there, not a fleet child's epic question (store.ts
+ * `fleetChildEpic`: E-relay stays the only route for one, at the master too; a
+ * `mode=sub` child's never is one), and either this session
  * asked it, or its asker does not take a ring (an empty `asked_by` is an asker
  * that is gone) and no successor in that worktree does. Otherwise the reason it
  * is refused, naming the session that holds it.
@@ -24,7 +25,8 @@ export async function mayTake($: RouteHost, q: Question): Promise<true | string>
   if ((await trackedIn($, q.worktree, q.q)) !== false) return `${n} is tracked in ${q.location}; resolve it from that worktree's session`
   const none: FleetMarker = { role: '', mode: 'fleet' }
   const marker = await fleetMarker($, q.worktree).catch(() => none)
-  const isEpicOfChild = marker.role === 'child' && marker.epic !== undefined && marker.epic === q.epic
+  const childEpic = fleetChildEpic(marker)
+  const isEpicOfChild = childEpic !== undefined && childEpic === q.epic
   if (q.relayOnly || isEpicOfChild) return `${n} belongs to epic ${q.epic}; answer it at the fleet master`
 
   const me = await $.session.id()

@@ -5,6 +5,7 @@
 import type { EngineInterface, On, ToolSpec } from 'claude-code'
 
 import {
+  adoptBlocker,
   adoptQuestion,
   AGENT,
   AGENT_MAX,
@@ -296,6 +297,9 @@ export const registerQuestionTools = (on: On): void => {
     try {
       const read = await readQuestion($, q)
       if (read === null) return { deny: `questions_adopt refused: Q${q} is gone.` }
+      // Refusals that hold whoever asks come before mayTake: a refused adopt never rings a live asker.
+      const blocked = await adoptBlocker($, read)
+      if (blocked !== null) return { deny: `questions_adopt refused: ${blocked}.` }
       const may = await mayTake($, read)
       if (may !== true) return { deny: `questions_adopt refused: ${may}.` }
       const out = await adoptQuestion($, q)

@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { AGENT, BRIEF_MAX, ISSUE } from './store'
+import { AGENT, BRIEF_MAX, ISSUE, markAnswered } from './store'
 import { World } from './test-world'
 
 const OPEN = 'mcp__marvin__questions_open'
@@ -396,4 +396,48 @@ test('tools: resolve takes my stray in place, with no git rm there', async ($, o
   expect(w.files.has(w.q(LANE, 1))).toBe(false)
   expect(w.runs.some(r => r.argv[0] === 'git' && r.argv[1] === 'rm')).toBe(false)
   expect(JSON.parse((await call($, RESOLVE, { q: 1 })).result)).toEqual({ q: 1, resolved: 'gone' })
+})
+
+test('tools: a refused adopt never rings a live asker', async ($, on) => {
+  const w = await strayed($, on, 'session-B')
+  // Answered: refused before mayTake, so session-B (running) gets no takeover text.
+  expect(await markAnswered(w.host(), 1, 'Redis')).toBe('ok')
+  const answered = await call($, ADOPT, { q: 1 })
+  expect(answered.deny).toContain('questions_adopt refused: Q1 is answered')
+  expect(answered.deny).toContain('resolve it in place')
+  expect(w.sends).toEqual([])
+
+  // A gate and a copy already in home: refused the same way, nobody rung.
+  w.current = w.root = LANE
+  w.sessionId = 'session-B'
+  expect(JSON.parse((await call($, OPEN, { ...ASK, gate: true })).result)).toEqual({ q: 2 })
+  expect(JSON.parse((await call($, OPEN, ASK)).result)).toEqual({ q: 3 })
+  w.sessionId = 'session-A'
+  w.current = w.root = '/repo/main'
+  expect((await call($, ADOPT, { q: 2 })).deny).toContain("answer it in the host's question tool")
+  w.marker(LANE, 'role=child\nepic=AOS-7\nmode=sub\n')
+  w.files.set(w.q('/repo/main', 3), w.files.get(w.q(LANE, 3))!)
+  expect((await call($, ADOPT, { q: 3 })).deny).toContain('Q3 is already in home')
+  expect(w.sends).toEqual([])
+})
+
+test('tools: a gone asker\'s stray in a mode=sub child lane is adopted, or resolved in place', async ($, on) => {
+  const w = new World(['/repo/main', LANE])
+  w.marker(LANE, 'role=child\nepic=AOS-7\nmode=sub\n')
+  // In an engine test the send's `to` arrives as the session id string.
+  const to = (t: unknown) => (typeof t === 'string' ? t : (t as { sessionId?: string }).sessionId)
+  w.sendResult = (input: { to: unknown }) =>
+    to(input.to) === 'session-B' ? { isDelivered: false, reason: 'session not running' } : { isDelivered: true }
+  await start($, w, on)
+  w.current = w.root = LANE
+  w.sessionId = 'session-B'
+  expect(JSON.parse((await call($, OPEN, ASK)).result)).toEqual({ q: 1 })
+  expect(JSON.parse((await call($, OPEN, ASK)).result)).toEqual({ q: 2 })
+  w.sessionId = 'session-A'
+  w.current = w.root = '/repo/main'
+
+  expect(JSON.parse((await call($, ADOPT, { q: 1 })).result)).toEqual({ q: 1, adopted: LANE })
+  expect(w.files.has(w.q('/repo/main', 1))).toBe(true)
+  expect(JSON.parse((await call($, RESOLVE, { q: 2 })).result)).toEqual({ q: 2, resolved: 'ok' })
+  expect(w.files.has(w.q(LANE, 2))).toBe(false)
 })

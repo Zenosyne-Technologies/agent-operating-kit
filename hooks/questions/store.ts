@@ -205,6 +205,13 @@ export async function fleetRole($: Host): Promise<'master' | 'child' | ''> {
   return (await fleet($, await currentRoot($))).role
 }
 
+/**
+ * The one rule for a fleet child's epic: the epic a `role=child` marker carries in a FLEET
+ * (`mode=fleet`), else undefined. A question carrying it is a fleet child's epic question,
+ * answered only by E-relay at the master; a `mode=sub` child has none (sub-sessions have no E-relay).
+ */
+export const fleetChildEpic = (m: FleetMarker): string | undefined => (m.role === 'child' && m.mode === 'fleet' ? m.epic : undefined)
+
 /** Every worktree of the repository (`git worktree list --porcelain`), bare ones left out. */
 async function allWorktrees($: Host, root: string, timeoutMs?: number): Promise<string[]> {
   const r = await git($, ['worktree', 'list', '--porcelain'], root, timeoutMs)
@@ -257,7 +264,9 @@ async function scope($: Host): Promise<{ root: string; places: Place[] }> {
     const childEpic = marker.role === 'child' ? marker.epic : undefined
     const place: Place = { worktree, location: locationOf(home, worktree) }
     if (childEpic === undefined) return place
-    return i === 0 || isMaster ? { ...place, childEpic } : { ...place, childEpic, relayEpic: childEpic }
+    // Relay-only: a fleet child's epic (never a mode=sub child's), seen off home by a session that is no master.
+    const relayEpic = i === 0 || isMaster ? undefined : fleetChildEpic(marker)
+    return relayEpic === undefined ? { ...place, childEpic } : { ...place, childEpic, relayEpic }
   })
   return { root, places }
 }
@@ -813,6 +822,22 @@ export async function removeUntracked($: Host, q: number, worktree: string): Pro
 }
 
 /**
+ * Why Q<n> cannot be adopted whoever asks, else null: home already holds a
+ * copy (whichever copy `locate` prefers), it is answered (its answer is bound
+ * to its worktree), or it is a gate (the host's). `adoptQuestion`'s own guard;
+ * the adopt tool asks it before `mayTake`, so a refused adopt rings nobody.
+ */
+export async function adoptBlocker($: Host, question: Pick<Question, 'q' | 'status' | 'location'>): Promise<string | null> {
+  const n = `Q${question.q}`
+  if (await $.fs.exists(fileOf(await currentRoot($), question.q))) return `${n} is already in home`
+  if (question.status === 'answered') {
+    return `${n} is answered: its answer belongs to ${question.location}, so act on it and resolve it in place (questions_resolve)`
+  }
+  if (question.status === 'gate') return `${n} is a gate: answer it in the host's question tool`
+  return null
+}
+
+/**
  * Moves Q<q> from another worktree into home, byte for byte. Refused unless it
  * is found in another worktree only, `open` (an answered one's answer is bound
  * to its worktree; a gate is the host's), and home's folder is safe; a question
@@ -829,15 +854,11 @@ export async function adoptQuestion($: Host, q: number): Promise<{ adopted: stri
   const home = fileOf(root, q)
   const at = await locate($, q)
   if (at === null) return gone
-  // A copy in home is home's, whichever copy `locate` prefers (a child's epic copy, say).
-  if (await $.fs.exists(home)) return { refused: `Q${q} is already in home` }
   const text = await $.fs.read(at.path).catch(() => undefined)
   if (typeof text !== 'string') return gone
   const original = await toQuestion($, text, at.place, q)
-  if (original.status === 'answered') {
-    return { refused: `Q${q} is answered: its answer belongs to ${at.place.location}, so act on it and resolve it in place (questions_resolve)` }
-  }
-  if (original.status === 'gate') return { refused: `Q${q} is a gate: answer it in the host's question tool` }
+  const blocked = await adoptBlocker($, original)
+  if (blocked !== null) return { refused: blocked }
   if ((await safeFolder($, root)) === null) return { refused: `${QUESTIONS_DIR} is a link or lies outside this worktree; nothing was moved` }
 
   const takeBack = () => $.process.run(['rm', '--', home]).catch(() => undefined)
