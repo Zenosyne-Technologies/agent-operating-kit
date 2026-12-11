@@ -4,10 +4,13 @@
 // there, a fleet child's epic question); only then the asker test, which rings
 // the asking session (never this one) and then that worktree's successor.
 import { ring, successorOf, type RouteHost } from './route'
-import { currentRoot, norm, trackedIn, type Question } from './store'
+import { currentRoot, fleetMarker, norm, trackedIn, type FleetMarker, type Question } from './store'
 
-/** The probe rung at the asker, and then at the successor: delivered means that session is running. */
-export const TAKEOVER = (q: number) => `Q${q} is being taken over by another session's Questions sidebar.`
+/**
+ * The probe rung at the asker, and then at the successor: delivered means that session is running, and then
+ * the take is refused, so it says only that the asker was checked and that nothing changes while it runs.
+ */
+export const TAKEOVER = (q: number) => `Another session checked whether Q${q}'s asker is still running; nothing changes while it is.`
 
 /**
  * true when this session may take Q<n> from the worktree that holds it: it is
@@ -23,7 +26,15 @@ export async function mayTake($: RouteHost, q: Question): Promise<true | string>
   if (norm(q.worktree) === norm(await currentRoot($))) return `${n} is already in home`
   // A read of that worktree's index, never a write: unknown counts as tracked.
   if ((await trackedIn($, q.worktree, q.q)) !== false) return `${n} is tracked in ${q.location}; resolve it from that worktree's session`
-  if (q.epic !== undefined && q.epic === q.fleetEpic) return `${n} belongs to epic ${q.epic}; answer it at the fleet master`
+  if (q.epic !== undefined && q.epic === q.fleetEpic) {
+    const none: FleetMarker = { role: '', mode: 'fleet' }
+    const own = await fleetMarker($).catch(() => none)
+    // At the fleet master itself, "answer it at the fleet master" points nowhere: say what the master does.
+    if (own.role === 'master' && own.mode !== 'sub') {
+      return `${n} belongs to epic ${q.epic} of a fleet child; relay its answer per fleet.md E-relay, or answer it in that child's session`
+    }
+    return `${n} belongs to epic ${q.epic}; answer it at the fleet master`
+  }
 
   const me = await $.session.id()
   if (q.askedBy !== '' && q.askedBy === me) return true

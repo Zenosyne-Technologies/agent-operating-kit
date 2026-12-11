@@ -50,6 +50,8 @@ export class World {
   corruptWrites = new Set<string>()
   /** Paths whose reads fail while listed (a worktree removed between a look and a read). */
   failReads = new Set<string>()
+  /** Paths an `rm` cannot remove while listed (a permission, a busy file). */
+  failRemoves = new Set<string>()
   /** Paths whose writes through `host()` fail while listed (a full disk, a folder gone). */
   failWrites = new Set<string>()
   /** Run by `host()`'s write just before, and just after, a path is written: another session acting at that moment. */
@@ -212,6 +214,7 @@ export class World {
     }
     if (cmd === 'rm') {
       const path = rest[rest.length - 1]!
+      if (this.failRemoves.has(path)) return failed(`rm: ${path}: Operation not permitted`)
       if (!this.files.has(path)) return rest.includes('-f') ? done() : failed(`rm: ${path}: No such file`)
       this.files.delete(path)
       return done()

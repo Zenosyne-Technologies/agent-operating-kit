@@ -103,7 +103,7 @@ const SPECS: ToolSpec[] = [
     description:
       `Resolve a question once its answer is acted on, as ${GUIDE} says: deletes .marvin/questions/Q<n>.md in this worktree ` +
       '(a tracked file as a staged git rm that rides your next commit). One in another worktree is removed there only when it is ' +
-      'untracked and you asked it, or its asking session and successor are gone; otherwise it is refused with its location: ' +
+      'untracked and you asked it, or it is answered or a gate and its asking session and successor are gone; otherwise it is refused with its location: ' +
       "adopt it (questions_adopt) or leave it to that worktree's session. Returns {\"q\": n, \"resolved\": \"ok\" | \"gone\"}.",
     inputSchema: { type: 'object', properties: NUMBER, required: ['q'], additionalProperties: false },
     isDeferred: false,
@@ -274,10 +274,13 @@ export const registerQuestionTools = (on: On): void => {
     try {
       let out = await resolveQuestion($, q)
       if (out.resolved === 'elsewhere') {
-        // Not in home: taken in place only when mayTake says so (untracked there, and mine or its sessions gone).
+        // Not in home: in place only what adopt cannot take (answered, a gate) or what this session asked, and
+        // only when mayTake says so (untracked there, and mine or its sessions gone). An open stray is adopted, never
+        // deleted in place, and asks no ring.
         const read = await readQuestion($, q)
         if (read === null) return { result: JSON.stringify({ q, resolved: 'gone' }) }
-        if ((await mayTake($, read)) === true) out = await resolveQuestion($, q, { inPlace: true })
+        const isMine = read.askedBy !== '' && read.askedBy === (await $.session.id())
+        if ((isMine || read.status !== 'open') && (await mayTake($, read)) === true) out = await resolveQuestion($, q, { inPlace: true })
       }
       if (out.resolved === 'elsewhere') {
         return {

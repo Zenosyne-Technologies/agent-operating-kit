@@ -888,6 +888,28 @@ test('adopt: a copy that does not verify is rolled back', async () => {
   expect(w.files.has(w.q('/repo/main', 86))).toBe(false)
 })
 
+test('adopt: a copy that cannot be taken back says it is left in home', async () => {
+  const { w, $, path } = await strayWorld()
+  const home = w.q('/repo/main', 86)
+  w.corruptWrites.add(home)
+  w.failRemoves.add(home)
+  const out = (await adoptQuestion($, 86)) as { refused: string }
+  expect(out.refused).toBe(`the copy of Q86 did not read back as written and could not be removed from home; the original stays in ${LANE_E}`)
+  expect(w.files.has(home)).toBe(true)
+  expect(w.files.has(path)).toBe(true)
+
+  // The original cannot be removed, and neither can the copy.
+  const second = await strayWorld()
+  const secondHome = second.w.q('/repo/main', 86)
+  second.w.realPaths.set(second.path, '/etc/passwd')
+  second.w.failRemoves.add(secondHome)
+  const refused = ((await adoptQuestion(second.$, 86)) as { refused: string }).refused
+  expect(refused).toContain('not a plain file')
+  expect(refused).toContain('; the copy could not be taken back and is left in home')
+  expect(refused).not.toContain('the copy was taken back')
+  expect(second.w.files.has(secondHome)).toBe(true)
+})
+
 test('adopt: an original that cannot be removed takes its copy back', async () => {
   const { w, $, path } = await strayWorld()
   w.realPaths.set(path, '/etc/passwd')

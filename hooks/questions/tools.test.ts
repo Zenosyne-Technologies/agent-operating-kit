@@ -438,6 +438,34 @@ test('tools: a gone asker\'s stray in a mode=sub child lane is adopted, or resol
 
   expect(JSON.parse((await call($, ADOPT, { q: 1 })).result)).toEqual({ q: 1, adopted: LANE })
   expect(w.files.has(w.q('/repo/main', 1))).toBe(true)
+  // Open, and not this session's: adopted, never deleted in place.
+  expect((await call($, RESOLVE, { q: 2 })).deny).toBe(
+    "questions_resolve: Q2 is in /repo/wt-e — adopt it (questions_adopt) or resolve it from that worktree's session.",
+  )
+  expect(w.files.has(w.q(LANE, 2))).toBe(true)
+  // Answered (adopt refuses it): resolved in place.
+  expect(await markAnswered(w.host(), 2, 'Redis')).toBe('ok')
+  expect(JSON.parse((await call($, RESOLVE, { q: 2 })).result)).toEqual({ q: 2, resolved: 'ok' })
+  expect(w.files.has(w.q(LANE, 2))).toBe(false)
+})
+
+test('tools: resolve never deletes an open stray in place that another session asked, and rings nobody for it', async ($, on) => {
+  const w = await strayed($, on, 'session-B')
+  // session-B is gone, and no successor: adopt would take it; resolve leaves it where it is.
+  const to = (t: unknown) => (typeof t === 'string' ? t : (t as { sessionId?: string }).sessionId)
+  w.sendResult = (input: { to: unknown }) =>
+    to(input.to) === 'session-B' ? { isDelivered: false, reason: 'session not running' } : { isDelivered: true }
+  expect((await call($, RESOLVE, { q: 1 })).deny).toBe(
+    "questions_resolve: Q1 is in /repo/wt-e — adopt it (questions_adopt) or resolve it from that worktree's session.",
+  )
+  expect(w.files.has(w.q(LANE, 1))).toBe(true)
+  expect(w.sends).toEqual([])
+  // A gate whose asker is gone is resolved in place (adopt refuses a gate).
+  w.current = w.root = LANE
+  w.sessionId = 'session-B'
+  expect(JSON.parse((await call($, OPEN, { ...ASK, gate: true })).result)).toEqual({ q: 2 })
+  w.sessionId = 'session-A'
+  w.current = w.root = '/repo/main'
   expect(JSON.parse((await call($, RESOLVE, { q: 2 })).result)).toEqual({ q: 2, resolved: 'ok' })
   expect(w.files.has(w.q(LANE, 2))).toBe(false)
 })

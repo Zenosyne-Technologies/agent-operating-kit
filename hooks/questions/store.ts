@@ -865,7 +865,8 @@ export async function adoptBlocker($: Host, question: Pick<Question, 'q' | 'stat
  * no worktree holds (its worktree removed, say) is gone, never a throw. The copy
  * must read back as written, and as trusted when the original was; otherwise the
  * copy is deleted and the original stays. Then the original goes by
- * `removeUntracked`; if it cannot, the copy is taken back. An untrusted file is
+ * `removeUntracked`; if it cannot, the copy is taken back (a refusal says when
+ * the copy could not be removed and is left in home). An untrusted file is
  * adopted untrusted: trust is recomputed on read, never granted by the move.
  * Who may adopt (take.ts `mayTake`) is the caller's check.
  */
@@ -882,20 +883,23 @@ export async function adoptQuestion($: Host, q: number): Promise<{ adopted: stri
   if (blocked !== null) return { refused: blocked }
   if ((await safeFolder($, root)) === null) return { refused: `${QUESTIONS_DIR} is a link or lies outside this worktree; nothing was moved` }
 
-  const takeBack = () => $.process.run(['rm', '--', home]).catch(() => undefined)
+  // true only when the copy is really gone again: a failed rm says so, never that it was taken back.
+  const takeBack = async () => (await $.process.run(['rm', '--', home]).catch(() => undefined))?.exitCode === 0
   await $.fs.write(home, text)
   const copy = await $.fs.read(home).catch(() => undefined)
   const copied = typeof copy === 'string' ? await toQuestion($, copy, homePlace(root), q) : null
   if (copied === null || copy !== text || (original.trusted && !copied.trusted)) {
-    await takeBack()
-    return { refused: `the copy of Q${q} did not read back as written; it was removed and the original stays in ${at.place.location}` }
+    const where = at.place.location
+    return (await takeBack())
+      ? { refused: `the copy of Q${q} did not read back as written; it was removed and the original stays in ${where}` }
+      : { refused: `the copy of Q${q} did not read back as written and could not be removed from home; the original stays in ${where}` }
   }
   try {
     // 'gone': the original went meanwhile, so the copy is the question now.
     await removeUntracked($, q, at.worktree)
   } catch (error) {
-    await takeBack()
-    return { refused: `${error instanceof Error ? error.message : String(error)}; the copy was taken back` }
+    const copyIs = (await takeBack()) ? 'the copy was taken back' : 'the copy could not be taken back and is left in home'
+    return { refused: `${error instanceof Error ? error.message : String(error)}; ${copyIs}` }
   }
   return { adopted: at.place.location }
 }

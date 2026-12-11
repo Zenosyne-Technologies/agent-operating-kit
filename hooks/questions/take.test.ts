@@ -44,7 +44,8 @@ test('take: a live asker keeps its question', async () => {
   const reason = await mayTake(w.host(), q)
   expect(reason).toBe(`Q${q.q} is asked by a running session (session-B); leave it to that session`)
   expect(w.sends).toEqual([{ to: { sessionId: 'session-B' }, text: TAKEOVER(q.q) }])
-  expect(TAKEOVER(86)).toBe("Q86 is being taken over by another session's Questions sidebar.")
+  // Only that the asker was checked, and that nothing changes while it runs: no answer text, no claim of a takeover.
+  expect(TAKEOVER(86)).toBe("Another session checked whether Q86's asker is still running; nothing changes while it is.")
 })
 
 test('take: a gone asker with no successor gives the question up', async () => {
@@ -122,10 +123,14 @@ test('take: a fleet epic question is refused outside master and child', async ()
   expect(q.relayOnly).toBe(true)
   expect(await mayTake(w.host(), q)).toBe(refusal)
 
-  // The master: relay-only is false there, and the child's marker still refuses it (E-relay stays the only route).
+  // The master: relay-only is false there, and the child's marker still refuses it (E-relay stays the only route),
+  // saying what the master itself does with it.
   w.marker(MAIN, 'role=master\n')
   const atMaster = (await readQuestion(w.host(), q.q))!
   expect(atMaster.relayOnly).toBe(false)
+  expect(await mayTake(w.host(), atMaster)).toBe(`Q${q.q} belongs to epic AOS-7 of a fleet child; relay its answer per fleet.md E-relay, or answer it in that child's session`)
+  // A sub-session orchestrator is no fleet master: it gets the plain refusal.
+  w.marker(MAIN, 'role=master\nmode=sub\n')
   expect(await mayTake(w.host(), atMaster)).toBe(refusal)
   expect(w.sends).toEqual([])
 
