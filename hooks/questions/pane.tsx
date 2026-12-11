@@ -35,7 +35,7 @@ import type { EngineInterface, On, Timer } from 'claude-code'
 
 import type { QuestionsExpanded, QuestionsList, QuestionsRow } from '../../types'
 import { age, breadcrumbs, COLOR, isStale, LABEL, labelOf, RELAY_LINE, sortCards, stateOf, STORY, storyIndex, WEIGHT, whereOf, type CardState } from './card'
-import { deliverAnswer, deliversItself, forgetSent, isPickedUpBy, pickUpAnswers, picker, recordSent, serial, type RouteHost } from './route'
+import { deliverAnswer, deliversItself, forgetSent, isPickedUpBy, pickUpAnswers, picker, recordSent, serial, type Picker, type RouteHost } from './route'
 import { draftAnswer, fleetMarker, listQuestionsStrict, readQuestion, type Question } from './store'
 import { STORY_SIZE, storySvg } from './story'
 
@@ -127,7 +127,7 @@ export async function answer($: RouteHost, q: number, text: string): Promise<Ans
   const saved = await saveAnswer($, q, text)
   if (typeof saved === 'string') return saved
   try {
-    return (await deliverAnswer($, saved, text)) === 'asker' ? 'asker' : 'delivered'
+    return (await deliverAnswer($, saved.question, text, saved.picker)) === 'asker' ? 'asker' : 'delivered'
   } catch {
     return 'failed'
   }
@@ -171,9 +171,15 @@ async function send($: $, q: number, text: string): Promise<void> {
  * write fails), all in that one step: no pickup in any session finds it written
  * and not recorded. Never merely because the file is in this worktree: the
  * record is shared by every session, and another asker in the same folder picks
- * its answer up from it. `answer` runs it, then `deliverAnswer`, which reads the same rule.
+ * its answer up from it. `answer` runs it, then `deliverAnswer` with the same
+ * reading of this session (`picker`, null when it could not be read), so the
+ * save and the delivery always decide by one read.
  */
-export function saveAnswer($: RouteHost, q: number, text: string): Promise<Question | 'gone' | 'gate' | 'relay' | 'untrusted' | 'refused'> {
+export function saveAnswer(
+  $: RouteHost,
+  q: number,
+  text: string,
+): Promise<{ question: Question; picker: Picker | null } | 'gone' | 'gate' | 'relay' | 'untrusted' | 'refused'> {
   return serial(async () => {
     const current = await readQuestion($, q)
     if (current === null || current.status === 'answered') return 'gone'
@@ -189,7 +195,7 @@ export function saveAnswer($: RouteHost, q: number, text: string): Promise<Quest
       if (isRecorded) await forgetSent($, draft.worktree, q, draft.fp).catch(() => undefined)
       throw error
     }
-    return current
+    return { question: current, picker: me }
   })
 }
 

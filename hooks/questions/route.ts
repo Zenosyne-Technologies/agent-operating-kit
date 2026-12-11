@@ -86,14 +86,15 @@ export async function successorOf($: Host, worktree: string): Promise<string | n
  * asker's own pickup never sends one the relay, a successor or an orphan
  * already took. On `asker` nothing is recorded: the asker's pickup takes it.
  * The doorbell is rung only when this session does not deliver the answer
- * itself (`deliversItself`, the rule the pane's save records by).
+ * itself (`deliversItself`, the rule the pane's save records by). `p` is the
+ * save's own reading of this session (null when it could not be read: no relay,
+ * and this session does not deliver it itself), never read again here: a second
+ * read that failed would ring the asker for an answer the save already recorded.
  */
-export async function deliverAnswer($: RouteHost, q: Question, text: string): Promise<Route> {
+export async function deliverAnswer($: RouteHost, q: Question, text: string, p: Picker | null): Promise<Route> {
   const submit = (body: string) => submitOrThrow($, body)
   const delivered = () => serial(() => recordAnswered($, q.q))
   const n = `Q${q.q}`
-  // Not provably anything (outside git, say): no relay, and this session does not deliver it itself.
-  const p = await picker($).catch(() => null)
   const me = p?.me ?? (await $.session.id())
 
   if (q.askedBy === me) {

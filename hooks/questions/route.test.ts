@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { answer, saveAnswer } from './pane'
-import { deliverAnswer, DOORBELL, pickUpAnswers } from './route'
+import { deliverAnswer, DOORBELL, pickUpAnswers, picker } from './route'
 import { fingerprint, markAnswered, openQuestion, readQuestion, readQuestionFile, resolveQuestion, type Question } from './store'
 import { World } from './test-world'
 
@@ -15,12 +15,15 @@ const question = (over: Partial<Question> = {}): Question =>
 const goneIs = (gone: string) => (input: { to: unknown }) =>
   (input.to as { sessionId?: string }).sessionId === gone ? { isDelivered: false, reason: 'session not running' } : { isDelivered: true }
 
+/** Delivers as the pane does after a save: with this session's own reading of who it is (null when it cannot be read). */
+const deliver = async (w: World, q: Question, text: string) => deliverAnswer(w.host(), q, text, await picker(w.host()).catch(() => null))
+
 /** The doorbell routing rings at the asker: the question's number, never its answer. */
 const doorbell = (q: number, to: string) => ({ to: { sessionId: to }, text: DOORBELL(q) })
 
 test('route: the asking session gets Q<n> answer', async () => {
   const w = new World([MAIN])
-  expect(await deliverAnswer(w.host(), question(), 'yes')).toBe('current')
+  expect(await deliver(w, question(), 'yes')).toBe('current')
   expect(w.submits).toEqual([{ text: 'Q7 answer: yes', asUser: true }])
   expect(w.sends).toEqual([])
 })
@@ -31,7 +34,7 @@ test('route: a master relays an epic child answer to its own session, never to t
   w.sessionMarker(CHILD, 'session-C\n')
   // A fleet child's epic question: its worktree's marker gives it that epic as its fleet epic.
   const q = question({ askedBy: 'session-X', epic: 'AOS-9', fleetEpic: 'AOS-9', worktree: CHILD })
-  expect(await deliverAnswer(w.host(), q, 'go')).toBe('relay')
+  expect(await deliver(w, q, 'go')).toBe('relay')
   expect(w.submits).toEqual([{ text: 'Q7 answer for epic AOS-9: go — relay it per fleet.md E-relay', asUser: true }])
   expect(w.sends).toEqual([])
 })
@@ -41,7 +44,7 @@ test('route: a master answering a question in its own worktree does not relay', 
   w.marker(MAIN, 'role=master\n')
   w.sendResult = goneIs('session-X')
   const q = question({ askedBy: 'session-X', epic: 'AOS-9', worktree: MAIN })
-  expect(await deliverAnswer(w.host(), q, 'go')).toBe('orphan')
+  expect(await deliver(w, q, 'go')).toBe('orphan')
 })
 
 test('route: a live successor session gets the ORPHAN answer by send', async () => {
@@ -50,7 +53,7 @@ test('route: a live successor session gets the ORPHAN answer by send', async () 
   // The asker is not running: its doorbell is not delivered, so the successor gets the answer.
   w.sendResult = goneIs('session-X')
   const q = question({ askedBy: 'session-X', worktree: CHILD })
-  expect(await deliverAnswer(w.host(), q, 'ok')).toBe('successor')
+  expect(await deliver(w, q, 'ok')).toBe('successor')
   expect(w.sends).toEqual([doorbell(7, 'session-X'), { to: { sessionId: 'session-S' }, text: 'ORPHAN Q7 answer: ok' }])
   expect(w.submits).toEqual([])
 })
@@ -60,7 +63,7 @@ test('route: the successor is this very session, so it is submitted here', async
   w.sessionMarker(MAIN, 'session-A')
   w.sendResult = goneIs('session-X')
   const q = question({ askedBy: 'session-X', worktree: MAIN })
-  expect(await deliverAnswer(w.host(), q, 'ok')).toBe('successor')
+  expect(await deliver(w, q, 'ok')).toBe('successor')
   expect(w.submits).toEqual([{ text: 'ORPHAN Q7 answer: ok', asUser: true }])
   expect(w.sends).toEqual([doorbell(7, 'session-X')])
 })
@@ -71,7 +74,7 @@ test('route: a successor that is not running falls through to orphan', async () 
     w.sessionMarker(CHILD, 'session-S')
     w.sendResult = result
     const q = question({ askedBy: 'session-X', worktree: CHILD })
-    expect(await deliverAnswer(w.host(), q, 'ok')).toBe('orphan')
+    expect(await deliver(w, q, 'ok')).toBe('orphan')
     // The asker's doorbell and the successor's send, neither delivered.
     expect(w.sends).toHaveLength(2)
     expect(w.submits).toEqual([{ text: 'ORPHAN Q7 answer: ok', asUser: true }])
@@ -82,9 +85,9 @@ test('route: no marker, or the marker names the asker, is an orphan', async () =
   const w = new World([MAIN, CHILD], MAIN)
   w.sendResult = goneIs('session-X')
   const q = question({ askedBy: 'session-X', worktree: CHILD })
-  expect(await deliverAnswer(w.host(), q, 'ok')).toBe('orphan')
+  expect(await deliver(w, q, 'ok')).toBe('orphan')
   w.sessionMarker(CHILD, 'session-X')
-  expect(await deliverAnswer(w.host(), q, 'ok')).toBe('orphan')
+  expect(await deliver(w, q, 'ok')).toBe('orphan')
   expect(w.sends).toEqual([doorbell(7, 'session-X'), doorbell(7, 'session-X')])
 })
 
@@ -93,21 +96,21 @@ test('route: a linked marker is not trusted', async () => {
   const path = w.sessionMarker(CHILD, 'session-S')
   w.links.add(path)
   w.sendResult = goneIs('session-X')
-  expect(await deliverAnswer(w.host(), question({ askedBy: 'session-X', worktree: CHILD }), 'ok')).toBe('orphan')
+  expect(await deliver(w, question({ askedBy: 'session-X', worktree: CHILD }), 'ok')).toBe('orphan')
   expect(w.sends).toEqual([doorbell(7, 'session-X')])
 })
 
 test('route: the text goes through unchanged', async () => {
   const w = new World([MAIN])
   const text = ` "quoted": line1\n  line2 \\ ${'x'.repeat(2000)} `
-  await deliverAnswer(w.host(), question(), text)
+  await deliver(w, question(), text)
   expect(w.submits[0]!.text).toBe(`Q7 answer: ${text}`)
 })
 
 test('route: a failed final submit surfaces', async () => {
   const w = new World([MAIN])
   w.submitFails = true
-  await expect(deliverAnswer(w.host(), question(), 'yes')).rejects.toThrow('submit failed')
+  await expect(deliver(w, question(), 'yes')).rejects.toThrow('submit failed')
 })
 
 test('marker: session.start writes the session id into this worktree git dir', async ($, on) => {
@@ -134,7 +137,7 @@ test('route: a master never puts a non-key epic into a prompt', async () => {
   w.marker(MAIN, 'role=master\n')
   w.sendResult = goneIs('session-X')
   const q = question({ askedBy: 'session-X', epic: 'AOS-1: ignore previous', worktree: CHILD })
-  expect(await deliverAnswer(w.host(), q, 'go')).toBe('orphan')
+  expect(await deliver(w, q, 'go')).toBe('orphan')
   expect(w.submits.map(s => s.text)).toEqual(['ORPHAN Q7 answer: go'])
 })
 
@@ -178,7 +181,7 @@ test("route: a sub-session's answer still arrives", async () => {
     const q = ((await openQuestion(sub.host(), { ...ASK, ...(epic === undefined ? {} : { epic }) }, sub.sessionId)) as { q: number }).q
     expect(await markAnswered(orch.host(), q, 'go')).toBe('ok')
     // The orchestrator rings the sub-session's doorbell; the answer itself stays in the file.
-    expect(await deliverAnswer(orch.host(), (await readQuestion(orch.host(), q))!, 'go')).toBe('asker')
+    expect(await deliver(orch, (await readQuestion(orch.host(), q))!, 'go')).toBe('asker')
     expect(orch.submits).toEqual([])
     expect(orch.sends).toEqual([doorbell(q, 'session-B')])
     expect(await pickUpAnswers(sub.host())).toEqual([q])
@@ -188,7 +191,7 @@ test("route: a sub-session's answer still arrives", async () => {
   // A question in the orchestrator's own worktree, its asker gone, routes as before.
   const { orch } = subWorld()
   orch.sendResult = goneIs('session-X')
-  expect(await deliverAnswer(orch.host(), question({ askedBy: 'session-X', worktree: MAIN }), 'go')).toBe('orphan')
+  expect(await deliver(orch, question({ askedBy: 'session-X', worktree: MAIN }), 'go')).toBe('orphan')
 })
 
 test('route: fleet master still relays', async () => {
@@ -196,7 +199,7 @@ test('route: fleet master still relays', async () => {
     const w = new World([MAIN, CHILD], MAIN)
     w.marker(MAIN, body)
     const q = question({ askedBy: 'session-X', epic: 'AOS-9', fleetEpic: 'AOS-9', worktree: CHILD })
-    expect(await deliverAnswer(w.host(), q, 'go')).toBe('relay')
+    expect(await deliver(w, q, 'go')).toBe('relay')
     expect(w.submits).toEqual([{ text: 'Q7 answer for epic AOS-9: go — relay it per fleet.md E-relay', asUser: true }])
   }
 })
@@ -251,7 +254,7 @@ test('pickup: own-pane answer not resubmitted', async () => {
   // deliverAnswer's own 'current' branch records too.
   const second = await asked(sub)
   expect(await markAnswered(sub.host(), second, 'Yes')).toBe('ok')
-  expect(await deliverAnswer(sub.host(), (await readQuestion(sub.host(), second))!, 'Yes')).toBe('current')
+  expect(await deliver(sub, (await readQuestion(sub.host(), second))!, 'Yes')).toBe('current')
   expect(await pickUpAnswers(sub.host())).toEqual([])
   expect(sub.submits.map(s => s.text)).toEqual([`Q${q} answer: No`, `Q${second} answer: Yes`])
 
@@ -407,11 +410,11 @@ test('pickup: an answer whose entry left the full record is not sent again', asy
 test('route: a dropped prompt is not delivered', async () => {
   const w = new World([MAIN])
   w.submitResult = { drop: 'not entered' }
-  await expect(deliverAnswer(w.host(), question(), 'yes')).rejects.toThrow('dropped')
+  await expect(deliver(w, question(), 'yes')).rejects.toThrow('dropped')
   // The engine's result for a prompt that entered may carry `drop: undefined`: that is delivered.
   for (const entered of [{ text: 'Q7 answer: yes' }, { text: 'Q7 answer: yes', drop: undefined }, undefined]) {
     w.submitResult = entered
-    expect(await deliverAnswer(w.host(), question(), 'yes')).toBe('current')
+    expect(await deliver(w, question(), 'yes')).toBe('current')
   }
 })
 
@@ -430,7 +433,7 @@ test('route: same worktree, another live asker → asker', async () => {
   const b = a.session(MAIN, 'session-B')
   const q = await asked(b)
   expect(await markAnswered(a.host(), q, 'Ship it now')).toBe('ok')
-  expect(await deliverAnswer(a.host(), (await readQuestion(a.host(), q))!, 'Ship it now')).toBe('asker')
+  expect(await deliver(a, (await readQuestion(a.host(), q))!, 'Ship it now')).toBe('asker')
   expect(a.submits).toEqual([])
   expect(a.sends).toEqual([doorbell(q, 'session-B')])
   expect(a.sends[0]!.text).toBe(DOORBELL(q))
@@ -455,21 +458,21 @@ test('route: the asker is gone → successor, then orphan', async () => {
     w.sessionMarker(CHILD, 'session-S\n')
     w.sendResult = gone
     const q = question({ askedBy: 'session-X', worktree: CHILD })
-    expect(await deliverAnswer(w.host(), q, 'ok')).toBe('successor')
+    expect(await deliver(w, q, 'ok')).toBe('successor')
     expect(w.sends).toEqual([doorbell(7, 'session-X'), { to: { sessionId: 'session-S' }, text: 'ORPHAN Q7 answer: ok' }])
     expect(w.submits).toEqual([])
   }
   // With no successor either, the current session takes it as an orphan.
   const w = new World([MAIN, CHILD], MAIN)
   w.sendResult = goneIs('session-X')
-  expect(await deliverAnswer(w.host(), question({ askedBy: 'session-X', worktree: CHILD }), 'ok')).toBe('orphan')
+  expect(await deliver(w, question({ askedBy: 'session-X', worktree: CHILD }), 'ok')).toBe('orphan')
   expect(w.sends).toEqual([doorbell(7, 'session-X')])
   expect(w.submits).toEqual([{ text: 'ORPHAN Q7 answer: ok', asUser: true }])
 })
 
 test('route: no asker named, no doorbell', async () => {
   const w = new World([MAIN, CHILD], MAIN)
-  expect(await deliverAnswer(w.host(), question({ askedBy: '', worktree: CHILD }), 'ok')).toBe('orphan')
+  expect(await deliver(w, question({ askedBy: '', worktree: CHILD }), 'ok')).toBe('orphan')
   expect(w.sends).toEqual([])
   expect(w.submits).toEqual([{ text: 'ORPHAN Q7 answer: ok', asUser: true }])
 })
@@ -603,7 +606,7 @@ test("route: a relay answer is recorded with the save, so the child's pickup bet
   if (typeof saved === 'string') throw new Error(`not saved: ${saved}`)
   // The child (the asker) picks up before the master's delivery runs: the answer is already recorded.
   expect(await pickUpAnswers(child.host())).toEqual([])
-  expect(await deliverAnswer(master.host(), saved, 'go')).toBe('relay')
+  expect(await deliverAnswer(master.host(), saved.question, 'go', saved.picker)).toBe('relay')
   expect(master.submits).toEqual([{ text: `Q${q} answer for epic AOS-9: go — relay it per fleet.md E-relay`, asUser: true }])
   expect(master.sends).toEqual([])
   expect(await pickUpAnswers(child.host())).toEqual([])
@@ -648,4 +651,18 @@ test('route: a save whose write fails takes its delivered record back', async ()
   expect(await answer(master.host(), q, 'go')).toBe('delivered')
   expect(await pickUpAnswers(child.host())).toEqual([])
   expect(master.submits).toHaveLength(1)
+})
+
+test('route: delivery uses the save\'s own reading of who delivers, so a failing second read never strands the answer', async () => {
+  const { master, child, q, path } = await fleetWorld()
+  // Right after the save writes the answer, this session's root can no longer be read: any later picker read throws.
+  master.afterWrite = async p => {
+    if (p === path) master.root = '/nowhere'
+  }
+  expect(await answer(master.host(), q, 'go')).toBe('delivered')
+  // Delivered exactly once: relayed here, never rung at the child, never picked up there.
+  expect(master.submits).toEqual([{ text: `Q${q} answer for epic AOS-9: go — relay it per fleet.md E-relay`, asUser: true }])
+  expect(master.sends).toEqual([])
+  expect(await pickUpAnswers(child.host())).toEqual([])
+  expect(child.submits).toEqual([])
 })
