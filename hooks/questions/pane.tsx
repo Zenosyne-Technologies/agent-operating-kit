@@ -7,18 +7,18 @@
 // epic question seen here is relay-only: drawn read-only as a gate is, it says
 // `answer it at the fleet master`, and a save of it is refused. A card expands
 // to its context, its options and a free-text answer. `answer` records the
-// person's answer, then delivers it (route.ts). `/marvin-questions` toggles the pane; the list
-// refreshes at session start, at each turn's end, when the pane opens, and
-// every 15 s while it is open or while a question this session asked waits;
-// each refresh, and each delivery that reaches the session (another session's
-// doorbell), starts a pickup of the answers it is due (route.ts). While a
-// question waits or a gate is open a minute's beat redraws the pane and the
-// band, so their ages move on though
-// the list has not changed. Nothing redraws the pane while the person types an
-// answer: a keystroke draws nothing, a poll that finds the same list writes
-// nothing, and the pane leaves the beat while the open card's field holds
-// unsent text, since a draw gives the field its value again (AOS-457). `focusQuestion` is where the band's rows land: the
-// pane opened with that question expanded.
+// person's answer, then delivers it (route.ts). `/marvin-questions` toggles
+// the pane; the list refreshes at session start, at each turn's end, when the
+// pane opens, and every 15 s while it is open or while a question this
+// session asked waits; each refresh, and each delivery that reaches the
+// session (another session's doorbell), starts a pickup of the answers it is
+// due (route.ts). While a question waits or a gate is open a minute's beat
+// redraws the pane and the band, so their ages move on though the list has
+// not changed. Nothing redraws the pane while the person types an answer: a
+// keystroke draws nothing, a poll that finds the same list writes nothing,
+// and the pane leaves the beat while the open card's field holds unsent text,
+// since a draw gives the field its value again (AOS-457). `focusQuestion` is
+// where the band's rows land: the pane opened with that question expanded.
 //
 // Desktop and mobile draw the rich card (a frame in the state's colour, the
 // story as an Svg); the terminal and VS Code draw the same card as text.
@@ -764,11 +764,12 @@ export const registerQuestionsPane = (on: On): void => {
   // A delivery reaching this session (another session's doorbell among them): queued as it came, then a
   // pickup starts, never awaited (a hook that waits on its own submit inside the receiver's turn hangs). The
   // pickup reads only signed files this session is due, so what the delivery says is never trusted for it.
+  // On a failure the delivery goes on unchanged.
   on('session.receive', async ($, e, next) => {
     const queued = await next(e)
     void pickUpAnswers($)
     return queued
-  })
+  }).catch(($, e, next) => next(e))
 
   // `/marvin-questions`, registered in start.ts under this literal name: plain, it toggles the pane; with
   // `widget` after the name it opens the pane asking for the widget seat. Anything else typed there changes

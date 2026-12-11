@@ -6,10 +6,11 @@
 // repo: every listed open card, whichever worktree holds it. A relay-only card
 // (a fleet child's epic question, answered at the fleet master) counts as the
 // gate it is drawn as. Answered and untrusted cards are not counted. A press
-// unfolds it (`▾`): `open pane` beside the words, then one line per question the pane lists, the most pressing first
-// (card.ts `sortCards`): the state's mark, `Q<n>` and the brief, where it came
-// from (issue · agent, when known and when there is room), the story as five
-// dots and the age. A row opens the full pane with that question expanded.
+// unfolds it (`▾`): `open pane` beside the words, then one line per question
+// the pane lists, the most pressing first (card.ts `sortCards`): the state's
+// mark, `Q<n>` and the brief, where it came from (issue · agent, when known
+// and when there is room), the story as five dots and the age. A row opens
+// the full pane with that question expanded.
 // Five rows at most, never more than the band's rows less two, the rest one
 // `+N more — open pane` row. The fold is the person's choice, kept for the
 // session (`questions.bandOpen`). The band is shared with other plugins
@@ -26,17 +27,18 @@
 // beneath shrinks.
 //
 // The engine's band changed shape in Claude Code 2.1.330:
-// - Before 2.1.330 (verified on 2.1.318), the band is one chain: another plugin's
-//   segment arrives in `next(e)` and sits before the header in the same row.
+// - Before 2.1.330 (verified on 2.1.318), the band is one chain: another
+//   plugin's segment arrives in `next(e)` and sits before the header in the
+//   same row.
 // - From 2.1.330, the band is one row per plugin, each asked alone, stacked by
-//   `AbovePromptList`. `next(e)` is then only the engine node, which is dropped, so
-//   marvin's row holds this segment alone. The `AbovePromptList` hook below moves
-//   this plugin's row to the end; marvin-progress's own list hook moves its row
-//   first, and the two compose.
-// On older engines no `AbovePromptList` is raised. So each engine gets the order from one of the two:
-// the one-row chain on 2.1.318, the list hook from 2.1.330.
-// On 2.1.318 `claude plugin validate` warns that the `AbovePromptList` hook never
-// runs: that is expected, not a regression.
+//   `AbovePromptList`. `next(e)` is then only the engine node, which is
+//   dropped, so marvin's row holds this segment alone. The `AbovePromptList`
+//   hook below moves this plugin's row to the end; marvin-progress's own list
+//   hook moves its row first, and the two compose.
+// On older engines no `AbovePromptList` is raised. So each engine gets the
+// order from one of the two: the one-row chain on 2.1.318, the list hook from
+// 2.1.330. On 2.1.318 `claude plugin validate` warns that the `AbovePromptList`
+// hook never runs: that is expected, not a regression.
 import { atom, read, update } from 'claude-code'
 import type { On } from 'claude-code'
 

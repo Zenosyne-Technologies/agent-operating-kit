@@ -569,7 +569,7 @@ test('store: a broken worktree does not hide the rest', async () => {
     if (init?.cwd?.startsWith('/repo/wt-gone')) throw new Error('ENOENT: no such directory')
     return run(argv, init)
   }) as never
-  $.fs.stat = (async (path: string, options?: { resolve?: boolean }) => {
+  $.fs.stat = (async (path: string, options?: Parameters<typeof stat>[1]) => {
     if (path.startsWith('/repo/wt-gone')) throw new Error(`ENOENT: ${path}`)
     return stat(path, options)
   }) as never
