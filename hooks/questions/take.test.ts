@@ -143,11 +143,13 @@ test('take: a worktree whose index git cannot read counts as tracked', async () 
   expect(w.sends).toEqual([])
 })
 
-test('take: a relay-only question is refused even where no child marker is read', async () => {
+test("take: the fleet-epic refusal reads the question's fleet epic, never a marker of its own", async () => {
   const w = new World([MAIN, LANE])
   const q = await stray(w, 'session-A', 'AOS-7')
+  expect(q.fleetEpic).toBeUndefined()
   expect(await mayTake(w.host(), q)).toBe(true)
-  expect(await mayTake(w.host(), { ...q, relayOnly: true })).toBe(`Q${q.q} belongs to epic AOS-7; answer it at the fleet master`)
+  expect(await mayTake(w.host(), { ...q, fleetEpic: 'AOS-7' })).toBe(`Q${q.q} belongs to epic AOS-7; answer it at the fleet master`)
+  expect(await mayTake(w.host(), { ...q, fleetEpic: 'AOS-8' })).toBe(true)
 })
 
 test('take: a gone asker\'s stray in a mode=sub child lane may be taken (sub-sessions have no E-relay)', async () => {

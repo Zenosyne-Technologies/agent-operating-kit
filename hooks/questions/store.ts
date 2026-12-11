@@ -40,6 +40,11 @@ export type Question = Origin & {
   worktree: string
   /** Where the file lives: 'home' (the session's worktree), a path relative to home's top level when inside it, else absolute. */
   location: string
+  /**
+   * The epic of the fleet child whose worktree holds the file (`fleetChildEpic` of that worktree's marker), else
+   * absent. A question whose `epic` is it is a fleet child's epic question: E-relay at the master is its only route.
+   */
+  fleetEpic?: string
   /** A fleet child's epic question seen from a session that is neither that child nor a fleet master: answered at the master. */
   relayOnly: boolean
   trusted: boolean
@@ -231,11 +236,13 @@ export async function everyWorktree($: Host, timeoutMs?: number): Promise<string
 }
 
 /**
- * A worktree in scope. `childEpic` is the epic of a fleet child's marker; `location` is how a row
- * names it (see `locationOf`); `relayEpic`, set only off home and when this session is no fleet
- * master, is the child epic whose questions this session shows but answers only at the master.
+ * A worktree in scope. `childEpic` is the epic of a child's marker (it picks the copy to show);
+ * `location` is how a row names it (see `locationOf`); `fleetEpic` is the marker's `fleetChildEpic`
+ * (a fleet child's, never a mode=sub child's), which every question read there carries; `isRelayOnly`,
+ * set only off home and when this session is no fleet master, makes that epic's questions read-only
+ * here (answered only at the master).
  */
-type Place = { worktree: string; location: string; childEpic?: string; relayEpic?: string }
+type Place = { worktree: string; location: string; childEpic?: string; fleetEpic?: string; isRelayOnly?: true }
 
 /** 'home' for home itself, the path relative to home's top level when inside it, else the normalised absolute path. */
 const locationOf = (home: string, worktree: string): string => {
@@ -264,9 +271,10 @@ async function scope($: Host): Promise<{ root: string; places: Place[] }> {
     const childEpic = marker.role === 'child' ? marker.epic : undefined
     const place: Place = { worktree, location: locationOf(home, worktree) }
     if (childEpic === undefined) return place
+    const fleetEpic = fleetChildEpic(marker)
+    if (fleetEpic === undefined) return { ...place, childEpic }
     // Relay-only: a fleet child's epic (never a mode=sub child's), seen off home by a session that is no master.
-    const relayEpic = i === 0 || isMaster ? undefined : fleetChildEpic(marker)
-    return relayEpic === undefined ? { ...place, childEpic } : { ...place, childEpic, relayEpic }
+    return i === 0 || isMaster ? { ...place, childEpic, fleetEpic } : { ...place, childEpic, fleetEpic, isRelayOnly: true }
   })
   return { root, places }
 }
@@ -439,7 +447,7 @@ const unquote = (raw: string): string | null => {
   return out
 }
 
-type Fields = Omit<Question, 'fp' | 'context' | 'worktree' | 'location' | 'relayOnly' | 'trusted'>
+type Fields = Omit<Question, 'fp' | 'context' | 'worktree' | 'location' | 'fleetEpic' | 'relayOnly' | 'trusted'>
 
 const frontmatter = (f: Fields, fp?: string): string => {
   const lines = [`q: ${f.q}`, `status: ${f.status}`, `brief: ${quote(f.brief)}`, `asked_by: ${quote(f.askedBy)}`]
@@ -578,7 +586,7 @@ async function signed($: Host, f: Fields, context: string): Promise<string> {
   return frontmatter(f, await fingerprint($, frontmatter(f) + context)) + context
 }
 
-/** A question file read in a place: its worktree and location, and relay-only when it carries the place's relay epic. */
+/** A question file read in a place: its worktree, location and fleet epic, and relay-only when it carries that epic where the place is relay-only. */
 async function toQuestion($: Host, text: string, place: Place, n: number): Promise<Question> {
   const p = parse(text)
   const f = p.fields
@@ -596,9 +604,10 @@ async function toQuestion($: Host, text: string, place: Place, n: number): Promi
     context: p.context,
     worktree: place.worktree,
     location: place.location,
-    relayOnly: place.relayEpic !== undefined && f.epic === place.relayEpic,
+    relayOnly: place.isRelayOnly === true && f.epic !== undefined && f.epic === place.fleetEpic,
     trusted,
   }
+  if (place.fleetEpic !== undefined) question.fleetEpic = place.fleetEpic
   if (f.epic !== undefined) question.epic = f.epic
   if (f.issue !== undefined) question.issue = f.issue
   if (f.issueTitle !== undefined) question.issueTitle = f.issueTitle
@@ -766,7 +775,7 @@ export async function markAnswered(
   if (question.status === 'gate') return 'gate'
   if (!question.trusted) return 'untrusted'
   if (secretHit(text) !== null) return 'refused'
-  const { fp: _fp, context, worktree: _w, location: _l, relayOnly: _r, trusted: _t, ...fields } = question
+  const { fp: _fp, context, worktree: _w, location: _l, fleetEpic: _e, relayOnly: _r, trusted: _t, ...fields } = question
   // Signed with the answer: the worktree it belongs to (a copy elsewhere is never picked up) and its exact time.
   const realRoot = at!.real.slice(0, -`/${QUESTIONS_DIR}/Q${q}.md`.length)
   const next = {

@@ -29,7 +29,8 @@ test('route: a master relays an epic child answer to its own session, never to t
   const w = new World([MAIN, CHILD], MAIN)
   w.marker(MAIN, 'role=master\n')
   w.sessionMarker(CHILD, 'session-C\n')
-  const q = question({ askedBy: 'session-X', epic: 'AOS-9', worktree: CHILD })
+  // A fleet child's epic question: its worktree's marker gives it that epic as its fleet epic.
+  const q = question({ askedBy: 'session-X', epic: 'AOS-9', fleetEpic: 'AOS-9', worktree: CHILD })
   expect(await deliverAnswer(w.host(), q, 'go')).toBe('relay')
   expect(w.submits).toEqual([{ text: 'Q7 answer for epic AOS-9: go — relay it per fleet.md E-relay', asUser: true }])
   expect(w.sends).toEqual([])
@@ -194,7 +195,7 @@ test('route: fleet master still relays', async () => {
   for (const body of ['role=master\n', 'role=master\nmode=fleet\n', 'role=master\nmode=Sub\n', 'role=master\nmode = sub\n', 'role=master\n mode=sub\n', 'role=master\nmode=sub \n']) {
     const w = new World([MAIN, CHILD], MAIN)
     w.marker(MAIN, body)
-    const q = question({ askedBy: 'session-X', epic: 'AOS-9', worktree: CHILD })
+    const q = question({ askedBy: 'session-X', epic: 'AOS-9', fleetEpic: 'AOS-9', worktree: CHILD })
     expect(await deliverAnswer(w.host(), q, 'go')).toBe('relay')
     expect(w.submits).toEqual([{ text: 'Q7 answer for epic AOS-9: go — relay it per fleet.md E-relay', asUser: true }])
   }
@@ -567,6 +568,27 @@ test("route: a sub-session answering another live session's question in its own 
     expect(await pickUpAnswers(sub.host())).toEqual([])
     expect(peer.submits).toEqual([])
     expect(sub.submits).toHaveLength(1)
+  }
+})
+
+test("route: a master rings the asker of a question in another worktree that is no fleet child's epic question", async () => {
+  const OTHER = '/repo/other'
+  // Unmarked (an epic question, and one with no epic); a sub-session lane of that epic; a fleet child of another epic.
+  for (const [body, epic] of [[undefined, 'AOS-9'], [undefined, undefined], [SUB_CHILD, 'AOS-9'], ['role=child\nepic=AOS-8\n', 'AOS-9']]) {
+    const master = new World([MAIN, OTHER], MAIN)
+    master.sessionId = 'session-M'
+    master.marker(MAIN, 'role=master\n')
+    if (body !== undefined) master.marker(OTHER, body)
+    const asker = master.session(OTHER, 'session-B')
+    const q = ((await openQuestion(asker.host(), { ...ASK, ...(epic === undefined ? {} : { epic }) }, asker.sessionId)) as { q: number }).q
+    expect(await answer(master.host(), q, 'go')).toBe('asker')
+    expect(master.submits).toEqual([])
+    expect(master.sends).toEqual([doorbell(q, 'session-B')])
+    // Nothing recorded with the save: the asker's own pickup takes it, once.
+    expect(master.storeData.get(await deliveredKey(OTHER))).toBeUndefined()
+    expect(await pickUpAnswers(asker.host())).toEqual([q])
+    expect(await pickUpAnswers(asker.host())).toEqual([])
+    expect(asker.submits).toEqual([{ text: `Q${q} answer: go`, asUser: true }])
   }
 })
 

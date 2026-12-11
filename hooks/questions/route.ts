@@ -15,7 +15,7 @@
 // session on the machine, so no pane's answer, no other route and no reload
 // submits one again. No answer text is sent across sessions for it.
 
-import { currentRoot, EPIC, fleetMarker, gitPath, listQuestionsStrict, norm, readQuestion, worktreeTag, type FleetMarker, type Host, type Question } from './store'
+import { currentRoot, fleetMarker, gitPath, listQuestionsStrict, norm, readQuestion, worktreeTag, type FleetMarker, type Host, type Question } from './store'
 
 /**
  * What a submit resolves to, as far as routing reads it: the engine's
@@ -241,7 +241,7 @@ export async function picker($: Host): Promise<Picker> {
   }
 }
 
-type Routed = Pick<Question, 'askedBy' | 'worktree' | 'epic'>
+type Routed = Pick<Question, 'askedBy' | 'worktree' | 'epic' | 'fleetEpic'>
 
 /**
  * Whether this session's pickup is due a question's answer: its own question in
@@ -251,9 +251,13 @@ type Routed = Pick<Question, 'askedBy' | 'worktree' | 'epic'>
 export const isPickedUpBy = (q: Pick<Question, 'askedBy' | 'worktree'>, p: Picker): boolean =>
   (p.me !== '' && q.askedBy === p.me) || (p.isSub && norm(q.worktree) === norm(p.root))
 
-/** Whether a fleet master relays this answer to its own session (fleet.md E-relay): an epic's question in another worktree. */
+/**
+ * Whether a fleet master relays this answer to its own session (fleet.md E-relay): a fleet child's epic
+ * question (its `epic` is the `fleetEpic` of the worktree that holds it) in another worktree. An epic-tagged
+ * question anywhere else is routed to its asker like any other.
+ */
 export const isRelayFor = (q: Routed, p: Picker): boolean =>
-  p.isFleetMaster && q.epic !== undefined && EPIC.test(q.epic) && norm(q.worktree) !== norm(p.root)
+  p.isFleetMaster && q.epic !== undefined && q.epic === q.fleetEpic && norm(q.worktree) !== norm(p.root)
 
 /**
  * The one rule of who delivers an answer given in this session's pane: true

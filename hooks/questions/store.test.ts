@@ -275,6 +275,8 @@ test('store: open records who asked, when, the epic and the worktree', async () 
     worktree: '/repo/main',
     // Every read says where the file lives (AOS-463); the child's own question is never relay-only here.
     location: 'home',
+    // Its worktree is a fleet child of AOS-288: the question carries that epic as its fleet epic.
+    fleetEpic: 'AOS-288',
     relayOnly: false,
     trusted: true,
   })
