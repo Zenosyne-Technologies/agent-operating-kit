@@ -24,6 +24,8 @@ export class World {
   realPaths = new Map<string, string>()
   worktrees: string[]
   current: string
+  /** The session's root (`$.session.root()`): fixed at launch, unlike `current`, which a shell `cd` moves. */
+  root: string
   gitDirs = new Map<string, string>()
   head: string[] = []
   tracked = new Set<string>()
@@ -36,7 +38,7 @@ export class World {
   /** What `$.prompt.submit` was given, and what `$.session.send` was given. */
   submits: { text: string; asUser?: true }[] = []
   sends: { to: unknown; text: string }[] = []
-  /** What `$.session.send` answers (a function to answer per call); rejects when an Error. */
+  /** What `$.session.send` answers, or a function of the send that answers per call; rejects when an Error. */
   sendResult: unknown = { isDelivered: true }
   /** Makes `$.prompt.submit` reject, as a final delivery failure would. */
   submitFails = false
@@ -44,10 +46,22 @@ export class World {
   submitResult: unknown = { turnId: 't1' }
   /** Runs just before `ln` claims a target: a second writer winning the race. */
   onLink?: (target: string) => void
+  /** Paths whose next write lands corrupted (a disk or a rival writer changed it): each is taken out once used. */
+  corruptWrites = new Set<string>()
+  /** Paths whose reads fail while listed (a worktree removed between a look and a read). */
+  failReads = new Set<string>()
+  /** Paths an `rm` cannot remove while listed (a permission, a busy file). */
+  failRemoves = new Set<string>()
+  /** Paths whose writes through `host()` fail while listed (a full disk, a folder gone). */
+  failWrites = new Set<string>()
+  /** Run by `host()`'s write just before, and just after, a path is written: another session acting at that moment. */
+  beforeWrite?: (path: string) => Promise<void>
+  afterWrite?: (path: string) => Promise<void>
 
   constructor(worktrees: string[] = ['/repo/main'], current?: string) {
     this.worktrees = worktrees
     this.current = current ?? worktrees[0]!
+    this.root = this.current
   }
 
   /**
@@ -100,13 +114,16 @@ export class World {
   }
 
   read(path: string): string {
+    if (this.failReads.has(path)) throw new Error(`EIO: ${path}`)
     const text = this.files.get(path)
     if (text === undefined) throw new Error(`ENOENT: ${path}`)
     return text
   }
 
   write(path: string, text: string): void {
-    this.files.set(path, text)
+    // A corrupted write lands once, with a byte that was not given: the next read differs from what was written.
+    const corrupt = this.corruptWrites.delete(path)
+    this.files.set(path, corrupt ? `${text}corrupted\n` : text)
     this.writes.push(path)
   }
 
@@ -156,7 +173,9 @@ export class World {
   }
 
   rootOf(cwd: string): string | undefined {
-    return this.worktrees.find(w => cwd === w || cwd.startsWith(`${w}/`))
+    return this.worktrees
+      .filter(w => cwd === w || cwd.startsWith(`${w}/`))
+      .sort((a, b) => b.length - a.length)[0]
   }
 
   run(argv: readonly string[], cwd = this.current): Ran {
@@ -195,6 +214,7 @@ export class World {
     }
     if (cmd === 'rm') {
       const path = rest[rest.length - 1]!
+      if (this.failRemoves.has(path)) return failed(`rm: ${path}: Operation not permitted`)
       if (!this.files.has(path)) return rest.includes('-f') ? done() : failed(`rm: ${path}: No such file`)
       this.files.delete(path)
       return done()
@@ -215,6 +235,9 @@ export class World {
     o('store.set', (_, e) => (this.storeData.set(e.key, e.value), { value: undefined }))
     o('session.id', () => ({ value: this.sessionId }))
     o('session.cwd', () => ({ value: this.current }))
+    o('session.root', () => ({ value: this.root }))
+    // An event, not a noun: its hook answers the result itself. The engine spells the plugin's `{ sessionId }` as a string.
+    o('session.send', (_, e) => this.host().session.send({ to: e.to, text: e.text }))
     o('clock.now', () => ({ value: this.now }))
     o('tool.register', (_, e) => (this.registered.push(e), { value: { tool: `mcp__marvin__${e.name}` } }))
   }
@@ -224,7 +247,12 @@ export class World {
     const host = {
       fs: {
         read: async (path: string) => this.read(path),
-        write: async (path: string, text: string) => this.write(path, text),
+        write: async (path: string, text: string) => {
+          await this.beforeWrite?.(path)
+          if (this.failWrites.has(path)) throw new Error(`EIO: ${path}`)
+          this.write(path, text)
+          await this.afterWrite?.(path)
+        },
         list: async (path: string) => this.list(path),
         exists: async (path: string) => this.exists(path),
         stat: async (path: string, options?: { resolve?: boolean }) => this.stat(path, options?.resolve === true),
@@ -236,10 +264,12 @@ export class World {
       },
       session: {
         id: async () => this.sessionId,
+        root: async () => this.root,
         send: async (input: { to: unknown; text: string }) => {
           this.sends.push(input)
-          if (this.sendResult instanceof Error) throw this.sendResult
-          return this.sendResult
+          const result = typeof this.sendResult === 'function' ? (this.sendResult as (i: typeof input) => unknown)(input) : this.sendResult
+          if (result instanceof Error) throw result
+          return result
         },
       },
       prompt: {

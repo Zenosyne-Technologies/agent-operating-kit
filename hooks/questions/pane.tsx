@@ -1,18 +1,24 @@
 // The Questions pane: each question a card that says, without expanding, what
 // is asked, where it came from (issue, step, agent, session), what state it is
 // in and how long it has waited, with the story of a question as one line
-// (card.ts is the model, story.ts the stepper). The most pressing card comes
-// first (grouped by epic for a fleet master); a card expands to its context,
-// its options and a free-text answer. `answer` records the person's answer,
-// then delivers it (route.ts). `/marvin-questions` toggles the pane; the list
-// refreshes at session start, at each turn's end, when the pane opens, and
-// every 15 s while it is open. While a question waits or a gate is open a
-// minute's beat redraws the pane and the band, so their ages move on though
-// the list has not changed. Nothing redraws the pane while the person types an
-// answer: a keystroke draws nothing, a poll that finds the same list writes
-// nothing, and the pane leaves the beat while the open card's field holds
-// unsent text, since a draw gives the field its value again (AOS-457). `focusQuestion` is where the band's rows land: the
-// pane opened with that question expanded.
+// (card.ts is the model, story.ts the stepper). Home's cards come first, the
+// most pressing first (grouped by epic for a fleet master), then the other
+// worktrees' under `Elsewhere`, each saying where it lives. A fleet child's
+// epic question seen here is relay-only: drawn read-only as a gate is, it says
+// `answer it at the fleet master`, and a save of it is refused. A card expands
+// to its context, its options and a free-text answer. `answer` records the
+// person's answer, then delivers it (route.ts). `/marvin-questions` toggles
+// the pane; the list refreshes at session start, at each turn's end, when the
+// pane opens, and every 15 s while it is open or while a question this
+// session asked waits; each refresh, and each delivery that reaches the
+// session (another session's doorbell), starts a pickup of the answers it is
+// due (route.ts). While a question waits or a gate is open a minute's beat
+// redraws the pane and the band, so their ages move on though the list has
+// not changed. Nothing redraws the pane while the person types an answer: a
+// keystroke draws nothing, a poll that finds the same list writes nothing,
+// and the pane leaves the beat while the open card's field holds unsent text,
+// since a draw gives the field its value again (AOS-457). `focusQuestion` is
+// where the band's rows land: the pane opened with that question expanded.
 //
 // Desktop and mobile draw the rich card (a frame in the state's colour, the
 // story as an Svg); the terminal and VS Code draw the same card as text.
@@ -28,16 +34,16 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, Timer } from 'claude-code'
 
 import type { QuestionsExpanded, QuestionsList, QuestionsRow } from '../../types'
-import { age, breadcrumbs, COLOR, isStale, LABEL, sortCards, stateOf, STORY, storyIndex, WEIGHT, type CardState } from './card'
-import { deliverAnswer, pickUpAnswers, recordAnswered, serial, type RouteHost } from './route'
-import { currentRoot, fleetMarker, listQuestionsStrict, markAnswered, readQuestion, type Question } from './store'
+import { age, breadcrumbs, COLOR, isStale, LABEL, labelOf, RELAY_LINE, sortCards, stateOf, STORY, storyIndex, WEIGHT, whereOf, type CardState } from './card'
+import { deliverAnswer, deliversItself, forgetSent, isPickedUpBy, pickUpAnswers, picker, recordSent, serial, type Picker, type RouteHost } from './route'
+import { draftAnswer, fleetMarker, listQuestionsStrict, readQuestion, type Question } from './store'
 import { STORY_SIZE, storySvg } from './story'
 
 export const PANE = 'marvin-questions'
 export const TITLE = 'Questions'
 const POLL_MS = 15_000
 
-const list = atom({ plugin: 'marvin', key: 'questions.list' } as const, { isMaster: false, rows: [] }, { shape: 'list-2' })
+const list = atom({ plugin: 'marvin', key: 'questions.list' } as const, { isMaster: false, rows: [] }, { shape: 'list-3' })
 const expanded = atom({ plugin: 'marvin', key: 'questions.expanded' } as const, null, { shape: 'expanded-1' })
 /**
  * The answer typed into each question's field, by question number. A drawn `Input` value replaces what the person
@@ -105,21 +111,23 @@ async function tickBeat($: $): Promise<void> {
 
 // ── answering ────────────────────────────────────────────────────────────────
 
-export type Answered = 'delivered' | 'sub' | 'gone' | 'gate' | 'untrusted' | 'refused' | 'failed'
+export type Answered = 'delivered' | 'asker' | 'gone' | 'gate' | 'relay' | 'untrusted' | 'refused' | 'failed'
 
 /**
  * Records the answer to Q<q> and delivers it. Re-reads the file first, so a
  * pane drawn before the question was resolved or answered delivers nothing
- * ('gone'); a gate, an untrusted file or a secret leaves the file as it was and
- * delivers nothing; a delivery that fails after the answer was saved is 'failed'.
- * A sub-session's question, answered by its orchestrator, is only saved ('sub'):
- * that sub-session's own mod picks it up and submits it there.
+ * ('gone'); a gate, a relay-only question ('relay': a fleet child's epic
+ * question, answered at the fleet master), an untrusted file or a secret
+ * leaves the file as it was and delivers nothing; a delivery that fails after the answer was saved is 'failed'.
+ * Another live session's question (a sub-session's included) is saved and its
+ * asker's doorbell rung ('asker'): that session's own mod picks it up from the
+ * file and submits it there.
  */
 export async function answer($: RouteHost, q: number, text: string): Promise<Answered> {
-  const saved = await serial(() => save($, q, text))
+  const saved = await saveAnswer($, q, text)
   if (typeof saved === 'string') return saved
   try {
-    return (await deliverAnswer($, saved, text)) === 'sub' ? 'sub' : 'delivered'
+    return (await deliverAnswer($, saved.question, text, saved.picker)) === 'asker' ? 'asker' : 'delivered'
   } catch {
     return 'failed'
   }
@@ -127,9 +135,10 @@ export async function answer($: RouteHost, q: number, text: string): Promise<Ans
 
 const SAID: Record<Answered, (q: number) => string> = {
   delivered: q => `Q${q}: answer sent to Marvin.`,
-  sub: q => `Q${q}: answer saved for its sub-session, which picks it up.`,
+  asker: q => `Q${q}: answer sent to the asking session; its mod delivers it.`,
   gone: q => `Q${q} is already resolved; nothing was sent.`,
   gate: q => `Q${q} is a decision gate: answer in the question prompt.`,
+  relay: q => `Q${q} is read-only here: ${RELAY_LINE}; nothing was sent.`,
   untrusted: q => `Q${q} was not opened here; it is read-only and nothing was sent.`,
   refused: () => 'that answer looks like it contains a secret; it was not saved',
   failed: q => `Q${q}: answer saved but not delivered — tell Marvin \`Q${q} answer: …\` in the prompt`,
@@ -141,7 +150,7 @@ async function send($: $, q: number, text: string): Promise<void> {
   let said: { q: number; text: string; tone: 'ok' | 'warn' }
   try {
     const out = await answer($, q, text)
-    said = { q, text: SAID[out](q), tone: out === 'delivered' || out === 'sub' ? 'ok' : 'warn' }
+    said = { q, text: SAID[out](q), tone: out === 'delivered' || out === 'asker' ? 'ok' : 'warn' }
     // A refused draft holds what looked like a secret: it is not kept on screen either.
     drafts.delete(q)
   } catch {
@@ -152,44 +161,70 @@ async function send($: $, q: number, text: string): Promise<void> {
 }
 
 /**
- * The save of an answer, run under route.ts `serial`: re-reads Q<q>, records the
- * answer, and for a question of this worktree records it as delivered with the
- * save, so no pickup in this session (route.ts `pickUpAnswers`) sends it again.
- * An orchestrator answering a sub-session's question only saves it: the
- * sub-session's own mod picks it up from the file.
+ * The save of an answer, as one route.ts `serial` step: re-reads Q<q>, refuses
+ * a relay-only one ('relay', writing nothing: the card is read-only, and this
+ * holds when a save comes past it, or the card was drawn before the question
+ * became relay-only), and records the answer. When this session delivers it
+ * itself (route.ts `deliversItself`: its own question, its worktree's in a
+ * sub-session, or a fleet master's relay) the answer is recorded as delivered
+ * first, from its signed fingerprint, and only then written (taken back if the
+ * write fails), all in that one step: no pickup in any session finds it written
+ * and not recorded. Never merely because the file is in this worktree: the
+ * record is shared by every session, and another asker in the same folder picks
+ * its answer up from it. `answer` runs it, then `deliverAnswer` with the same
+ * reading of this session (`picker`, null when it could not be read), so the
+ * save and the delivery always decide by one read.
  */
-async function save($: RouteHost, q: number, text: string): Promise<Question | 'gone' | 'gate' | 'untrusted' | 'refused'> {
-  const current = await readQuestion($, q)
-  if (current === null || current.status === 'answered') return 'gone'
-  const marked = await markAnswered($, q, text)
-  if (marked !== 'ok') return marked
-  if (current.worktree === (await currentRoot($).catch(() => undefined))) await recordAnswered($, q)
-  return current
+export function saveAnswer(
+  $: RouteHost,
+  q: number,
+  text: string,
+): Promise<{ question: Question; picker: Picker | null } | 'gone' | 'gate' | 'relay' | 'untrusted' | 'refused'> {
+  return serial(async () => {
+    const current = await readQuestion($, q)
+    if (current === null || current.status === 'answered') return 'gone'
+    if (current.relayOnly) return 'relay'
+    const draft = await draftAnswer($, q, text)
+    if (typeof draft === 'string') return draft
+    const me = await picker($).catch(() => null)
+    const isRecorded = me !== null && deliversItself(current, me)
+    if (isRecorded) await recordSent($, draft.worktree, q, draft.fp, draft.answeredMs)
+    try {
+      await draft.write()
+    } catch (error) {
+      if (isRecorded) await forgetSent($, draft.worktree, q, draft.fp).catch(() => undefined)
+      throw error
+    }
+    return { question: current, picker: me }
+  })
 }
 
 // ── the list ─────────────────────────────────────────────────────────────────
 
 /**
  * Re-reads the questions into the list atom; a failure keeps the last list and
- * never throws. In a sub-session (`role=child` + `mode=sub`) it also starts a
- * pickup of the answers the orchestrator's pane saved here (each sent once), so
- * every refresh, at session start, at a turn's end and on either poll, picks
- * them up. The pickup is never awaited: a submit settles only when its prompt
- * enters, and a session.start or turn.complete hook that waited on it could hang.
+ * never throws. In every session it also starts a pickup of the answers this
+ * session is due (route.ts `pickUpAnswers`: its own questions in any worktree,
+ * and in a sub-session its worktree's; each sent once), so every refresh, at
+ * session start, at a turn's end, on either poll and on a doorbell's arrival,
+ * picks them up. The pickup is never awaited: a submit settles only when its
+ * prompt enters, and a session.start or turn.complete hook that waited on it could hang.
  */
 export async function refresh($: $): Promise<void> {
   try {
+    void pickUpAnswers($)
     // Both throw when the listing fails (no work tree, the worktree list, the store), so the last list stays.
-    const marker = await fleetMarker($)
-    const isSub = marker.role === 'child' && marker.mode === 'sub'
-    if (isSub) void pickUpAnswers($)
-    const isMaster = marker.role === 'master'
-    const rows: QuestionsRow[] = (await listQuestionsStrict($)).map(r => ({
+    const me = await picker($)
+    const isMaster = (await fleetMarker($, me.root)).role === 'master'
+    const found = await listQuestionsStrict($)
+    const rows: QuestionsRow[] = found.map(r => ({
       q: r.q,
       brief: r.brief,
       status: r.status,
       ...(r.epic === undefined ? {} : { epic: r.epic }),
       trusted: r.trusted,
+      location: r.location,
+      ...(r.relayOnly ? { relayOnly: true as const } : {}),
       opened: r.opened,
       ...(r.issue === undefined ? {} : { issue: r.issue }),
       ...(r.issueTitle === undefined ? {} : { issueTitle: r.issueTitle }),
@@ -204,7 +239,8 @@ export async function refresh($: $): Promise<void> {
     const last = await read($, list)
     if (JSON.stringify(last) !== JSON.stringify(next)) await update($, list, () => next)
     syncBeat($, rows)
-    syncPickup($, isSub && rows.some(r => stateOf(r) === 'waiting'))
+    // Polled while an answer this session is due may still come: one of its own questions, anywhere, waits.
+    syncPickup($, found.some(r => r.trusted && r.status === 'open' && isPickedUpBy(r, me)))
     // The expanded detail follows its row: gone, it closes; answered or re-trusted, it shows so (no stale options).
     const open = await read($, expanded)
     const row = open === null ? undefined : rows.find(r => r.q === open.q)
@@ -290,9 +326,12 @@ let poll: Timer | undefined
 let picking: Timer | undefined
 
 /**
- * Keeps a sub-session's pickup poll running exactly while one of its questions
- * waits: every POLL_MS a refresh, which starts a pickup of what the
- * orchestrator's pane saved here (route.ts `pickUpAnswers`). No text is sent to wake it.
+ * Keeps a session's pickup poll running exactly while a question it is due the
+ * answer of waits (its own, in any worktree; in a sub-session, its worktree's),
+ * whether the pane is open or not: every POLL_MS a refresh, which starts a
+ * pickup of what another session's pane saved (route.ts `pickUpAnswers`). The
+ * doorbell's arrival starts one at once; this poll is what remains when the
+ * engine has no such event or the doorbell was not delivered.
  */
 function syncPickup($: $, isWanted: boolean): void {
   if (!isWanted) {
@@ -418,16 +457,31 @@ const storyText = (at: number): { before: string; now: string; after: string } =
     .join(''),
 })
 
-/** The groups in the order they came (a fleet master: one per epic, `other` last), the cards of each sorted. */
+/** The heading of the other worktrees' cards. */
+const ELSEWHERE = 'Elsewhere'
+
+/**
+ * The groups in the order they came, the cards of each sorted. Home's cards
+ * first, under no heading (a fleet master: one group per epic, then `other`;
+ * an epic's questions group under it wherever they live, as a child asks in its
+ * own worktree); then the other worktrees' cards under `Elsewhere`.
+ */
 const groupsOf = (value: QuestionsList, now: number): { head: string | null; rows: QuestionsRow[] }[] => {
-  if (!value.isMaster) return value.rows.length === 0 ? [] : [{ head: null, rows: sortCards(value.rows, now) }]
-  const groups = new Map<string, QuestionsRow[]>()
-  for (const r of value.rows.filter(r => r.epic !== undefined)) groups.set(r.epic!, [...(groups.get(r.epic!) ?? []), r])
-  const other = value.rows.filter(r => r.epic === undefined)
-  return [...[...groups].map(([head, rows]) => ({ head, rows })), ...(other.length > 0 ? [{ head: 'other', rows: other }] : [])].map(g => ({
-    head: g.head,
-    rows: sortCards(g.rows, now),
-  }))
+  const isHere = (r: QuestionsRow) => whereOf(r) === null || (value.isMaster && r.epic !== undefined)
+  const here = value.rows.filter(isHere)
+  const away = value.rows.filter(r => !isHere(r))
+  const groups: { head: string | null; rows: QuestionsRow[] }[] = []
+  if (!value.isMaster) {
+    if (here.length > 0) groups.push({ head: null, rows: here })
+  } else {
+    const epics = new Map<string, QuestionsRow[]>()
+    for (const r of here.filter(r => r.epic !== undefined)) epics.set(r.epic!, [...(epics.get(r.epic!) ?? []), r])
+    groups.push(...[...epics].map(([head, rows]) => ({ head, rows })))
+    const other = here.filter(r => r.epic === undefined)
+    if (other.length > 0) groups.push({ head: 'other', rows: other })
+  }
+  if (away.length > 0) groups.push({ head: ELSEWHERE, rows: away })
+  return groups.map(g => ({ head: g.head, rows: sortCards(g.rows, now) }))
 }
 
 export const registerQuestionsPane = (on: On): void => {
@@ -572,10 +626,11 @@ export const registerQuestionsPane = (on: On): void => {
       )
     }
 
-    const story = (state: CardState) => {
+    const story = (r: QuestionsRow) => {
+      const state = stateOf(r)
       const at = storyIndex(state)
       if (Svg !== undefined) {
-        const drawn = storySvg(at, COLOR[state], `Step ${at + 1} of ${STORY.length}: ${STORY[at]} — ${LABEL[state]}`)
+        const drawn = storySvg(at, COLOR[state], `Step ${at + 1} of ${STORY.length}: ${STORY[at]} — ${labelOf(r)}`)
         return <Svg source={drawn.source} alt={drawn.alt} width={storyWidth} height={storyHeight} />
       }
       const told = storyText(at)
@@ -590,8 +645,9 @@ export const registerQuestionsPane = (on: On): void => {
       )
     }
 
-    const detail = (d: QuestionsExpanded) => {
-      const canAnswer = d.trusted && d.status === 'open'
+    // A relay-only question is read-only here, as a gate is: no options and no field (its save is refused too).
+    const detail = (d: QuestionsExpanded, r: QuestionsRow) => {
+      const canAnswer = d.trusted && d.status === 'open' && r.relayOnly !== true
       const text = drafts.get(d.q) ?? ''
       return (
         <Box flexDirection="column" marginTop="sm" paddingLeft={isRich ? 0 : 2}>
@@ -625,8 +681,9 @@ export const registerQuestionsPane = (on: On): void => {
       const state = stateOf(r)
       const color = COLOR[state]
       const isDim = DIMMED[state]
-      const label = `${GLYPH[state]} ${LABEL[state]}`
+      const label = `${GLYPH[state]} ${labelOf(r)}`
       const crumbs = breadcrumbs(r)
+      const where = whereOf(r)
       // Only a file written here, and only an https address, is ever a link: a hand-edited file may carry any.
       const isLinked = r.trusted && Boolean(r.issue) && typeof r.issueUrl === 'string' && r.issueUrl.startsWith('https://')
       // The frame's padding is a step name: each rich surface sizes it on its own spacing scale.
@@ -665,8 +722,13 @@ export const registerQuestionsPane = (on: On): void => {
               {r.sessionTitle}
             </Text>
           )}
-          {story(state)}
-          {open?.q === r.q && detail(open)}
+          {where !== null && (
+            <Text dimColor wrap="truncate-end">
+              {where}
+            </Text>
+          )}
+          {story(r)}
+          {open?.q === r.q && detail(open, r)}
         </Box>
       )
     }
@@ -698,6 +760,16 @@ export const registerQuestionsPane = (on: On): void => {
     await refresh($)
     return next(e)
   })
+
+  // A delivery reaching this session (another session's doorbell among them): queued as it came, then a
+  // pickup starts, never awaited (a hook that waits on its own submit inside the receiver's turn hangs). The
+  // pickup reads only signed files this session is due, so what the delivery says is never trusted for it.
+  // On a failure the delivery goes on unchanged.
+  on('session.receive', async ($, e, next) => {
+    const queued = await next(e)
+    void pickUpAnswers($)
+    return queued
+  }).catch(($, e, next) => next(e))
 
   // `/marvin-questions`, registered in start.ts under this literal name: plain, it toggles the pane; with
   // `widget` after the name it opens the pane asking for the widget seat. Anything else typed there changes

@@ -38,6 +38,15 @@ export type Question = Origin & {
   fp: string
   context: string
   worktree: string
+  /** Where the file lives: 'home' (the session's worktree), a path relative to home's top level when inside it, else absolute. */
+  location: string
+  /**
+   * The epic of the fleet child whose worktree holds the file (`fleetChildEpic` of that worktree's marker), else
+   * absent. A question whose `epic` is it is a fleet child's epic question: E-relay at the master is its only route.
+   */
+  fleetEpic?: string
+  /** A fleet child's epic question seen from a session that is neither that child nor a fleet master: answered at the master. */
+  relayOnly: boolean
   trusted: boolean
 }
 
@@ -130,7 +139,8 @@ export const secretHit = (text: string): string | null => SECRETS.find(([, , re]
 // ── git and the worktrees ────────────────────────────────────────────────────
 
 const isAbsolute = (p: string) => p.startsWith('/') || p.startsWith('\\\\') || /^[A-Za-z]:[\\/]/.test(p)
-const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
+/** The one path normaliser every comparison of worktree paths goes through: forward slashes, no trailing slash. */
+export const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
 
 /** A question number from a name match: a safe integer from 1 to MAX_Q, else null. */
 const numberIn = (m: RegExpExecArray | null): number | null => {
@@ -144,9 +154,11 @@ function git($: Host, args: string[], cwd?: string, timeoutMs?: number) {
 }
 
 export async function currentRoot($: Host, timeoutMs?: number): Promise<string> {
-  const r = await git($, ['rev-parse', '--show-toplevel'], undefined, timeoutMs)
+  // Anchored to the session's root, never the shell's cwd: a `cd` must not move the questions folder.
+  const from = norm(await $.session.root())
+  const r = await git($, ['rev-parse', '--show-toplevel'], from, timeoutMs)
   const root = r.stdout.trim()
-  if (r.exitCode !== 0 || root === '') throw new Error('not inside a git work tree')
+  if (r.exitCode !== 0 || root === '') throw new Error(`not inside a git work tree: ${from}`)
   return root
 }
 
@@ -198,6 +210,13 @@ export async function fleetRole($: Host): Promise<'master' | 'child' | ''> {
   return (await fleet($, await currentRoot($))).role
 }
 
+/**
+ * The one rule for a fleet child's epic: the epic a `role=child` marker carries in a FLEET
+ * (`mode=fleet`), else undefined. A question carrying it is a fleet child's epic question,
+ * answered only by E-relay at the master; a `mode=sub` child has none (sub-sessions have no E-relay).
+ */
+export const fleetChildEpic = (m: FleetMarker): string | undefined => (m.role === 'child' && m.mode === 'fleet' ? m.epic : undefined)
+
 /** Every worktree of the repository (`git worktree list --porcelain`), bare ones left out. */
 async function allWorktrees($: Host, root: string, timeoutMs?: number): Promise<string[]> {
   const r = await git($, ['worktree', 'list', '--porcelain'], root, timeoutMs)
@@ -216,23 +235,47 @@ export async function everyWorktree($: Host, timeoutMs?: number): Promise<string
   return allWorktrees($, await currentRoot($, timeoutMs), timeoutMs)
 }
 
-/** A worktree in scope; `childEpic` is the epic of a fleet child's marker. */
-type Place = { worktree: string; childEpic?: string }
+/**
+ * A worktree in scope. `childEpic` is the epic of a child's marker (it picks the copy to show);
+ * `location` is how a row names it (see `locationOf`); `fleetEpic` is the marker's `fleetChildEpic`
+ * (a fleet child's, never a mode=sub child's), which every question read there carries; `isRelayOnly`,
+ * set only off home and when this session is no fleet master, makes that epic's questions read-only
+ * here (answered only at the master).
+ */
+type Place = { worktree: string; location: string; childEpic?: string; fleetEpic?: string; isRelayOnly?: true }
+
+/** 'home' for home itself, the path relative to home's top level when inside it, else the normalised absolute path. */
+const locationOf = (home: string, worktree: string): string => {
+  const at = norm(worktree)
+  if (at === home) return 'home'
+  return at.startsWith(`${home}/`) ? at.slice(home.length + 1) : at
+}
+
+const homePlace = (root: string): Place => ({ worktree: root, location: 'home' })
 
 /**
- * The worktrees whose questions this session lists and reads, the current one
- * first: only it, or for a fleet master also every worktree whose marker says
- * `role=child` (never an agent's scratch worktree or another unmarked one).
+ * The worktrees whose questions this session lists and reads: home (the
+ * session root's worktree) first, then every other non-bare worktree of the
+ * repository. Each marker is read once here; one that cannot be read counts as
+ * none, so a removed or broken worktree never fails the listing.
  */
 async function scope($: Host): Promise<{ root: string; places: Place[] }> {
   const root = await currentRoot($)
-  if ((await fleet($, root)).role !== 'master') return { root, places: [{ worktree: root }] }
-  const places: Place[] = [{ worktree: root }]
-  for (const worktree of await allWorktrees($, root)) {
-    if (worktree === root) continue
-    const marker = await fleet($, worktree)
-    if (marker.role === 'child') places.push(marker.epic === undefined ? { worktree } : { worktree, childEpic: marker.epic })
-  }
+  const home = norm(root)
+  const none: FleetMarker = { role: '', mode: 'fleet' }
+  const others = (await allWorktrees($, root)).filter(w => norm(w) !== home)
+  const [own, ...markers] = await Promise.all([root, ...others].map(w => fleet($, w).catch(() => none)))
+  const isMaster = own!.role === 'master'
+  const places: Place[] = [root, ...others].map((worktree, i) => {
+    const marker = i === 0 ? own! : markers[i - 1]!
+    const childEpic = marker.role === 'child' ? marker.epic : undefined
+    const place: Place = { worktree, location: locationOf(home, worktree) }
+    if (childEpic === undefined) return place
+    const fleetEpic = fleetChildEpic(marker)
+    if (fleetEpic === undefined) return { ...place, childEpic }
+    // Relay-only: a fleet child's epic (never a mode=sub child's), seen off home by a session that is no master.
+    return i === 0 || isMaster ? { ...place, childEpic, fleetEpic } : { ...place, childEpic, fleetEpic, isRelayOnly: true }
+  })
   return { root, places }
 }
 
@@ -317,18 +360,19 @@ async function nextNumber($: Host, root: string, claims: string): Promise<number
   return Math.max(0, ...seen) + 1
 }
 
-type Located = { worktree: string; path: string; real: string }
+type Located = { worktree: string; place: Place; path: string; real: string }
 
 /** Where Q<q> is among the places, a plain file in a safe folder; of several copies, the preferred one. */
 async function locateIn($: Host, q: number, places: Place[], root: string): Promise<Located | null> {
   if (!Number.isSafeInteger(q) || q < 1 || q > MAX_Q) return null
   const copies: (Located & { epic?: string | undefined })[] = []
-  for (const { worktree } of places) {
+  for (const place of places) {
+    const { worktree } = place
     const safe = await safeFolder($, worktree)
     if (safe === null) continue
     const path = `${safe.dir}/Q${q}.md`
     const stat = await $.fs.stat(path).catch(() => undefined)
-    if (stat !== undefined && stat.kind === 'file' && !stat.isLink) copies.push({ worktree, path, real: `${safe.real}/Q${q}.md` })
+    if (stat !== undefined && stat.kind === 'file' && !stat.isLink) copies.push({ worktree, place, path, real: `${safe.real}/Q${q}.md` })
   }
   if (copies.length <= 1) return copies[0] ?? null
   for (const c of copies) {
@@ -403,7 +447,7 @@ const unquote = (raw: string): string | null => {
   return out
 }
 
-type Fields = Omit<Question, 'fp' | 'context' | 'worktree' | 'trusted'>
+type Fields = Omit<Question, 'fp' | 'context' | 'worktree' | 'location' | 'fleetEpic' | 'relayOnly' | 'trusted'>
 
 const frontmatter = (f: Fields, fp?: string): string => {
   const lines = [`q: ${f.q}`, `status: ${f.status}`, `brief: ${quote(f.brief)}`, `asked_by: ${quote(f.askedBy)}`]
@@ -542,7 +586,8 @@ async function signed($: Host, f: Fields, context: string): Promise<string> {
   return frontmatter(f, await fingerprint($, frontmatter(f) + context)) + context
 }
 
-async function toQuestion($: Host, text: string, worktree: string, n: number): Promise<Question> {
+/** A question file read in a place: its worktree, location and fleet epic, and relay-only when it carries that epic where the place is relay-only. */
+async function toQuestion($: Host, text: string, place: Place, n: number): Promise<Question> {
   const p = parse(text)
   const f = p.fields
   const trusted =
@@ -557,9 +602,12 @@ async function toQuestion($: Host, text: string, worktree: string, n: number): P
     suggested: f.suggested ?? 0,
     fp: p.fp,
     context: p.context,
-    worktree,
+    worktree: place.worktree,
+    location: place.location,
+    relayOnly: place.isRelayOnly === true && f.epic !== undefined && f.epic === place.fleetEpic,
     trusted,
   }
+  if (place.fleetEpic !== undefined) question.fleetEpic = place.fleetEpic
   if (f.epic !== undefined) question.epic = f.epic
   if (f.issue !== undefined) question.issue = f.issue
   if (f.issueTitle !== undefined) question.issueTitle = f.issueTitle
@@ -592,18 +640,19 @@ async function minute($: Host): Promise<string> {
 // ── the store's operations ───────────────────────────────────────────────────
 
 /**
- * Every question in the role-scoped worktrees, oldest (lowest number) first.
- * Throws when the listing itself fails (no git work tree, the worktree list,
- * the fingerprint key in the store), so a caller can keep what it had. A file
- * that cannot be read is left out; one that does not parse lists as untrusted.
+ * Every question in every worktree of the repository (home first), oldest
+ * (lowest number) first, each with its location. Throws when the listing
+ * itself fails (no git work tree, the worktree list, the fingerprint key in the
+ * store), so a caller can keep what it had. A worktree or file that cannot be
+ * read is left out; a file that does not parse lists as untrusted.
  */
 export async function listQuestionsStrict($: Host): Promise<Question[]> {
   const { root, places } = await scope($)
   const copies = new Map<number, Question[]>()
-  for (const { worktree } of places) {
-    for (const n of await numbersIn($, worktree)) {
-      const text = await $.fs.read(fileOf(worktree, n)).catch(() => undefined)
-      if (typeof text === 'string') copies.set(n, [...(copies.get(n) ?? []), await toQuestion($, text, worktree, n)])
+  for (const place of places) {
+    for (const n of await numbersIn($, place.worktree)) {
+      const text = await $.fs.read(fileOf(place.worktree, n)).catch(() => undefined)
+      if (typeof text === 'string') copies.set(n, [...(copies.get(n) ?? []), await toQuestion($, text, place, n)])
     }
   }
   return [...copies.values()].map(all => preferred(all, places, root)).sort((a, b) => a.q - b.q)
@@ -618,18 +667,18 @@ export async function listQuestions($: Host): Promise<Question[]> {
   }
 }
 
-/** The question file's whole text and whether its fingerprint holds, or null when no role-scoped worktree holds it. */
+/** The question file's whole text and whether its fingerprint holds, or null when no worktree of the repository holds it. */
 export async function readQuestionFile($: Host, q: number): Promise<{ text: string; trusted: boolean } | null> {
   const at = await locate($, q)
   const text = at === null ? undefined : await $.fs.read(at.path).catch(() => undefined)
   if (typeof text !== 'string') return null
-  return { text, trusted: (await toQuestion($, text, at!.worktree, q)).trusted }
+  return { text, trusted: (await toQuestion($, text, at!.place, q)).trusted }
 }
 
 export async function readQuestion($: Host, q: number): Promise<Question | null> {
   const at = await locate($, q)
   const text = at === null ? undefined : await $.fs.read(at.path).catch(() => undefined)
-  return typeof text === 'string' ? toQuestion($, text, at!.worktree, q) : null
+  return typeof text === 'string' ? toQuestion($, text, at!.place, q) : null
 }
 
 /**
@@ -710,23 +759,23 @@ export async function openQuestion($: Host, input: OpenInput, askedBy: string): 
   throw new Error(`no free question number after ${CLAIM_TRIES} tries`)
 }
 
+/** An answer signed and ready to write: its fingerprint, its time (`answered_ms`), the worktree its file is in, and the write itself. */
+export type AnswerDraft = { fp: string; answeredMs: number; worktree: string; write: () => Promise<void> }
+
 /**
- * Records the person's answer and re-signs. A gate or an unsigned file is left
- * untouched, and so is every file when the answer holds a secret ('refused').
+ * `markAnswered` but for the write: the answered file's signed text, with the
+ * same refusals, so a caller can record the answer (its fp and time) before the
+ * file holds it. Nothing is written until `write` runs.
  */
-export async function markAnswered(
-  $: Host,
-  q: number,
-  text: string,
-): Promise<'ok' | 'gone' | 'gate' | 'untrusted' | 'refused'> {
+export async function draftAnswer($: Host, q: number, text: string): Promise<AnswerDraft | 'gone' | 'gate' | 'untrusted' | 'refused'> {
   const at = await locate($, q)
   const raw = at === null ? undefined : await $.fs.read(at.path).catch(() => undefined)
   if (typeof raw !== 'string') return 'gone'
-  const question = await toQuestion($, raw, at!.worktree, q)
+  const question = await toQuestion($, raw, at!.place, q)
   if (question.status === 'gate') return 'gate'
   if (!question.trusted) return 'untrusted'
   if (secretHit(text) !== null) return 'refused'
-  const { fp: _fp, context, worktree: _w, trusted: _t, ...fields } = question
+  const { fp: _fp, context, worktree: _w, location: _l, fleetEpic: _e, relayOnly: _r, trusted: _t, ...fields } = question
   // Signed with the answer: the worktree it belongs to (a copy elsewhere is never picked up) and its exact time.
   const realRoot = at!.real.slice(0, -`/${QUESTIONS_DIR}/Q${q}.md`.length)
   const next = {
@@ -737,29 +786,153 @@ export async function markAnswered(
     answeredIn: await tagOf(realRoot),
     answeredMs: await $.clock.now(),
   }
-  await $.fs.write(at!.path, await signed($, next, context))
+  const fp = await fingerprint($, frontmatter(next) + context)
+  const body = frontmatter(next, fp) + context
+  return { fp, answeredMs: next.answeredMs, worktree: at!.worktree, write: () => $.fs.write(at!.path, body) }
+}
+
+/**
+ * Records the person's answer and re-signs. A gate or an unsigned file is left
+ * untouched, and so is every file when the answer holds a secret ('refused').
+ */
+export async function markAnswered($: Host, q: number, text: string): Promise<'ok' | 'gone' | 'gate' | 'untrusted' | 'refused'> {
+  const draft = await draftAnswer($, q, text)
+  if (typeof draft === 'string') return draft
+  await draft.write()
+  return 'ok'
+}
+
+/** Throws unless the file is still a plain file (no link) whose real path is `real`. */
+async function assertPlain($: Host, q: number, path: string, real: string): Promise<void> {
+  const stat = await $.fs.stat(path, { resolve: true }).catch(() => undefined)
+  if (stat === undefined || stat.isLink || stat.kind !== 'file' || norm(stat.realPath ?? '') !== real) {
+    throw new Error(`Q${q}.md is not a plain file inside the worktree; nothing was removed`)
+  }
+}
+
+/**
+ * Whether Q<q>'s file is tracked in a worktree's index: a READ (`git ls-files
+ * --error-unmatch`, run there), never a write to that index. true or false as
+ * git says; null when git could not tell (not a work tree, git failed).
+ */
+export async function trackedIn($: Host, worktree: string, q: number): Promise<boolean | null> {
+  const r = await git($, ['ls-files', '--error-unmatch', '--', `${QUESTIONS_DIR}/Q${q}.md`], worktree).catch(() => null)
+  return r === null ? null : r.exitCode === 0 ? true : r.exitCode === 1 ? false : null
+}
+
+/**
+ * Removes Q<q>'s file from a worktree, home or not, with a plain `rm`: never
+ * `git rm`, so another worktree's index, where a lane may be mid-commit, is
+ * never touched. It must be a plain file where that worktree's safe folder
+ * really is, and untracked there; otherwise it throws and removes nothing.
+ * 'gone' when there is no such file.
+ */
+export async function removeUntracked($: Host, q: number, worktree: string): Promise<'ok' | 'gone'> {
+  const safe = await safeFolder($, worktree)
+  if (safe === null) throw new Error(`${QUESTIONS_DIR} in ${worktree} is a link or lies outside it; nothing was removed`)
+  const path = `${safe.dir}/Q${q}.md`
+  if ((await $.fs.stat(path).catch(() => undefined)) === undefined) return 'gone'
+  await assertPlain($, q, path, `${safe.real}/Q${q}.md`)
+  const tracked = await trackedIn($, worktree, q)
+  if (tracked !== false) {
+    throw new Error(`Q${q}.md is ${tracked === true ? 'tracked' : 'perhaps tracked (git could not tell)'} in ${worktree}; nothing was removed`)
+  }
+  const r = await $.process.run(['rm', '--', path])
+  if (r.exitCode !== 0) throw new Error(`could not remove ${path}: ${r.stderr.trim()}`)
   return 'ok'
 }
 
 /**
- * Deletes a resolved question in the CURRENT worktree only: a tracked file as a
- * staged `git rm` that rides the next commit (`-f`, since an answer written
- * after `git add` leaves the index differing from both HEAD and the file), an
- * untracked one with `rm`. The file must still be a plain file where its folder
- * really is. 'elsewhere' when only another worktree in scope holds it: a fleet
- * master never removes a file from a child's index.
+ * Why Q<n> cannot be adopted whoever asks, else null: home already holds a
+ * copy (whichever copy `locate` prefers), it is answered (its answer is bound
+ * to its worktree), or it is a gate (the host's). `adoptQuestion`'s own guard;
+ * the adopt tool asks it before `mayTake`, so a refused adopt rings nobody.
  */
-export async function resolveQuestion($: Host, q: number): Promise<'ok' | 'gone' | 'elsewhere'> {
-  const root = await currentRoot($)
-  const at = await locateIn($, q, [{ worktree: root }], root)
-  if (at === null) return (await locate($, q)) === null ? 'gone' : 'elsewhere'
-  const stat = await $.fs.stat(at.path, { resolve: true }).catch(() => undefined)
-  if (stat === undefined || stat.isLink || stat.kind !== 'file' || norm(stat.realPath ?? '') !== at.real) {
-    throw new Error(`Q${q}.md is not a plain file inside the worktree; nothing was removed`)
+export async function adoptBlocker($: Host, question: Pick<Question, 'q' | 'status' | 'location'>): Promise<string | null> {
+  const n = `Q${question.q}`
+  if (await $.fs.exists(fileOf(await currentRoot($), question.q))) return `${n} is already in home`
+  if (question.status === 'answered') {
+    return `${n} is answered: its answer belongs to ${question.location}, so act on it and resolve it in place (questions_resolve)`
   }
+  if (question.status === 'gate') return `${n} is a gate: answer it in the host's question tool`
+  return null
+}
+
+/**
+ * Moves Q<q> from another worktree into home, byte for byte. Refused unless it
+ * is found in another worktree only, `open` (an answered one's answer is bound
+ * to its worktree; a gate is the host's), and home's folder is safe; a question
+ * no worktree holds (its worktree removed, say) is gone, never a throw. The copy
+ * must read back as written, and as trusted when the original was; otherwise the
+ * copy is deleted and the original stays. Then the original goes by
+ * `removeUntracked`; if it cannot, the copy is taken back (a refusal says when
+ * the copy could not be removed and is left in home). An untrusted file is
+ * adopted untrusted: trust is recomputed on read, never granted by the move.
+ * Who may adopt (take.ts `mayTake`) is the caller's check.
+ */
+export async function adoptQuestion($: Host, q: number): Promise<{ adopted: string } | { refused: string }> {
+  const gone = { refused: `Q${q} is gone` }
+  const root = await currentRoot($)
+  const home = fileOf(root, q)
+  const at = await locate($, q)
+  if (at === null) return gone
+  const text = await $.fs.read(at.path).catch(() => undefined)
+  if (typeof text !== 'string') return gone
+  const original = await toQuestion($, text, at.place, q)
+  const blocked = await adoptBlocker($, original)
+  if (blocked !== null) return { refused: blocked }
+  if ((await safeFolder($, root)) === null) return { refused: `${QUESTIONS_DIR} is a link or lies outside this worktree; nothing was moved` }
+
+  // true only when the copy is really gone again: a failed rm says so, never that it was taken back.
+  const takeBack = async () => (await $.process.run(['rm', '--', home]).catch(() => undefined))?.exitCode === 0
+  await $.fs.write(home, text)
+  const copy = await $.fs.read(home).catch(() => undefined)
+  const copied = typeof copy === 'string' ? await toQuestion($, copy, homePlace(root), q) : null
+  if (copied === null || copy !== text || (original.trusted && !copied.trusted)) {
+    const where = at.place.location
+    return (await takeBack())
+      ? { refused: `the copy of Q${q} did not read back as written; it was removed and the original stays in ${where}` }
+      : { refused: `the copy of Q${q} did not read back as written and could not be removed from home; the original stays in ${where}` }
+  }
+  try {
+    // 'gone': the original went meanwhile, so the copy is the question now.
+    await removeUntracked($, q, at.worktree)
+  } catch (error) {
+    const copyIs = (await takeBack()) ? 'the copy was taken back' : 'the copy could not be taken back and is left in home'
+    return { refused: `${error instanceof Error ? error.message : String(error)}; ${copyIs}` }
+  }
+  return { adopted: at.place.location }
+}
+
+/**
+ * Deletes a resolved question in home: a tracked file as a staged `git rm`
+ * that rides the next commit (`-f`, since an answer written after `git add`
+ * leaves the index differing from both HEAD and the file), an untracked one
+ * with `rm`. The file must still be a plain file where its folder really is.
+ * Not in home: `elsewhere` with the location of the worktree that holds it, or
+ * `gone` when none does. With `inPlace` (the caller's `mayTake` said yes), an
+ * untracked file elsewhere is removed there by `removeUntracked`; a tracked one
+ * stays `elsewhere`: no session stages anything in another worktree's index.
+ */
+export async function resolveQuestion(
+  $: Host,
+  q: number,
+  opts: { inPlace?: boolean } = {},
+): Promise<{ resolved: 'ok' | 'gone' } | { resolved: 'elsewhere'; location: string }> {
+  const root = await currentRoot($)
+  const at = await locateIn($, q, [homePlace(root)], root)
+  if (at === null) {
+    const other = await locate($, q)
+    if (other === null) return { resolved: 'gone' }
+    if (opts.inPlace === true && (await trackedIn($, other.worktree, q)) === false) {
+      return { resolved: await removeUntracked($, q, other.worktree) }
+    }
+    return { resolved: 'elsewhere', location: other.place.location }
+  }
+  await assertPlain($, q, at.path, at.real)
   const rel = `${QUESTIONS_DIR}/Q${q}.md`
   const isTracked = (await git($, ['ls-files', '--error-unmatch', '--', rel], at.worktree)).exitCode === 0
   const r = isTracked ? await git($, ['rm', '-q', '-f', '--', rel], at.worktree) : await $.process.run(['rm', '--', at.path])
   if (r.exitCode !== 0) throw new Error(`could not remove ${rel}: ${r.stderr.trim()}`)
-  return 'ok'
+  return { resolved: 'ok' }
 }

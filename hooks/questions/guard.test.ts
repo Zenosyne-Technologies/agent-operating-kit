@@ -214,6 +214,7 @@ test('guard: Bash reads, git add/commit and look-alikes are allowed', () => {
 test('guard: the deny names the questions tools', () => {
   expect(GUARD_DENY).toContain('mcp__marvin__questions_open')
   expect(GUARD_DENY).toContain('mcp__marvin__questions_resolve')
+  expect(GUARD_DENY).toContain('mcp__marvin__questions_adopt')
 })
 
 test('guard: the hook denies a Write into the folder end to end, and passes the rest', async ($, on) => {

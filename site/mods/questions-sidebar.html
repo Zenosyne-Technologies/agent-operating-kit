@@ -1,8 +1,8 @@
 <h1>Questions sidebar</h1>
-<p class="lede" id="what">Open questions leave the chat. Each one waits in a pane beside the conversation, so it never scrolls away.</p>
+<p class="lede" id="what">Open questions leave the chat. Each one waits in a pane beside the conversation, so it never scrolls away. One sidebar shows the whole repo.</p>
 
 <div class="diagram" id="see">
-<svg viewBox="0 0 440 250" role="img" aria-label="The questions pane shows each open question as a card with a state chip, the Q number and brief, origin crumbs and a five-dot story stepper; above the prompt a folded band reads 3 waiting, oldest 2h">
+<svg viewBox="0 0 440 250" role="img" aria-label="The questions pane shows each open question as a card with a state chip, the Q number and brief, origin crumbs and a five-dot story stepper; other worktrees' questions sit under Elsewhere; above the prompt a folded band counts all three as waiting, oldest 2h">
 <rect class="static" x="8" y="8" width="424" height="234" rx="8"/>
 <text class="lbl" x="22" y="30">CHAT</text>
 <text class="ds" x="22" y="54">Marvin keeps working.</text>
@@ -19,16 +19,17 @@
 <text class="pn" x="288" y="88">Q7 Keep both?</text>
 <text class="ds" x="288" y="106">issue › step › agent</text>
 <text class="pn" x="288" y="126">● ● ○ ○ ○</text>
-<rect class="static" x="280" y="148" width="126" height="34" rx="4"/>
-<text class="pn" x="288" y="170">Q8 · waiting</text>
-<rect class="static" x="280" y="190" width="126" height="30" rx="4"/>
-<text class="pn" x="288" y="209">Q9 · gate</text>
+<rect class="static" x="280" y="148" width="126" height="30" rx="4"/>
+<text class="pn" x="288" y="167">Q8 · waiting</text>
+<text class="lbl" x="280" y="196">ELSEWHERE</text>
+<rect class="static" x="280" y="202" width="126" height="20" rx="4"/>
+<text class="pn" x="288" y="216">Q9 · in a lane</text>
 </svg>
 </div>
 <p class="hint">A sketch of the layout, not a screenshot.</p>
 
 <h2 id="pane">The pane</h2>
-<!-- screenshot slot: pane-list.png, question-expanded.png and gate-read-only.png belong here once they exist -->
+<!-- screenshot slot: pane-list.png, question-expanded.png, gate-read-only.png and elsewhere.png belong here once they exist -->
 <ul>
 <li>Each open question is a card: its state, <code>Q&lt;n&gt;</code>, the brief and its age.</li>
 <li id="brief">The brief is a short title, 40 characters at most. The longer "what" is in the context.</li>
@@ -41,6 +42,13 @@
 <li>While you type an answer, the pane does not redraw, so the cursor stays where you put it. Its ages catch up once you send or clear the answer.</li>
 <li id="origin">Marvin records where a question arose (issue, step, agent, session) when it knows, never guessed. It is display only.</li>
 <li id="fleet">In a <a href="../concepts/fleet.html">fleet</a>, the master's pane groups each child's questions under its epic.</li>
+</ul>
+
+<h2 id="repo">One sidebar for the repo</h2>
+<ul>
+<li>Every worktree's questions are listed. Home's come first: the worktree the session started in, wherever the shell has moved since.</li>
+<li id="elsewhere">The rest sit under <strong>Elsewhere</strong>, each card saying <code>in &lt;location&gt;</code>, such as <code>in .claude/worktrees/x</code>.</li>
+<li>The band and the header count the whole repo: every open question waits on you.</li>
 </ul>
 
 <h2 id="band">The band</h2>
@@ -71,30 +79,31 @@
 <li id="gates"><strong>Consent gates are read-only.</strong> Answer them in the question prompt; a pane answer is never consent.</li>
 </ul>
 
-<h2 id="sub-sessions">Sub-sessions</h2>
+<h2 id="other-sessions">Questions from other sessions</h2>
 <div class="diagram diagram--mid">
-<svg viewBox="0 0 900 150" role="img" aria-label="A sub-session's question answered from the orchestrator: you answer in the orchestrator's pane; its mod saves the answer into the question's file in the sub-session's worktree; the sub-session's own sidebar picks it up once and sends Q-number answer in that session; Marvin there checks the file before acting">
+<svg viewBox="0 0 900 150" role="img" aria-label="Another session's question answered here: you answer in any sidebar of the repo; the mod saves the answer into the question's file in its worktree; a doorbell rings the asking session with the question number only; the asking session's own mod reads the file and sends Q-number answer there">
 <defs>
   <marker id="qsI" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah-ink"/></marker>
 </defs>
 <rect class="static" x="10" y="16" width="200" height="104" rx="8"/>
 <text class="ttl" x="24" y="40">You</text>
-<text class="ds" x="24" y="62">Answer in the</text>
-<text class="ds" x="24" y="79">orchestrator's pane.</text>
+<text class="ds" x="24" y="62">Answer in any</text>
+<text class="ds" x="24" y="79">sidebar of the repo.</text>
 <rect class="static" x="240" y="16" width="200" height="104" rx="8"/>
 <text class="ttl" x="254" y="40">Saved</text>
 <text class="ds" x="254" y="62">Into the question's file</text>
-<text class="ds" x="254" y="79">in the unit's worktree,</text>
+<text class="ds" x="254" y="79">in its worktree,</text>
 <text class="ds" x="254" y="96">by the mod, not a model.</text>
 <rect class="static" x="470" y="16" width="200" height="104" rx="8"/>
-<text class="ttl" x="484" y="40">Picked up</text>
-<text class="ds" x="484" y="62">The sub-session's own</text>
-<text class="ds" x="484" y="79">sidebar sends it, once.</text>
+<text class="ttl" x="484" y="40">Doorbell</text>
+<text class="ds" x="484" y="62">Rings the asking session:</text>
+<text class="ds" x="484" y="79">the number only,</text>
+<text class="ds" x="484" y="96">never the answer.</text>
 <rect class="done" x="700" y="16" width="190" height="104" rx="8"/>
-<text class="ttl" x="714" y="40">Sub-session</text>
+<text class="ttl" x="714" y="40">Asking session</text>
 <text class="mdl" x="714" y="62">Q&lt;n&gt; answer: &lt;text&gt;</text>
-<text class="ds" x="714" y="83">Checks the file, then</text>
-<text class="ds" x="714" y="100">acts on it.</text>
+<text class="ds" x="714" y="83">Its own mod reads the</text>
+<text class="ds" x="714" y="100">file, then sends it.</text>
 <path class="gate" d="M210 68H236" marker-end="url(#qsI)"/>
 <path class="gate" d="M440 68H466" marker-end="url(#qsI)"/>
 <path class="gate" d="M670 68H696" marker-end="url(#qsI)"/>
@@ -102,11 +111,28 @@
 </div>
 <!-- shot: subsession-answer.png -->
 <ul>
-<li>An orchestrator running <a href="../concepts/sub-sessions.html">sub-sessions</a> lists every unit's questions in its own pane, grouped under the unit.</li>
-<li>Answer there or in the sub-session's own sidebar. In the orchestrator the pane says <em>answer saved for its sub-session, which picks it up</em>.</li>
-<li>No text travels between the sessions. The sub-session acts only once its own read shows the file trusted, answered, with that same text.</li>
+<li>A child session's question shows in the orchestrator's pane with no setup: a <a href="../concepts/sub-sessions.html">sub-session</a>'s, or any session's in another worktree. Under a sub-session orchestrator, each unit's questions group under the unit.</li>
+<li>Answer there or in the asking session's own sidebar. Away from the asker, the pane says <em>answer sent to the asking session; its mod delivers it</em>.</li>
+<li>The doorbell carries no answer text. The asker acts only once its own read shows the file trusted, answered, with that same text.</li>
+<li>Asker gone: a live successor in that worktree gets it, else it arrives here as an <code>ORPHAN</code>.</li>
 <li>A pane answer and a reload never send it twice.</li>
-<li>A consent gate stays read-only in the orchestrator. Answer it in the sub-session's question prompt.</li>
+<li>A consent gate stays read-only in every sidebar. Answer it in the asking session's question prompt.</li>
+<li id="fleet-epic">A fleet child's epic question is answered only at the master or in the child. Anywhere else its card is read-only: <em>answer it at the fleet master</em>. An epic tag alone does not make one: it must be that child's epic, in that child's worktree.</li>
+</ul>
+
+<h2 id="strays">Strays: adopt and resolve</h2>
+<p>A stray is a question left in another worktree: opened before a move, or by a session that has ended.</p>
+<table class="stack-table" aria-label="What questions_resolve and questions_adopt return">
+<thead><tr><th>Tool</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>Resolve</td><td><code>questions_resolve</code> says <code>ok</code>, or <code>gone</code> when no worktree holds it. One in another worktree is refused with its location: adopt it, or resolve it from that worktree's session. In place it removes only one Marvin asked, or an answered or gate one whose asker and successor are gone.</td></tr>
+<tr><td>Adopt</td><td><code>questions_adopt</code> moves an open, untracked stray it asked, or whose asker and successor are gone, into home, byte for byte. Refused for a tracked, answered, gate or fleet epic stray, and for one a running session holds.</td></tr>
+</tbody>
+</table>
+<ul>
+<li>An answered stray Marvin asked is resolved in place, never moved: its answer belongs to its worktree.</li>
+<li>At session start and after compaction, an answered question in home, or one Marvin asked, that nobody acted on is an <code>ORPHAN</code>. Marvin re-checks it before acting. Another session's answered question is left to that session.</li>
+<li>Before it takes a stray another session asked, the mod checks whether that session still runs. The session only hears that it was checked; nothing changes while it runs.</li>
 </ul>
 
 <h2 id="fallback">Where it doesn't load</h2>

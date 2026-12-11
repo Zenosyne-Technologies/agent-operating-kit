@@ -6,9 +6,13 @@ import type { QuestionsRow } from '../../types'
 
 export type CardState = 'waiting' | 'gate' | 'answered' | 'untrusted'
 
-/** A file not written here is `untrusted` whatever its status says. */
+/**
+ * A file not written here is `untrusted` whatever its status says. An open
+ * relay-only row (a fleet child's epic question, answered at the fleet master)
+ * waits on nobody here, so it is a `gate`: read-only, counted and sorted as one.
+ */
 export const stateOf = (r: QuestionsRow): CardState =>
-  !r.trusted ? 'untrusted' : r.status === 'gate' ? 'gate' : r.status === 'answered' ? 'answered' : 'waiting'
+  !r.trusted ? 'untrusted' : r.status === 'gate' || (r.status === 'open' && r.relayOnly === true) ? 'gate' : r.status === 'answered' ? 'answered' : 'waiting'
 
 export const WEIGHT: Record<CardState, number> = { waiting: 0, gate: 1, answered: 2, untrusted: 3 }
 
@@ -25,6 +29,18 @@ export const LABEL: Record<CardState, string> = {
   answered: 'answered — Marvin acting',
   untrusted: 'not opened here',
 }
+
+/** What a relay-only card says in place of the gate's words: where it is answered. */
+export const RELAY_LINE = 'answer it at the fleet master'
+
+/** A card's words for its state; an open relay-only row's say where it is answered. */
+export const labelOf = (r: QuestionsRow): string => {
+  const state = stateOf(r)
+  return state === 'gate' && r.relayOnly === true ? RELAY_LINE : LABEL[state]
+}
+
+/** Where a row lives, as its card's dim line: `in <location>`; null for home's own (and for a row that names no place). */
+export const whereOf = (r: QuestionsRow): string | null => (r.location === 'home' || !r.location ? null : `in ${r.location}`)
 
 const MIN = 60_000
 const HOUR = 60 * MIN

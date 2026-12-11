@@ -1,19 +1,21 @@
 // Answer routing: where the architect's answer to a question goes. The pane
-// calls `deliverAnswer` right after the store's `markAnswered` returned 'ok'.
-// Branches, in order: the asking session; an orchestrator over sub-sessions
-// (`mode=sub`), which sends nothing, the answer being in the sub-session's
-// file; a fleet master relaying for its epic's child; a successor session in
-// the question's worktree; the current session as an orphan. Text is passed
-// through unchanged.
+// calls `deliverAnswer` right after its save (pane.tsx `saveAnswer`) wrote the answer.
+// Branches, in order: the asking session; a fleet master relaying for its
+// epic's child; another live asking session, rung with a doorbell that carries
+// no answer text (any session's sidebar, a sub-session's orchestrator
+// included); a successor session in the question's worktree; the current
+// session as an orphan. Text is passed through unchanged.
 //
-// A sub-session (`role=child` + `mode=sub`) picks its answered files up with
-// `pickUpAnswers`: only a file whose fingerprint holds (written by mod code, on
-// the person's click), answered in that very worktree (`answered_in`), never a
-// gate, each answer once; a dropped prompt is not delivered. What was
-// delivered is kept in the plugin's store, so neither its own pane's answer nor
-// a reload submits one again. No text is ever sent across sessions for it.
+// Every session picks up the answered files it is due with `pickUpAnswers`: its
+// own questions in any worktree, and a sub-session (`role=child` + `mode=sub`)
+// every question of its own worktree. Only a file whose fingerprint holds
+// (written by mod code, on the person's click), answered in the worktree it is
+// in (`answered_in`), never a gate, each answer once; a dropped prompt is not
+// delivered. What was delivered is kept in the plugin's store, shared by every
+// session on the machine, so no pane's answer, no other route and no reload
+// submits one again. No answer text is sent across sessions for it.
 
-import { currentRoot, EPIC, fleetMarker, fleetRole, gitPath, listQuestionsStrict, readQuestion, worktreeTag, type Host, type Question } from './store'
+import { currentRoot, fleetMarker, gitPath, listQuestionsStrict, norm, readQuestion, worktreeTag, type FleetMarker, type Host, type Question } from './store'
 
 /**
  * What a submit resolves to, as far as routing reads it: the engine's
@@ -26,7 +28,24 @@ export type SubmitResult = { drop?: string } | undefined
  * Written structurally, not as `Pick<EngineInterface, 'prompt'>`: the prompt noun grew in Claude Code
  * 2.1.330, and asking only for this keeps a test's fake host valid on every engine. */
 export type RouteHost = Host & { prompt: { submit: (input: { text: string; asUser?: true }) => Promise<SubmitResult> } }
-export type Route = 'current' | 'sub' | 'relay' | 'successor' | 'orphan'
+export type Route = 'current' | 'asker' | 'relay' | 'successor' | 'orphan'
+
+/** The doorbell rung at the asker: the question's number only, never its answer. */
+export const DOORBELL = (q: number) => `Q${q} was answered in the Questions sidebar; your mod delivers it.`
+
+/**
+ * Sends `text` to the session `sessionId`; true only when it was delivered (queued
+ * there, which says nothing about when that session reads it). A refusal or a
+ * rejection is false.
+ */
+export async function ring($: RouteHost, sessionId: string, text: string): Promise<boolean> {
+  try {
+    const sent = await $.session.send({ to: { sessionId }, text })
+    return sent?.isDelivered === true
+  } catch {
+    return false
+  }
+}
 
 /** Submits as the user, and rejects when the prompt was dropped: a dropped answer is never counted as delivered. */
 async function submitOrThrow($: RouteHost, text: string): Promise<void> {
@@ -47,7 +66,7 @@ async function readMarker($: Host, gitDir: string): Promise<string | null> {
 }
 
 /** The session id the question's worktree last started, from `<its git dir>/marvin-session`; null when none. */
-async function successorOf($: Host, worktree: string): Promise<string | null> {
+export async function successorOf($: Host, worktree: string): Promise<string | null> {
   try {
     const gd = await gitPath($, '--git-dir', worktree)
     return gd === null ? null : await readMarker($, gd)
@@ -57,56 +76,58 @@ async function successorOf($: Host, worktree: string): Promise<string | null> {
 }
 
 /**
- * Delivers the answer and says where it went. Routing problems on the relay and
- * successor branches fall through to the orphan branch; only a failure of the
- * final submit surfaces, as a rejection, so the caller can say nothing was delivered.
+ * Delivers the answer and says where it went. Routing problems (a marker that
+ * cannot be read, a doorbell or a successor send not delivered) fall through to
+ * the next branch and at last the orphan branch; a failed submit surfaces, as a
+ * rejection, so the caller can say nothing was delivered.
+ *
+ * Every branch but `asker` records the answer as delivered (under `serial`,
+ * before it submits or sends): each answer is delivered once repo-wide, so the
+ * asker's own pickup never sends one the relay, a successor or an orphan
+ * already took. On `asker` nothing is recorded: the asker's pickup takes it.
+ * The doorbell is rung only when this session does not deliver the answer
+ * itself (`deliversItself`, the rule the pane's save records by). `p` is the
+ * save's own reading of this session (null when it could not be read: no relay,
+ * and this session does not deliver it itself), never read again here: a second
+ * read that failed would ring the asker for an answer the save already recorded.
  */
-export async function deliverAnswer($: RouteHost, q: Question, text: string): Promise<Route> {
+export async function deliverAnswer($: RouteHost, q: Question, text: string, p: Picker | null): Promise<Route> {
   const submit = (body: string) => submitOrThrow($, body)
+  const delivered = () => serial(() => recordAnswered($, q.q))
   const n = `Q${q.q}`
-  const me = await $.session.id()
+  const me = p?.me ?? (await $.session.id())
 
   if (q.askedBy === me) {
     // Recorded before it is sent: no pickup in this session sends it again.
-    await serial(() => recordAnswered($, q.q))
+    await delivered()
     await submit(`${n} answer: ${text}`)
     return 'current'
   }
 
-  try {
-    const marker = await fleetMarker($)
-    // The answer is already in the sub-session's file (markAnswered): its own mod submits it there.
-    if (marker.role === 'master' && marker.mode === 'sub' && (await currentRoot($)) !== q.worktree) return 'sub'
-  } catch {
-    // Not provably an orchestrator over sub-sessions: route as before.
+  if (p !== null && isRelayFor(q, p)) {
+    // Recorded first (the pane's save already did), and a failed submit surfaces: once recorded, no other branch may take it.
+    await delivered()
+    await submit(`${n} answer for epic ${q.epic}: ${text} — relay it per fleet.md E-relay`)
+    return 'relay'
   }
 
-  if (q.epic !== undefined && EPIC.test(q.epic)) {
-    try {
-      if ((await fleetRole($)) === 'master' && (await currentRoot($)) !== q.worktree) {
-        await submit(`${n} answer for epic ${q.epic}: ${text} — relay it per fleet.md E-relay`)
-        return 'relay'
-      }
-    } catch {
-      // Not provably the master: fall through to the successor and orphan branches.
-    }
-  }
+  // Another session asked: ring its doorbell (no answer text); its own mod picks the answer up from the file.
+  // Never when this session delivers the answer itself: its save already recorded it, so no pickup would.
+  const isMine = p !== null && deliversItself(q, p)
+  if (!isMine && q.askedBy !== '' && (await ring($, q.askedBy, DOORBELL(q.q)))) return 'asker'
 
   const orphan = `ORPHAN ${n} answer: ${text}`
   const successor = await successorOf($, q.worktree)
   if (successor !== null && successor !== q.askedBy) {
+    await delivered()
     if (successor === me) {
       await submit(orphan)
       return 'successor'
     }
-    try {
-      const sent = await $.session.send({ to: { sessionId: successor }, text: orphan })
-      if (sent.isDelivered) return 'successor'
-    } catch {
-      // Not running or not reachable: the current session takes it.
-    }
+    if (await ring($, successor, orphan)) return 'successor'
   }
 
+  await delivered()
   await submit(orphan)
   return 'orphan'
 }
@@ -128,12 +149,15 @@ export async function writeSessionMarker($: Host): Promise<void> {
   }
 }
 
-// ── sub-sessions: each answer delivered once ─────────────────────────────────
+// ── pickup: each answer delivered once ───────────────────────────────────────
 
 /** The most answers the delivered record keeps per worktree. */
 export const DELIVERED_MAX = 200
 
 let queue: Promise<unknown> = Promise.resolve()
+
+/** A queue steps run on: `serial` is this process's. */
+export type Step = <T>(run: () => Promise<T>) => Promise<T>
 
 /**
  * Runs a step after the last one has finished, so this session's pickups and
@@ -186,8 +210,10 @@ async function setDelivered($: Host, worktree: string, add: Sent[], drop: string
 
 /**
  * Records Q<q>'s answer as delivered in its worktree, when its file reads
- * trusted and answered. The pane calls it, under `serial`, right after its own
- * `markAnswered`: no pickup then sends an answer this pane delivered. Never
+ * trusted and answered. The record is the plugin store's, shared by every
+ * session: `deliverAnswer` calls it on every route but `asker` (the pane's save
+ * has already recorded, with `recordSent`, an answer this session delivers
+ * itself), so no pickup anywhere sends an answer already delivered. Never
  * throws; the record only keeps a second send from happening.
  */
 export async function recordAnswered($: Host, q: number): Promise<void> {
@@ -201,42 +227,103 @@ export async function recordAnswered($: Host, q: number): Promise<void> {
 }
 
 /**
- * In a sub-session (`role=child` + `mode=sub`), submits each question of this
- * worktree that reads trusted, answered (never a gate), answered IN this
- * worktree (`answered_in`, signed, so a copy from another worktree is never
- * sent), above the record's floor, and not delivered yet, as `Q<n> answer:
- * <text>`: the text is taken from the very read whose fingerprint held. Each is
- * recorded before it is sent; a submit that rejects or is dropped takes its
- * record back, so a later pickup tries again. Returns the numbers submitted;
- * never throws. Never await it on a hook's path (start it detached there): a
- * submit settles only when its prompt enters, and the session may not be idle yet.
+ * Records Q<q>'s answer as delivered in `worktree` from its signed fingerprint
+ * and time, before its file holds it (the pane's save, store.ts `draftAnswer`):
+ * no pickup in any session can find the answer written and not yet recorded.
+ * `forgetSent` takes it back when the write then fails.
  */
-export async function pickUpAnswers($: RouteHost): Promise<number[]> {
+export async function recordSent($: Host, worktree: string, q: number, fp: string, ms: number): Promise<void> {
+  await setDelivered($, worktree, [{ e: `${q}:${fp}`, ms }])
+}
+
+export async function forgetSent($: Host, worktree: string, q: number, fp: string): Promise<void> {
+  await setDelivered($, worktree, [], [`${q}:${fp}`])
+}
+
+/**
+ * This session as routing and pickup read it: its id, its root's worktree, whether it is a sub-session
+ * (`role=child` + `mode=sub`) there, and whether it is a fleet master (`role=master`, not `mode=sub`).
+ */
+export type Picker = { me: string; root: string; isSub: boolean; isFleetMaster: boolean }
+
+/** Who this session is for routing and pickup; throws outside git. A marker that cannot be read counts as none. */
+export async function picker($: Host): Promise<Picker> {
+  const root = await currentRoot($)
+  const none: FleetMarker = { role: '', mode: 'fleet' }
+  const marker = await fleetMarker($, root).catch(() => none)
+  return {
+    me: await $.session.id(),
+    root,
+    isSub: marker.role === 'child' && marker.mode === 'sub',
+    isFleetMaster: marker.role === 'master' && marker.mode !== 'sub',
+  }
+}
+
+type Routed = Pick<Question, 'askedBy' | 'worktree' | 'epic' | 'fleetEpic'>
+
+/**
+ * Whether this session's pickup is due a question's answer: its own question in
+ * any worktree (`asked_by` is this session), or, in a sub-session, any question
+ * of its own worktree (a predecessor's, as its successor).
+ */
+export const isPickedUpBy = (q: Pick<Question, 'askedBy' | 'worktree'>, p: Picker): boolean =>
+  (p.me !== '' && q.askedBy === p.me) || (p.isSub && norm(q.worktree) === norm(p.root))
+
+/**
+ * Whether a fleet master relays this answer to its own session (fleet.md E-relay): a fleet child's epic
+ * question (its `epic` is the `fleetEpic` of the worktree that holds it) in another worktree. An epic-tagged
+ * question anywhere else is routed to its asker like any other.
+ */
+export const isRelayFor = (q: Routed, p: Picker): boolean =>
+  p.isFleetMaster && q.epic !== undefined && q.epic === q.fleetEpic && norm(q.worktree) !== norm(p.root)
+
+/**
+ * The one rule of who delivers an answer given in this session's pane: true
+ * when this session delivers it itself (its own question, its worktree's in a
+ * sub-session, or a fleet master's relay), so the pane's save records it as
+ * delivered in the same step as the answer, and `deliverAnswer` never rings the
+ * asker for it. False: the asker's own pickup takes it, after the doorbell.
+ */
+export const deliversItself = (q: Routed, p: Picker): boolean =>
+  (p.me !== '' && q.askedBy === p.me) || isPickedUpBy(q, p) || isRelayFor(q, p)
+
+/**
+ * Submits each answered question this session is due (`isPickedUpBy`) that
+ * reads trusted, answered (never a gate), answered IN the worktree its file is
+ * in (`answered_in`, signed, so a copy in another worktree is never sent), above
+ * that worktree's floor, and not delivered yet, as `Q<n> answer: <text>`: the
+ * text is taken from the very read whose fingerprint held. Each is recorded, in
+ * its worktree's record, before it is sent; a submit that rejects or is dropped
+ * takes its record back, so a later pickup tries again. Returns the numbers
+ * submitted; never throws. Never await it on a hook's path (start it detached
+ * there): a submit settles only when its prompt enters, and the session may not be idle yet.
+ * `step` is the queue its reads and records run on: this process's `serial`; a
+ * test passes one that runs at once to stand for another process's session.
+ */
+export async function pickUpAnswers($: RouteHost, step: Step = serial): Promise<number[]> {
   type Due = { q: number; sent: Sent; text: string; worktree: string }
   let due: Due[]
   try {
-    due = await serial(async (): Promise<Due[]> => {
-      const root = await currentRoot($)
-      const marker = await fleetMarker($, root)
-      if (marker.role !== 'child' || marker.mode !== 'sub') return []
-      const tag = await worktreeTag($, root)
-      if (tag === null) return []
-      const record = await delivered($, root)
-      const sent = new Set(record.sent.map(s => s.e))
-      const fresh = (await listQuestionsStrict($)).flatMap(r =>
-        r.worktree === root &&
-        r.trusted &&
-        r.status === 'answered' &&
-        r.answered !== undefined &&
-        r.fp !== '' &&
-        r.answeredIn === tag &&
-        r.answeredMs !== undefined &&
-        r.answeredMs > record.floor &&
-        !sent.has(`${r.q}:${r.fp}`)
-          ? [{ q: r.q, sent: { e: `${r.q}:${r.fp}`, ms: r.answeredMs }, text: r.answered, worktree: root }]
-          : [],
-      )
-      if (fresh.length > 0) await setDelivered($, root, fresh.map(r => r.sent))
+    due = await step(async (): Promise<Due[]> => {
+      const p = await picker($)
+      // Each worktree's tag and record, read once per pickup.
+      const tags = new Map<string, string | null>()
+      const records = new Map<string, Delivered>()
+      const fresh: Due[] = []
+      for (const r of await listQuestionsStrict($)) {
+        if (!isPickedUpBy(r, p) || !r.trusted || r.status !== 'answered' || r.answered === undefined || r.fp === '' || r.answeredMs === undefined) continue
+        if (!tags.has(r.worktree)) tags.set(r.worktree, await worktreeTag($, r.worktree))
+        const tag = tags.get(r.worktree)
+        if (tag === null || tag === undefined || r.answeredIn !== tag) continue
+        if (!records.has(r.worktree)) records.set(r.worktree, await delivered($, r.worktree))
+        const record = records.get(r.worktree)!
+        const e = `${r.q}:${r.fp}`
+        if (r.answeredMs <= record.floor || record.sent.some(s => s.e === e)) continue
+        fresh.push({ q: r.q, sent: { e, ms: r.answeredMs }, text: r.answered, worktree: r.worktree })
+      }
+      for (const worktree of new Set(fresh.map(r => r.worktree))) {
+        await setDelivered($, worktree, fresh.filter(r => r.worktree === worktree).map(r => r.sent))
+      }
       return fresh
     })
   } catch {
@@ -248,7 +335,7 @@ export async function pickUpAnswers($: RouteHost): Promise<number[]> {
       await submitOrThrow($, `Q${r.q} answer: ${r.text}`)
       done.push(r.q)
     } catch {
-      await serial(() => setDelivered($, r.worktree, [], [r.sent.e])).catch(() => undefined)
+      await step(() => setDelivered($, r.worktree, [], [r.sent.e])).catch(() => undefined)
     }
   }
   return done

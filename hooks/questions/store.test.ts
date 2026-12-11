@@ -1,6 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
 import {
+  adoptQuestion,
+  currentRoot,
   fingerprint,
   fleetMarker, fleetRole,
   hmacSha256Hex,
@@ -8,6 +10,7 @@ import {
   markAnswered,
   openQuestion,
   readQuestion,
+  removeUntracked,
   resolveQuestion,
   SECRET_IDS,
   secretHit,
@@ -100,7 +103,7 @@ test('store: concurrent numbers across two worktrees', async () => {
 test('store: a claimed number is never reused', async () => {
   const w = new World(['/repo/main', '/repo/wt-b'])
   w.files.set(w.claim(9), '/repo/wt-b\n')
-  w.current = '/repo/wt-b'
+  w.current = w.root = '/repo/wt-b'
   const $ = w.host()
 
   expect(await openQuestion($, ASK, 'session-B')).toEqual({ q: 10 })
@@ -119,7 +122,7 @@ test('store: oversized numbers are ignored', async () => {
   expect(await openQuestion($, ASK, 'session-A')).toEqual({ q: 3 })
   expect((await listQuestions($)).map(x => x.q)).toEqual([2, 3])
   expect(await readQuestion($, 1e21)).toBe(null)
-  expect(await resolveQuestion($, 1000000)).toBe('gone')
+  expect(await resolveQuestion($, 1000000)).toEqual({ resolved: 'gone' })
 })
 
 test('store: fingerprint', async () => {
@@ -270,6 +273,11 @@ test('store: open records who asked, when, the epic and the worktree', async () 
     fp: expect.stringMatching(/^[0-9a-f]{64}$/),
     context: ASK.context,
     worktree: '/repo/main',
+    // Every read says where the file lives (AOS-463); the child's own question is never relay-only here.
+    location: 'home',
+    // Its worktree is a fleet child of AOS-288: the question carries that epic as its fleet epic.
+    fleetEpic: 'AOS-288',
+    relayOnly: false,
     trusted: true,
   })
   expect(w.files.get(w.q('/repo/main', q))!.startsWith(`---\nq: ${q}\nstatus: open\nbrief: "Which database for the cache?"\n`)).toBe(true)
@@ -286,28 +294,29 @@ test('store: resolve', async () => {
   const loose = (await openQuestion($, ASK, 'session-A')) as { q: number }
   w.tracked.add(w.q('/repo/main', tracked.q))
 
-  expect(await resolveQuestion($, tracked.q)).toBe('ok')
+  expect(await resolveQuestion($, tracked.q)).toEqual({ resolved: 'ok' })
   expect(w.runs.some(r => r.argv.join(' ') === `git rm -q -f -- .marvin/questions/Q${tracked.q}.md`)).toBe(true)
   expect(w.files.has(w.q('/repo/main', tracked.q))).toBe(false)
 
-  expect(await resolveQuestion($, loose.q)).toBe('ok')
+  expect(await resolveQuestion($, loose.q)).toEqual({ resolved: 'ok' })
   expect(w.runs.some(r => r.argv.join(' ') === `rm -- ${w.q('/repo/main', loose.q)}`)).toBe(true)
   expect(w.files.has(w.q('/repo/main', loose.q))).toBe(false)
 
-  expect(await resolveQuestion($, 99)).toBe('gone')
+  expect(await resolveQuestion($, 99)).toEqual({ resolved: 'gone' })
   expect(w.runs.some(r => r.argv.includes('commit'))).toBe(false)
 })
 
-test('store: fleet role and worktree scope', async () => {
+test('store: fleet role, and a scope of every worktree whatever the role', async () => {
   const w = new World(['/repo/main', '/repo/wt-b'])
   const $ = w.host()
   expect(await fleetRole($)).toBe('')
-  expect(await worktrees($)).toEqual(['/repo/main'])
+  // The scope is the whole repository (AOS-463): an unmarked session sees wt-b too.
+  expect(await worktrees($)).toEqual(['/repo/main', '/repo/wt-b'])
 
   w.marker('/repo/main', 'role=master\n')
   expect(await fleetRole($)).toBe('master')
-  // An unmarked worktree is no child of the fleet: only marked children are in scope.
-  expect(await worktrees($)).toEqual(['/repo/main'])
+  // The role no longer narrows it: an unmarked worktree is in a master's scope as well.
+  expect(await worktrees($)).toEqual(['/repo/main', '/repo/wt-b'])
   w.marker('/repo/wt-b', 'role=child\nepic=AOS-2\n')
   expect(await worktrees($)).toEqual(['/repo/main', '/repo/wt-b'])
 
@@ -366,7 +375,7 @@ test('store: a linked questions folder is never read, written or removed through
     expect(await listQuestions($)).toEqual([])
     expect(await readQuestion($, 3)).toBe(null)
     expect(await markAnswered($, 3, 'yes')).toBe('gone')
-    expect(await resolveQuestion($, 3)).toBe('gone')
+    expect(await resolveQuestion($, 3)).toEqual({ resolved: 'gone' })
     expect(w.runs.some(r => r.argv.includes('rm'))).toBe(false)
     expect(w.files.has(w.q('/repo/main', 3))).toBe(true)
   }
@@ -388,7 +397,7 @@ test('store: a linked question file is skipped, and never removed', async () => 
   w.links.add(w.q('/repo/main', q))
 
   expect(await readQuestion($, q)).toBe(null)
-  expect(await resolveQuestion($, q)).toBe('gone')
+  expect(await resolveQuestion($, q)).toEqual({ resolved: 'gone' })
   expect(w.files.has(w.q('/repo/main', q))).toBe(true)
 })
 
@@ -436,21 +445,25 @@ const fleetWorld = () => {
   return w
 }
 
-test('store: a master lists its root and its children, one row per question', async () => {
+test('store: a master lists every worktree, one row per question, the child copy preferred', async () => {
   const w = fleetWorld()
   const $ = w.host()
-  w.current = CHILD
+  w.current = w.root = CHILD
   const { q } = (await openQuestion($, ASK, 'session-C')) as { q: number }
   const text = w.files.get(w.q(CHILD, q))!
   // Committed copies: the scratch worktree's and the master's own checkout.
   w.files.set(w.q(SCRATCH, q), text)
   w.files.set(w.q('/repo/main', q), text)
   w.files.set(w.q(SCRATCH, 40), text.replace(`q: ${q}`, 'q: 40'))
-  w.current = '/repo/main'
+  w.current = w.root = '/repo/main'
 
-  expect(await worktrees($)).toEqual(['/repo/main', CHILD])
+  // The scope is every worktree now (AOS-463), so the scratch worktree's own Q40 lists too; Q<q> still lists once.
+  expect(await worktrees($)).toEqual(['/repo/main', SCRATCH, CHILD])
   const all = await listQuestions($)
-  expect(all.map(x => [x.q, x.worktree])).toEqual([[q, CHILD]])
+  expect(all.map(x => [x.q, x.worktree])).toEqual([
+    [q, CHILD],
+    [40, SCRATCH],
+  ])
   expect((await readQuestion($, q))?.worktree).toBe(CHILD)
 
   expect(await markAnswered($, q, 'yes')).toBe('ok')
@@ -473,20 +486,136 @@ test('store: a copy whose epic names no child is the root copy', async () => {
 test('store: resolve acts only on the current worktree', async () => {
   const w = fleetWorld()
   const $ = w.host()
-  w.current = CHILD
+  w.current = w.root = CHILD
   const { q } = (await openQuestion($, ASK, 'session-C')) as { q: number }
   w.tracked.add(w.q(CHILD, q))
-  w.current = '/repo/main'
+  w.current = w.root = '/repo/main'
 
   const ran = w.runs.length
-  expect(await resolveQuestion($, q)).toBe('elsewhere')
+  expect(await resolveQuestion($, q)).toEqual({ resolved: 'elsewhere', location: CHILD })
   expect(w.files.has(w.q(CHILD, q))).toBe(true)
   expect(w.runs.slice(ran).some(r => r.argv.includes('rm'))).toBe(false)
 
   w.files.set(w.q('/repo/main', q), w.files.get(w.q(CHILD, q))!)
-  expect(await resolveQuestion($, q)).toBe('ok')
+  expect(await resolveQuestion($, q)).toEqual({ resolved: 'ok' })
   expect(w.files.has(w.q('/repo/main', q))).toBe(false)
   expect(w.files.has(w.q(CHILD, q))).toBe(true)
+})
+
+test('store: every worktree is listed, home first, each with its location', async () => {
+  const cases: [string, string, string, string, string][] = [
+    ['/repo/main', '/repo/wt-a', '/repo/wt-b', '/repo/wt-a', '/repo/wt-b'],
+    // Lanes inside home's checkout read relative to it.
+    ['/repo/main', '/repo/main/.claude/worktrees/x', '/repo/main/.claude/worktrees/y', '.claude/worktrees/x', '.claude/worktrees/y'],
+    // Git for Windows prints D:/… paths: they compare and read the same way.
+    ['D:/repo/main', 'D:/repo/main/.claude/worktrees/x', 'D:/repo/wt-b', '.claude/worktrees/x', 'D:/repo/wt-b'],
+  ]
+  for (const [home, a, b, locA, locB] of cases) {
+    const w = new World([home, a, b])
+    seed(w, home, 1)
+    seed(w, a, 2)
+    seed(w, b, 3)
+    const $ = w.host()
+
+    const rows = await listQuestions($)
+    expect(rows.map(x => [x.q, x.worktree, x.location])).toEqual([
+      [1, home, 'home'],
+      [2, a, locA],
+      [3, b, locB],
+    ])
+    // questions_get reads any worktree, and says where the file lives.
+    expect(await readQuestion($, 2)).toMatchObject({ q: 2, worktree: a, location: locA })
+
+    // From wt-b, home is wt-b: it lists first, and home's checkout reads as an absolute path.
+    w.current = w.root = b
+    expect(await worktrees($)).toEqual([b, home, a])
+    expect((await listQuestions($)).map(x => [x.q, x.location])).toEqual([
+      [1, home],
+      // a is not inside wt-b, so it reads as its absolute path, even when it lies inside main.
+      [2, a],
+      [3, 'home'],
+    ])
+  }
+})
+
+test("store: of two copies, home's beats a lane's for a non-master session", async () => {
+  const w = new World(['/repo/main', '/repo/wt-a'])
+  const $ = w.host()
+  w.current = w.root = '/repo/wt-a'
+  const { q } = (await openQuestion($, ASK, 'session-A')) as { q: number }
+  const text = w.files.get(w.q('/repo/wt-a', q))!
+  // A tracked file checked out on main's branch too: the same number, so a copy.
+  w.files.set(w.q('/repo/main', q), text)
+
+  expect((await listQuestions($)).map(x => [x.q, x.worktree, x.location])).toEqual([[q, '/repo/wt-a', 'home']])
+  expect(await markAnswered($, q, 'Redis')).toBe('ok')
+  expect(w.files.get(w.q('/repo/wt-a', q))).toContain('status: answered')
+  expect(w.files.get(w.q('/repo/main', q))).toBe(text)
+})
+
+test('store: a broken worktree does not hide the rest', async () => {
+  const w = new World(['/repo/main', '/repo/wt-a', '/repo/wt-b', '/repo/wt-gone'])
+  seed(w, '/repo/wt-a', 2)
+  seed(w, '/repo/wt-b', 3)
+  seed(w, '/repo/wt-gone', 4)
+  // wt-a's .marvin is a link out of the worktree.
+  w.links.add('/repo/wt-a/.marvin')
+  w.realPaths.set('/repo/wt-a/.marvin', '/elsewhere/target')
+  // wt-gone was removed after git listed it: stat fails there, and git cannot start in it.
+  const $ = w.host()
+  const { run } = $.process
+  const { stat } = $.fs
+  $.process.run = (async (argv: readonly string[], init?: { cwd?: string }) => {
+    if (init?.cwd?.startsWith('/repo/wt-gone')) throw new Error('ENOENT: no such directory')
+    return run(argv, init)
+  }) as never
+  $.fs.stat = (async (path: string, options?: Parameters<typeof stat>[1]) => {
+    if (path.startsWith('/repo/wt-gone')) throw new Error(`ENOENT: ${path}`)
+    return stat(path, options)
+  }) as never
+
+  expect((await listQuestions($)).map(x => [x.q, x.worktree])).toEqual([[3, '/repo/wt-b']])
+  expect(await readQuestion($, 3)).toMatchObject({ q: 3, location: '/repo/wt-b' })
+  expect(await readQuestion($, 4)).toBe(null)
+})
+
+test("store: a child's epic question is relay-only elsewhere", async () => {
+  const CHILD_C = '/repo/wt-c'
+  const w = new World(['/repo/main', CHILD_C])
+  w.marker(CHILD_C, 'role=child\nepic=AOS-9\n')
+  w.files.set(w.q(CHILD_C, 3), '---\nq: 3\nepic: "AOS-9"\n---\nthe child asks\n')
+  w.files.set(w.q(CHILD_C, 4), '---\nq: 4\nepic: "AOS-5"\n---\nanother epic\n')
+  w.files.set(w.q(CHILD_C, 5), '---\nq: 5\n---\nno epic\n')
+  // A copy of Q3 in main (a tracked file): the child's copy is the one that lists.
+  w.files.set(w.q('/repo/main', 3), w.files.get(w.q(CHILD_C, 3))!)
+  const $ = w.host()
+  const relay = async () => (await listQuestions($)).map(x => [x.q, x.worktree, x.relayOnly])
+
+  // An unmarked session in main.
+  expect(await relay()).toEqual([
+    [3, CHILD_C, true],
+    [4, CHILD_C, false],
+    [5, CHILD_C, false],
+  ])
+  expect((await readQuestion($, 3))?.relayOnly).toBe(true)
+
+  // The fleet master answers it (E-relay).
+  w.marker('/repo/main', 'role=master\n')
+  expect(await relay()).toEqual([
+    [3, CHILD_C, false],
+    [4, CHILD_C, false],
+    [5, CHILD_C, false],
+  ])
+
+  // The child itself, from its own worktree.
+  w.marker('/repo/main', '')
+  w.current = w.root = CHILD_C
+  expect(await relay()).toEqual([
+    [3, CHILD_C, false],
+    [4, CHILD_C, false],
+    [5, CHILD_C, false],
+  ])
+  expect((await readQuestion($, 3))?.relayOnly).toBe(false)
 })
 
 test('store: an escape past U+10FFFF makes its file untrusted, and the rest still list', async () => {
@@ -654,4 +783,266 @@ test('store: mode=sub read from marker', async () => {
   const s = new World()
   s.marker('/repo/main', 'role=child\nmode=sub\n')
   expect(await fleetRole(s.host())).toBe('child')
+})
+
+test('store: a shell cd does not move the questions folder', async () => {
+  const rel = '/repo/main/.claude/worktrees/rel'
+  const w = new World(['/repo/main', rel])
+  w.root = rel
+  w.current = '/repo/main' // the shell drifted
+  const $ = w.host()
+  const { q } = (await openQuestion($, ASK, 'session-A')) as { q: number }
+  expect(q).toBe(1)
+  expect(w.files.has(w.q(rel, 1))).toBe(true)
+  expect([...w.files.keys()].filter(k => k.startsWith('/repo/main/.marvin/questions'))).toEqual([])
+  expect(await resolveQuestion($, 1)).toEqual({ resolved: 'ok' })
+})
+
+test('store: a root outside git throws naming it', async () => {
+  const w = new World()
+  w.root = '/elsewhere/not-git'
+  await expect(currentRoot(w.host())).rejects.toThrow('/elsewhere/not-git')
+})
+
+// ── adopt, and resolve that says where (AOS-465) ─────────────────────────────
+
+const LANE_E = '/repo/wt-e'
+
+/** A repo with a lane wt-e and Q86 opened there by `askedBy` (numbers up to 85 are spent in HEAD); this session is in main. */
+async function strayWorld(askedBy = 'session-A'): Promise<{ w: World; $: ReturnType<World['host']>; path: string }> {
+  const w = new World(['/repo/main', LANE_E])
+  w.head = ['Q85.md']
+  w.current = w.root = LANE_E
+  expect(await openQuestion(w.host(), ASK, askedBy)).toEqual({ q: 86 })
+  w.current = w.root = '/repo/main'
+  return { w, $: w.host(), path: w.q(LANE_E, 86) }
+}
+
+const gitRmIn = (w: World, cwd: string) => w.runs.some(r => r.argv[0] === 'git' && r.argv[1] === 'rm' && r.cwd === cwd)
+
+test('adopt: moves Q86 home and it stays trusted', async () => {
+  const { w, $, path } = await strayWorld()
+  const bytes = w.files.get(path)!
+
+  expect(await adoptQuestion($, 86)).toEqual({ adopted: LANE_E })
+  const home = await readQuestion($, 86)
+  expect(home).toMatchObject({ q: 86, worktree: '/repo/main', location: 'home', trusted: true, status: 'open' })
+  expect(w.files.get(w.q('/repo/main', 86))).toBe(bytes)
+  expect(w.files.has(path)).toBe(false)
+  // The original went with a plain rm: nothing staged in the lane's index.
+  expect(w.runs.some(r => r.argv.join(' ') === `rm -- ${path}`)).toBe(true)
+  expect(gitRmIn(w, LANE_E)).toBe(false)
+})
+
+test('adopt: an untrusted stray is adopted untrusted', async () => {
+  const { w, $, path } = await strayWorld()
+  w.files.set(path, w.files.get(path)!.replace('Fast; one more service.', 'Tampered.'))
+  expect(await adoptQuestion($, 86)).toEqual({ adopted: LANE_E })
+  expect(await readQuestion($, 86)).toMatchObject({ worktree: '/repo/main', trusted: false })
+})
+
+test('adopt: an answered stray is refused', async () => {
+  const { w, $, path } = await strayWorld()
+  expect(await markAnswered($, 86, 'SQLite')).toBe('ok')
+  const before = w.files.get(path)
+  const out = (await adoptQuestion($, 86)) as { refused: string }
+  expect(out.refused).toContain('resolve it in place')
+  expect(w.files.get(path)).toBe(before)
+  expect(w.files.has(w.q('/repo/main', 86))).toBe(false)
+})
+
+test('adopt: a gate stray is refused, pointing at the host question tool', async () => {
+  const w = new World(['/repo/main', LANE_E])
+  w.current = w.root = LANE_E
+  const { q } = (await openQuestion(w.host(), { ...ASK, gate: true }, 'session-A')) as { q: number }
+  w.current = w.root = '/repo/main'
+  const out = (await adoptQuestion(w.host(), q)) as { refused: string }
+  expect(out.refused).toContain("host's question tool")
+  expect(w.files.has(w.q(LANE_E, q))).toBe(true)
+  expect(w.files.has(w.q('/repo/main', q))).toBe(false)
+})
+
+test('adopt: the worktree vanished', async () => {
+  const { w, $, path } = await strayWorld()
+  // Removed between list and adopt: no longer a worktree, its files gone.
+  w.worktrees = ['/repo/main']
+  for (const f of [...w.files.keys()]) if (f.startsWith(`${LANE_E}/`)) w.files.delete(f)
+  expect(await adoptQuestion($, 86)).toEqual({ refused: 'Q86 is gone' })
+  expect(w.files.has(path)).toBe(false)
+  expect(w.files.has(w.q('/repo/main', 86))).toBe(false)
+
+  // Still listed, but its file is gone.
+  const second = await strayWorld()
+  second.w.files.delete(second.path)
+  expect(await adoptQuestion(second.$, 86)).toEqual({ refused: 'Q86 is gone' })
+  expect(await adoptQuestion(second.$, 4000)).toEqual({ refused: 'Q4000 is gone' })
+})
+
+test('adopt: a copy that does not verify is rolled back', async () => {
+  const { w, $, path } = await strayWorld()
+  const bytes = w.files.get(path)!
+  w.corruptWrites.add(w.q('/repo/main', 86))
+  const out = (await adoptQuestion($, 86)) as { refused: string }
+  expect(out.refused).toContain('did not read back')
+  expect(w.files.get(path)).toBe(bytes)
+  expect(w.files.has(w.q('/repo/main', 86))).toBe(false)
+})
+
+test('adopt: a copy that cannot be taken back says it is left in home', async () => {
+  const { w, $, path } = await strayWorld()
+  const home = w.q('/repo/main', 86)
+  w.corruptWrites.add(home)
+  w.failRemoves.add(home)
+  const out = (await adoptQuestion($, 86)) as { refused: string }
+  expect(out.refused).toBe(`the copy of Q86 did not read back as written and could not be removed from home; the original stays in ${LANE_E}`)
+  expect(w.files.has(home)).toBe(true)
+  expect(w.files.has(path)).toBe(true)
+
+  // The original cannot be removed, and neither can the copy.
+  const second = await strayWorld()
+  const secondHome = second.w.q('/repo/main', 86)
+  second.w.realPaths.set(second.path, '/etc/passwd')
+  second.w.failRemoves.add(secondHome)
+  const refused = ((await adoptQuestion(second.$, 86)) as { refused: string }).refused
+  expect(refused).toContain('not a plain file')
+  expect(refused).toContain('; the copy could not be taken back and is left in home')
+  expect(refused).not.toContain('the copy was taken back')
+  expect(second.w.files.has(secondHome)).toBe(true)
+})
+
+test('adopt: an original that cannot be removed takes its copy back', async () => {
+  const { w, $, path } = await strayWorld()
+  w.realPaths.set(path, '/etc/passwd')
+  const out = (await adoptQuestion($, 86)) as { refused: string }
+  expect(out.refused).toContain('not a plain file')
+  expect(w.files.has(path)).toBe(true)
+  expect(w.files.has(w.q('/repo/main', 86))).toBe(false)
+})
+
+test('adopt: refused when home already holds it, or its folder is unsafe', async () => {
+  const { w, $, path } = await strayWorld()
+  const bytes = w.files.get(path)!
+  w.files.set(w.q('/repo/main', 86), bytes)
+  expect(((await adoptQuestion($, 86)) as { refused: string }).refused).toContain('already in home')
+  expect(w.files.get(path)).toBe(bytes)
+
+  const unsafe = await strayWorld()
+  unsafe.w.links.add('/repo/main/.marvin')
+  unsafe.w.files.set('/repo/main/.marvin/keep', '')
+  const writes = unsafe.w.writes.length
+  expect(((await adoptQuestion(unsafe.$, 86)) as { refused: string }).refused).toContain('link')
+  expect(unsafe.w.writes.length).toBe(writes)
+  expect(unsafe.w.files.has(unsafe.path)).toBe(true)
+})
+
+test('resolve: elsewhere says where', async () => {
+  const { w, $, path } = await strayWorld('session-B')
+  const ran = w.runs.length
+  expect(await resolveQuestion($, 86)).toEqual({ resolved: 'elsewhere', location: LANE_E })
+  expect(w.files.has(path)).toBe(true)
+  expect(w.runs.slice(ran).some(r => r.argv[0] === 'rm' || (r.argv[0] === 'git' && r.argv[1] === 'rm'))).toBe(false)
+})
+
+test('resolve: gone only when nowhere holds it', async () => {
+  const { w, $, path } = await strayWorld()
+  expect(await resolveQuestion($, 87)).toEqual({ resolved: 'gone' })
+  expect((await resolveQuestion($, 86)).resolved).toBe('elsewhere')
+  w.files.delete(path)
+  expect(await resolveQuestion($, 86)).toEqual({ resolved: 'gone' })
+})
+
+test('resolve: my answered stray resolves in place', async () => {
+  const { w, $, path } = await strayWorld()
+  expect(await markAnswered($, 86, 'SQLite')).toBe('ok')
+  expect(await resolveQuestion($, 86, { inPlace: true })).toEqual({ resolved: 'ok' })
+  expect(w.files.has(path)).toBe(false)
+  expect(gitRmIn(w, LANE_E)).toBe(false)
+  expect(w.runs.some(r => r.argv.join(' ') === `rm -- ${path}`)).toBe(true)
+})
+
+test('resolve: in place never touches a tracked stray', async () => {
+  const { w, $, path } = await strayWorld()
+  w.tracked.add(path)
+  const ran = w.runs.length
+  expect(await resolveQuestion($, 86, { inPlace: true })).toEqual({ resolved: 'elsewhere', location: LANE_E })
+  expect(w.files.has(path)).toBe(true)
+  expect(w.runs.slice(ran).some(r => r.argv[0] === 'rm' || (r.argv[0] === 'git' && r.argv[1] === 'rm'))).toBe(false)
+})
+
+test('removeUntracked: refuses a tracked file and a file that is not plain, removing nothing', async () => {
+  const { w, $, path } = await strayWorld()
+  w.tracked.add(path)
+  await expect(removeUntracked($, 86, LANE_E)).rejects.toThrow('tracked')
+  expect(w.files.has(path)).toBe(true)
+  w.tracked.delete(path)
+
+  w.realPaths.set(path, '/etc/passwd')
+  await expect(removeUntracked($, 86, LANE_E)).rejects.toThrow('not a plain file')
+  expect(w.files.has(path)).toBe(true)
+  w.realPaths.delete(path)
+
+  w.links.add(path)
+  await expect(removeUntracked($, 86, LANE_E)).rejects.toThrow('not a plain file')
+  expect(w.files.has(path)).toBe(true)
+  w.links.delete(path)
+
+  expect(await removeUntracked($, 86, LANE_E)).toBe('ok')
+  expect(w.files.has(path)).toBe(false)
+  expect(await removeUntracked($, 86, LANE_E)).toBe('gone')
+  expect(gitRmIn(w, LANE_E)).toBe(false)
+})
+
+test('adopt: refused when home holds a copy even where the lane copy is preferred', async () => {
+  const w = new World(['/repo/main', LANE_E])
+  w.marker(LANE_E, 'role=child\nepic=AOS-7\n')
+  w.current = w.root = LANE_E
+  const { q } = (await openQuestion(w.host(), ASK, 'session-A')) as { q: number }
+  w.current = w.root = '/repo/main'
+  w.files.set(w.q('/repo/main', q), w.files.get(w.q(LANE_E, q))!)
+  // The child's copy is the one shown and read: home's is only found by looking.
+  expect((await readQuestion(w.host(), q))?.worktree).toBe(LANE_E)
+  expect(await adoptQuestion(w.host(), q)).toEqual({ refused: `Q${q} is already in home` })
+  expect(w.files.has(w.q(LANE_E, q))).toBe(true)
+})
+
+test('adopt: an untrusted stray whose copy does not read back as written is rolled back', async () => {
+  const { w, $, path } = await strayWorld()
+  w.files.set(path, w.files.get(path)!.replace('Fast; one more service.', 'Tampered.'))
+  const bytes = w.files.get(path)!
+  w.corruptWrites.add(w.q('/repo/main', 86))
+  expect(((await adoptQuestion($, 86)) as { refused: string }).refused).toContain('did not read back')
+  expect(w.files.get(path)).toBe(bytes)
+  expect(w.files.has(w.q('/repo/main', 86))).toBe(false)
+})
+
+test('adopt: a file that cannot be read after it was found is gone, with no throw', async () => {
+  const { w, $, path } = await strayWorld()
+  w.failReads.add(path)
+  expect(await adoptQuestion($, 86)).toEqual({ refused: 'Q86 is gone' })
+  expect(w.files.has(w.q('/repo/main', 86))).toBe(false)
+})
+
+test('removeUntracked: an unsafe folder in that worktree is refused by name', async () => {
+  const { w, $, path } = await strayWorld()
+  w.links.add(`${LANE_E}/.marvin`)
+  await expect(removeUntracked($, 86, LANE_E)).rejects.toThrow(`in ${LANE_E} is a link or lies outside it; nothing was removed`)
+  expect(w.files.has(path)).toBe(true)
+})
+
+test('store: relayOnly is set for a fleet child\'s epic question, never for a mode=sub child\'s', async () => {
+  for (const [marker, relayOnly] of [
+    ['role=child\nepic=AOS-7\n', true],
+    ['role=child\nepic=AOS-7\nmode=sub\n', false],
+  ] as const) {
+    const w = new World(['/repo/main', LANE_E])
+    w.marker(LANE_E, marker)
+    w.current = w.root = LANE_E
+    const { q } = (await openQuestion(w.host(), ASK, 'session-B')) as { q: number }
+    w.current = w.root = '/repo/main'
+    // Seen from an unmarked session.
+    const read = (await readQuestion(w.host(), q))!
+    expect(read.epic).toBe('AOS-7')
+    expect(read.relayOnly).toBe(relayOnly)
+    expect((await listQuestions(w.host()))[0]!.relayOnly).toBe(relayOnly)
+  }
 })

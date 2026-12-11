@@ -7,22 +7,22 @@
 
 # The questions store's secret-refusal tests: fake tokens and `password=`/`token:` strings the store must
 # refuse, plus the RFC 4231 HMAC-SHA256 test vector (64 hex chars, a base64-run by shape).
-hooks/questions/store.test.ts:152 base64-run
-hooks/questions/store.test.ts:159 secret:assign
-hooks/questions/store.test.ts:170 secret:AKIA
-hooks/questions/store.test.ts:173 secret:assign
-hooks/questions/store.test.ts:182 secret:xox
-hooks/questions/store.test.ts:183 secret:AKIA
-hooks/questions/store.test.ts:184 secret:pem
-hooks/questions/store.test.ts:185 secret:assign
-hooks/questions/store.test.ts:585 secret:assign
-hooks/questions/store.test.ts:586 secret:assign
-hooks/questions/store.test.ts:587 secret:assign
-hooks/questions/store.test.ts:588 secret:sk-
-hooks/questions/pane.test.tsx:745 secret:assign
-hooks/questions/tools.test.ts:79 secret:assign
+hooks/questions/store.test.ts:155 base64-run
+hooks/questions/store.test.ts:162 secret:assign
+hooks/questions/store.test.ts:173 secret:AKIA
+hooks/questions/store.test.ts:176 secret:assign
+hooks/questions/store.test.ts:185 secret:xox
+hooks/questions/store.test.ts:186 secret:AKIA
+hooks/questions/store.test.ts:187 secret:pem
+hooks/questions/store.test.ts:188 secret:assign
+hooks/questions/store.test.ts:714 secret:assign
+hooks/questions/store.test.ts:715 secret:assign
+hooks/questions/store.test.ts:716 secret:assign
+hooks/questions/store.test.ts:717 secret:sk-
+hooks/questions/pane.test.tsx:750 secret:assign
+hooks/questions/tools.test.ts:80 secret:assign
 
 # Prose the broad `assign` pattern reads as an assignment: "a secret: it is not kept" (a code comment) and
 # "the backticked token: `{{…}}`" (a placeholder name, not a value).
-hooks/questions/pane.tsx:145 secret:assign
+hooks/questions/pane.tsx:154 secret:assign
 skills/install-agent-os/SKILL.md:38 secret:assign
