@@ -2,6 +2,29 @@
 
 What changed in each Marvin release, newest first, in fixed categories — Action needed is what you must do after upgrading. Ask Marvin "what's new" (`/marvin:whats-new`) for the changes between your project's version and the latest. Full release notes: `docs/release-notes/`.
 
+## [0.53.0] — 2026-12-11
+
+### Added
+- `questions_adopt`: moves a stray question the session asked from another worktree into its home, byte for byte, and keeps it trusted. It never runs `git rm` or `git add` in another worktree (AOS-465).
+- The Questions pane's **Elsewhere** group: questions from other worktrees, each with `in <location>`. A fleet child's epic question shows read-only with "answer it at the fleet master" (AOS-466).
+- `questions_list` rows carry `location`, and `mine: true` for the questions this session asked (AOS-463).
+
+### Changed
+- The questions mod anchors to the session's own folder (`session.root`), not the shell's cwd. A `cd` moves nothing (AOS-462).
+- The sidebar, band and tools cover every worktree of the repo, home first (AOS-463).
+- An answer given in any sidebar reaches the asking session. A doorbell carries no answer text, and the asker's own mod picks the answer up from the signed file. Each answer is delivered once (AOS-464).
+- `questions_resolve` says where a question is (`elsewhere`). It resolves in place only a question this session asked, or one answered or a gate (AOS-465).
+- `questions.md`: questions go back to the orchestrator by default; adopt or resolve strays; the ORPHAN rule covers answered questions in home or asked by this session. `worktrees.md`: the orchestrator never uses `cd` in Bash (AOS-467).
+- The question `brief` is the card's title, at most 40 characters; the card's title and origin lines wrap (AOS-456).
+
+### Fixed
+- Questions no longer go missing when the shell moves between worktrees (AOS-461).
+- Typing a free-text answer in the pane is never redrawn over (AOS-457).
+- Windows (Git Bash): the fleet marker is found in a linked worktree, a CRLF checkout no longer reads as kit drift, persona scope treats Git Bash's `/tmp` as temp, and the worktree sweep prints paths in one form (AOS-227).
+
+### Action needed
+- Run `/marvin:upgrade-agent-os` and restart every running session. Adopt the old strays you asked. See `upgrades/v0.53.0.md`.
+
 ## [0.52.0] — 2026-12-08
 
 ### Added
