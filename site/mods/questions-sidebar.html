@@ -113,11 +113,11 @@
 <ul>
 <li>A child session's question shows in the orchestrator's pane with no setup: a <a href="../concepts/sub-sessions.html">sub-session</a>'s, or any session's in another worktree. Under a sub-session orchestrator, each unit's questions group under the unit.</li>
 <li>Answer there or in the asking session's own sidebar. Away from the asker, the pane says <em>answer sent to the asking session; its mod delivers it</em>.</li>
-<li>No answer text travels between sessions. The asker acts only once its own read shows the file trusted, answered, with that same text.</li>
+<li>The doorbell carries no answer text. The asker acts only once its own read shows the file trusted, answered, with that same text.</li>
 <li>Asker gone: a live successor in that worktree gets it, else it arrives here as an <code>ORPHAN</code>.</li>
 <li>A pane answer and a reload never send it twice.</li>
 <li>A consent gate stays read-only in every sidebar. Answer it in the asking session's question prompt.</li>
-<li id="fleet-epic">A fleet child's epic question is answered only at the master or in the child. Anywhere else its card is read-only: <em>answer it at the fleet master</em>.</li>
+<li id="fleet-epic">A fleet child's epic question is answered only at the master or in the child. Anywhere else its card is read-only: <em>answer it at the fleet master</em>. An epic tag alone does not make one: it must be that child's epic, in that child's worktree.</li>
 </ul>
 
 <h2 id="strays">Strays: adopt and resolve</h2>
@@ -125,13 +125,14 @@
 <table class="stack-table" aria-label="What questions_resolve and questions_adopt return">
 <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td>Resolve</td><td><code>questions_resolve</code> says <code>ok</code>, or <code>gone</code> when no worktree holds it. One elsewhere is refused with its location: adopt it, or resolve it from that worktree's session.</td></tr>
-<tr><td>Adopt</td><td><code>questions_adopt</code> moves an open, untracked stray it asked into home, byte for byte. Refused for a tracked, answered, gate or fleet epic stray, and for one a running session holds.</td></tr>
+<tr><td>Resolve</td><td><code>questions_resolve</code> says <code>ok</code>, or <code>gone</code> when no worktree holds it. One in another worktree is refused with its location: adopt it, or resolve it from that worktree's session. In place it removes only one Marvin asked, or an answered or gate one whose asker and successor are gone.</td></tr>
+<tr><td>Adopt</td><td><code>questions_adopt</code> moves an open, untracked stray it asked, or whose asker and successor are gone, into home, byte for byte. Refused for a tracked, answered, gate or fleet epic stray, and for one a running session holds.</td></tr>
 </tbody>
 </table>
 <ul>
 <li>An answered stray Marvin asked is resolved in place, never moved: its answer belongs to its worktree.</li>
-<li>At session start and after compaction, an answered question in any worktree that nobody acted on is an <code>ORPHAN</code>. Marvin re-checks it before acting.</li>
+<li>At session start and after compaction, an answered question in home, or one Marvin asked, that nobody acted on is an <code>ORPHAN</code>. Marvin re-checks it before acting. Another session's answered question is left to that session.</li>
+<li>Before it takes a stray another session asked, the mod checks whether that session still runs. The session only hears that it was checked; nothing changes while it runs.</li>
 </ul>
 
 <h2 id="fallback">Where it doesn't load</h2>
