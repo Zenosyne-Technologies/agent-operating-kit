@@ -126,9 +126,10 @@ test('tools: list scope', async ($, on) => {
   // Since AOS-463 a child lists every worktree of the repo too, not only its own: wt-b's gate is there, located.
   w.marker('/repo/main', 'role=child\nepic=AOS-288\n')
   const child = JSON.parse((await call($, LIST)).result)
+  // This session asked both: each row says so (mine).
   expect(child).toEqual([
-    { q: 1, brief: ASK.brief, status: 'open', worktree: '/repo/main', location: 'home', trusted: true },
-    { q: 2, brief: ASK.brief, status: 'gate', worktree: '/repo/wt-b', location: '/repo/wt-b', trusted: true },
+    { q: 1, brief: ASK.brief, status: 'open', worktree: '/repo/main', location: 'home', trusted: true, mine: true },
+    { q: 2, brief: ASK.brief, status: 'gate', worktree: '/repo/wt-b', location: '/repo/wt-b', trusted: true, mine: true },
   ])
 
   w.marker('/repo/main', 'role=master\n')
@@ -217,16 +218,16 @@ test('tools: list returns origin', async ($, on) => {
   expect(JSON.parse((await call($, OPEN, ASK)).result)).toEqual({ q: 2 })
 
   const rows = JSON.parse((await call($, LIST)).result)
-  // Every row carries its location since AOS-463 ('home' here).
+  // Every row carries its location since AOS-463 ('home' here), and mine: this session asked both.
   expect(rows[0]).toEqual({
-    q: 1, brief: ASK.brief, status: 'open', worktree: '/repo/main', location: 'home', trusted: true,
+    q: 1, brief: ASK.brief, status: 'open', worktree: '/repo/main', location: 'home', trusted: true, mine: true,
     ...origin,
   })
   expect(Object.keys(rows[0]).sort()).toEqual(
-    ['q', 'brief', 'status', 'worktree', 'location', 'trusted', ...Object.keys(origin)].sort(),
+    ['q', 'brief', 'status', 'worktree', 'location', 'trusted', 'mine', ...Object.keys(origin)].sort(),
   )
-  expect(rows[1]).toEqual({ q: 2, brief: ASK.brief, status: 'open', worktree: '/repo/main', location: 'home', trusted: true })
-  expect(Object.keys(rows[1]).sort()).toEqual(['brief', 'location', 'q', 'status', 'trusted', 'worktree'])
+  expect(rows[1]).toEqual({ q: 2, brief: ASK.brief, status: 'open', worktree: '/repo/main', location: 'home', trusted: true, mine: true })
+  expect(Object.keys(rows[1]).sort()).toEqual(['brief', 'location', 'mine', 'q', 'status', 'trusted', 'worktree'])
 
   const refused = await call($, OPEN, { ...ASK, step: 'deploy' })
   expect(refused.deny).toContain('step')
@@ -468,4 +469,18 @@ test('tools: resolve never deletes an open stray in place that another session a
   w.current = w.root = '/repo/main'
   expect(JSON.parse((await call($, RESOLVE, { q: 2 })).result)).toEqual({ q: 2, resolved: 'ok' })
   expect(w.files.has(w.q(LANE, 2))).toBe(false)
+})
+
+test('tools: list marks the questions this session asked as mine, and only those', async ($, on) => {
+  const w = await strayed($, on, 'session-B')
+  expect(JSON.parse((await call($, OPEN, ASK)).result)).toEqual({ q: 2 })
+  const rows = JSON.parse((await call($, LIST)).result) as { q: number; mine?: boolean }[]
+  expect(rows.map(r => [r.q, r.mine])).toEqual([
+    [1, undefined],
+    [2, true],
+  ])
+  // Omitted, never false, on another session's row.
+  expect('mine' in rows.find(r => r.q === 1)!).toBe(false)
+  const list = w.registered.find(t => t.name === 'questions_list')!
+  expect(list.description).toContain('mine')
 })
