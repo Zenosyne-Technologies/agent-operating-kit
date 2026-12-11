@@ -9,6 +9,10 @@ export type QuestionsRow = {
   status: 'open' | 'gate' | 'answered'
   epic?: string
   trusted: boolean
+  /** Where the file lives: 'home', a path relative to home's top level when inside it, else absolute. */
+  location: string
+  /** Set only when true: a fleet child's epic question, answered at the master, not here. */
+  relayOnly?: true
   /** The ISO timestamp the file's `opened` frontmatter holds. */
   opened: string
   /** Where it came from: display-only, set only when the asker gave it. */
@@ -71,8 +75,8 @@ declare module 'claude-code' {
     marvin: {
       'questions.list': Shaped<QuestionsList>
       'questions.expanded': Shaped<QuestionsExpanded | null>
-      /** The free text being typed for one question; never logged or toasted. */
-      'questions.draft': Shaped<{ q: number; text: string } | null>
+      /** The full pane's beat: the minute's beat, held while an answer is being typed (the draft itself is in no atom). */
+      'questions.paneBeat': Shaped<number>
       /** The pane's last word on an answer (sent, already resolved, refused, not delivered). */
       'questions.notice': Shaped<{ q: number; text: string; tone: 'ok' | 'warn' } | null>
       /** Whether the band's list of questions is unfolded: the person's choice, kept for the session. */

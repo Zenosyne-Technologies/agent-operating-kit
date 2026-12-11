@@ -377,7 +377,7 @@ test('registry: a failed read publishes null and the questions sidebar still sta
   const { registered, published } = engineWorld(on, true)
   await $.session.start({ cwd: REPO, surface: 'terminal', isInteractive: true })
   expect(published).toEqual([null])
-  expect(registered).toEqual(['questions_open', 'questions_get', 'questions_list', 'questions_resolve'])
+  expect(registered).toEqual(['questions_open', 'questions_get', 'questions_list', 'questions_resolve', 'questions_adopt'])
 })
 
 test('registry: register still hooks one session.start', () => {

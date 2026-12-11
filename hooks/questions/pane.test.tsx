@@ -3,6 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { bandCap, bandSummary, kept, originFor, questionsLast } from './band'
 import { STORY } from './card'
 import { answer, opening, TITLE, withTitle } from './pane'
+import { DOORBELL } from './route'
 import { listQuestions, listQuestionsStrict, openQuestion, type OpenInput } from './store'
 import { MINI_SIZE, STORY_COLOR } from './story'
 import { World } from './test-world'
@@ -272,9 +273,11 @@ test('pane: card', async ($, on) => {
     const one = await cardOf(ui, 1)
     const l1 = lines(one)
     expect(l1.find(l => l.text.includes('waiting on you'))?.props).toMatchObject({ backgroundColor: 'warning' })
-    expect(l1.find(l => l.text === 'Q1 Which auth flow?')?.props).toMatchObject({ weight: 'semibold', wrap: 'truncate-end' })
+    expect(l1.find(l => l.text === 'Q1 Which auth flow?')?.props).toMatchObject({ weight: 'semibold' })
+    // The title and the origin wrap to fit the pane (AOS-456): only the default wrap, never a cut.
+    expect(l1.find(l => l.text === 'Q1 Which auth flow?')?.props.wrap).toBeUndefined()
     expect(l1.find(l => l.text === '3h')?.props).toMatchObject({ dimColor: true })
-    expect(l1.find(l => l.text === CRUMBS)?.props).toMatchObject({ wrap: 'truncate-end' })
+    expect(l1.find(l => l.text === CRUMBS)?.props.wrap).toBeUndefined()
     expect(l1.find(l => l.text === ORIGIN.sessionTitle)?.props).toMatchObject({ dimColor: true, wrap: 'truncate-end' })
     const links = walk(one).filter(n => n.type === 'Link')
     expect(links).toHaveLength(1)
@@ -400,15 +403,17 @@ test('pane: order', async ($, on) => {
     const fleet = new World([MAIN, '/repo/wt-b'])
     fleet.marker(MAIN, 'role=master\n')
     await seedAged(fleet, [HOUR, ASK('Gate for one?', { epic: 'AOS-1', gate: true })], [HOUR, ASK('Newer for one?', { epic: 'AOS-1' })])
-    fleet.current = '/repo/wt-b'
+    fleet.current = fleet.root = '/repo/wt-b'
     await seedAged(fleet, [HOUR, ASK('For two?', { epic: 'AOS-2' })], [2 * HOUR, ASK('No epic, older?')], [HOUR, ASK('No epic, a gate?', { gate: true })])
-    fleet.current = MAIN
+    fleet.current = fleet.root = MAIN
     await seedAged(fleet, [6 * HOUR, ASK('Older for one?', { epic: 'AOS-1' })])
+    expect([...fleet.files.keys()].some(k => k.startsWith(fleet.q('/repo/wt-b', 1).replace(/Q1\.md$/, '')))).toBe(true)
     fleet.marker('/repo/wt-b', 'role=child\nepic=AOS-2\n')
     await boot($, fleet)
     const grouped = await $.ui.mount({ ...PANE, surface })
     const seen = await texts(grouped)
-    const want = ['AOS-1', 'Q6 Older for one?', 'Q2 Newer for one?', 'Q1 Gate for one?', 'AOS-2', 'Q3 For two?', 'other', 'Q4 No epic, older?', 'Q5 No epic, a gate?']
+    // The child worktree's questions with no epic are another worktree's: `Elsewhere`, last (AOS-466).
+    const want = ['AOS-1', 'Q6 Older for one?', 'Q2 Newer for one?', 'Q1 Gate for one?', 'AOS-2', 'Q3 For two?', 'Elsewhere', 'Q4 No epic, older?', 'Q5 No epic, a gate?']
     expect(want.map(t => seen.indexOf(t)).every((at, i, all) => at >= 0 && (i === 0 || at > all[i - 1]!))).toBe(true)
     expect(await order(grouped)).toEqual(want.filter(t => t.startsWith('Q')))
     await grouped.unmount()
@@ -469,9 +474,11 @@ test('pane: narrow', async ($, on) => {
     const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns: 40 } })
     const card = await cardOf(ui, 1)
     const ls = lines(card)
-    // One row each, cut at the end: never a wall of wrapped text.
-    expect(ls.find(l => l.text === `Q1 ${brief}`)?.props).toMatchObject({ wrap: 'truncate-end' })
-    expect(ls.find(l => l.text.startsWith(`AOS-291 · ${long.issueTitle}`))?.props).toMatchObject({ wrap: 'truncate-end' })
+    // The title and the issue line wrap, so neither is cut (AOS-456): a brief longer than questions_open takes
+    // now (a file opened before the limit) and an 80-character issue title both show whole.
+    expect(ls.find(l => l.text === `Q1 ${brief}`)?.props.wrap).toBeUndefined()
+    expect(ls.find(l => l.text === `AOS-291 · ${long.issueTitle} › validate › validator security`)?.props.wrap).toBeUndefined()
+    // The session title and the state label stay one row each, cut at the end.
     expect(ls.find(l => l.text === long.sessionTitle)?.props).toMatchObject({ wrap: 'truncate-end' })
     expect(ls.find(l => l.text.includes('waiting on you'))?.props).toMatchObject({ wrap: 'truncate-end' })
     // The age keeps its room: it sits in a Box that does not shrink, beside the label that does.
@@ -502,7 +509,9 @@ test('pane: the list atom carries the origin and the opened time, never a contex
   expect(rows).toHaveLength(1)
   expect(rows[0]).toMatchObject({ q: 1, brief: 'Which auth flow?', status: 'open', trusted: true, ...ORIGIN })
   expect(typeof rows[0]!.opened).toBe('string')
-  expect(Object.keys(rows[0]!).sort()).toEqual(['agent', 'brief', 'issue', 'issueTitle', 'issueUrl', 'opened', 'q', 'sessionTitle', 'status', 'step', 'trusted'])
+  // `location` joined the row with the repo-wide scope (AOS-463); `relayOnly` is set only when true, so not here.
+  expect(Object.keys(rows[0]!).sort()).toEqual(['agent', 'brief', 'issue', 'issueTitle', 'issueUrl', 'location', 'opened', 'q', 'sessionTitle', 'status', 'step', 'trusted'])
+  expect(rows[0]!.location).toBe('home')
   expect(JSON.stringify(rows)).not.toContain('Context for')
 })
 
@@ -778,7 +787,7 @@ const subWorlds = () => {
   return { orch, sub: orch.session(SUB, 'session-B') }
 }
 
-test('pane: sub answer says "saved for its sub-session"', async ($, on) => {
+test('pane: an answer for a live asker says it was sent to the asking session', async ($, on) => {
   const boot = harness(on)
   for (const surface of SURFACES) {
     const { orch, sub } = subWorlds()
@@ -788,10 +797,11 @@ test('pane: sub answer says "saved for its sub-session"', async ($, on) => {
     await ui.press({ key: 'q:1' })
     await ui.press({ key: 'opt:1:1' })
 
-    expect(await ui.find({ text: 'Q1: answer saved for its sub-session, which picks it up.' })).toBeDefined()
+    expect(await ui.find({ text: 'Q1: answer sent to the asking session; its mod delivers it.' })).toBeDefined()
     expect(sub.files.get(sub.q(SUB, 1))).toContain('answered: "Keep it"')
     expect(h.submits).toEqual([])
-    expect(orch.sends).toEqual([])
+    // Only the doorbell crosses to the asker: the answer stays in the file.
+    expect(orch.sends).toEqual([{ to: 'session-B', text: DOORBELL(1) }])
     await ui.unmount()
   }
 })
@@ -807,7 +817,7 @@ test('pickup: the sub-session polls while a question waits, submits the answer o
 
   // The orchestrator's pane answers it; the sub-session's next tick submits it, once.
   orch.now = clock.now()
-  expect(await answer(orch.host() as never, 1, 'Keep it')).toBe('sub')
+  expect(await answer(orch.host() as never, 1, 'Keep it')).toBe('asker')
   await clock.advance(15_000)
   await eventually(() => h.submits.length > 0)
   expect(h.submits).toEqual(['Q1 answer: Keep it'])
@@ -825,7 +835,7 @@ test('pickup: a reload at session start submits an answer that came while it was
   const boot = harness(on)
   const { orch, sub } = subWorlds()
   await seed(sub, ASK('Ship behind a flag?'))
-  expect(await answer(orch.host() as never, 1, 'Change it')).toBe('sub')
+  expect(await answer(orch.host() as never, 1, 'Change it')).toBe('asker')
   let h = await boot($, sub)
   await eventually(() => h.submits.length > 0)
   expect(h.submits).toEqual(['Q1 answer: Change it'])
@@ -843,7 +853,7 @@ test('pickup: session.start and turn.complete never wait on a submit that has no
   h.submitHangs = true
   const { orch, sub } = subWorlds()
   await seed(sub, ASK('Ship behind a flag?'), ASK('Rename the module?'))
-  expect(await answer(orch.host() as never, 1, 'Keep it')).toBe('sub')
+  expect(await answer(orch.host() as never, 1, 'Keep it')).toBe('asker')
   const { setTimeout: later } = globalThis as unknown as { setTimeout: (run: () => void, ms: number) => unknown }
   const within = (p: Promise<unknown>) => Promise.race([p.then(() => 'returned'), new Promise(done => later(() => done('hung'), 1_000))])
 
@@ -851,21 +861,66 @@ test('pickup: session.start and turn.complete never wait on a submit that has no
   await eventually(() => h.submits.length === 1)
   expect(h.submits).toEqual(['Q1 answer: Keep it'])
 
-  expect(await answer(orch.host() as never, 2, 'Change it')).toBe('sub')
+  expect(await answer(orch.host() as never, 2, 'Change it')).toBe('asker')
   expect(await within($.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never))).toBe('returned')
   await eventually(() => h.submits.length === 2)
   expect(h.submits).toEqual(['Q1 answer: Keep it', 'Q2 answer: Change it'])
 })
 
-test('pickup: a session that is not a sub-session never polls', async ($, on) => {
+test('pickup: a session with no waiting question of its own never polls', async ($, on) => {
   const boot = harness(on, ['clock.now'])
   const clock = mock.clock(on, { now: Date.UTC(2026, 10, 26, 14, 3, 27) })
   const w = new World([MAIN])
-  await seed(w, ASK('Ship behind a flag?'))
+  // Asked by another session in this checkout: this session is not due its answer.
+  await openQuestion(w.host() as never, ASK('Ship behind a flag?'), 'session-X')
   await boot($, w)
   const before = w.runs.length
   await clock.advance(60_000)
   expect(w.runs.length).toBe(before)
+})
+
+test('pickup: an ordinary asker polls while its own question waits, in any worktree, then stops', async ($, on) => {
+  const WT = '/repo/wt-a'
+  const boot = harness(on, ['clock.now'])
+  const clock = mock.clock(on, { now: Date.UTC(2026, 10, 26, 14, 3, 27) })
+  // Session A asked in /repo/wt-a, then its root moved to the main checkout: no fleet marker anywhere.
+  const a = new World([MAIN, WT], WT)
+  await seed(a, ASK('Ship behind a flag?'))
+  a.current = a.root = MAIN
+  const h = await boot($, a)
+  const pickups = () => a.runs.filter(r => r.argv.join(' ') === 'git rev-parse --show-toplevel').length
+
+  // Another session answers it from its own pane; A's next tick picks it up, once.
+  const b = a.session(WT, 'session-B')
+  b.now = clock.now()
+  expect(await answer(b.host() as never, 1, 'Keep it')).toBe('asker')
+  await clock.advance(15_000)
+  await eventually(() => h.submits.length > 0)
+  expect(h.submits).toEqual(['Q1 answer: Keep it'])
+  await clock.advance(15_000)
+  expect(h.submits).toEqual(['Q1 answer: Keep it'])
+
+  // Nothing of A's waits any more: the poll has stopped.
+  const before = pickups()
+  await clock.advance(60_000)
+  expect(pickups()).toBe(before)
+})
+
+test("pickup: the doorbell's arrival starts a pickup", async ($, on) => {
+  const boot = harness(on, ['clock.now'])
+  mock.clock(on, { now: Date.UTC(2026, 10, 26, 14, 3, 27) })
+  on('session.receive', (_: unknown, e: { text: string }) => ({ text: e.text }))
+  const a = new World([MAIN])
+  await seed(a, ASK('Ship behind a flag?'))
+  const h = await boot($, a)
+  const b = a.session(MAIN, 'session-B')
+  expect(await answer(b.host() as never, 1, 'Change it')).toBe('asker')
+  expect(h.submits).toEqual([])
+  // No tick, no turn's end: the doorbell alone starts the pickup, and still reaches the model.
+  const got = await $.session.receive({ origin: { kind: 'peer', plugin: 'marvin' }, text: DOORBELL(1) } as never)
+  expect(got).toEqual({ text: DOORBELL(1) })
+  await eventually(() => h.submits.length > 0)
+  expect(h.submits).toEqual(['Q1 answer: Change it'])
 })
 
 test('pane: fleet groups', async ($, on) => {
@@ -874,18 +929,22 @@ test('pane: fleet groups', async ($, on) => {
     const w = new World([MAIN, '/repo/wt-b'])
     w.marker(MAIN, 'role=master\n')
     await seed(w, ASK('First for one', { epic: 'AOS-1' }))
-    w.current = '/repo/wt-b'
+    w.current = w.root = '/repo/wt-b'
     await seed(w, ASK('First for two', { epic: 'AOS-2' }), ASK('No epic at all'))
-    w.current = MAIN
-    await seed(w, ASK('Second for one', { epic: 'AOS-1' }))
+    expect([...w.files.keys()].some(k => k.startsWith(w.q('/repo/wt-b', 1).replace(/Q1\.md$/, '')))).toBe(true)
+    w.current = w.root = MAIN
+    await seed(w, ASK('Second for one', { epic: 'AOS-1' }), ASK('Home without an epic'))
     w.marker('/repo/wt-b', 'role=child\nepic=AOS-2\n')
     await boot($, w)
     const ui = await $.ui.mount({ ...PANE, surface })
 
+    // An epic's questions group under it wherever they live (a child's are in its worktree); of the rest, home's
+    // are `other` and another worktree's are `Elsewhere`, last (AOS-466).
     const shown = await texts(ui)
-    const order = ['AOS-1', 'Q1 First for one', 'Q4 Second for one', 'AOS-2', 'Q2 First for two', 'other', 'Q3 No epic at all']
+    const order = ['AOS-1', 'Q1 First for one', 'Q4 Second for one', 'AOS-2', 'Q2 First for two', 'other', 'Q5 Home without an epic', 'Elsewhere', 'Q3 No epic at all']
     expect(order.map(t => shown.indexOf(t)).every((at, i, all) => at >= 0 && (i === 0 || at > all[i - 1]!))).toBe(true)
-    for (const key of ['g:AOS-1', 'g:AOS-2', 'g:other', 'row:1', 'row:2', 'row:3', 'row:4']) expect(await ui.find({ key })).toBeDefined()
+    for (const key of ['g:AOS-1', 'g:AOS-2', 'g:other', 'g:Elsewhere', 'row:1', 'row:2', 'row:3', 'row:4', 'row:5']) expect(await ui.find({ key })).toBeDefined()
+    expect(shown).toContain('in /repo/wt-b')
     await ui.unmount()
   }
 })
@@ -899,6 +958,108 @@ test('pane: a worktree that is not a master lists without groups', async ($, on)
   expect(await texts(ui)).not.toContain('AOS-1')
   expect(await ui.find({ type: 'Button', text: 'Q1 First for one' })).toBeDefined()
   await ui.unmount()
+})
+
+/** A worktree inside home's checkout (its location is relative), one outside it (absolute), and a fleet child's. */
+const NESTED = `${MAIN}/.claude/worktrees/wt-a`
+const APART = '/elsewhere/wt-b'
+const CHILD = '/repo/wt-child'
+
+test("pane: other worktrees' questions group under Elsewhere with their location", async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    const w = new World([MAIN, NESTED, APART])
+    await seed(w, ASK('Home one?'))
+    w.current = w.root = NESTED
+    await seed(w, ASK('Over there?'))
+    w.current = w.root = APART
+    await seed(w, ASK('Far away?'))
+    w.current = w.root = MAIN
+    await seed(w, ASK('Home two?'))
+    await boot($, w)
+    const ui = await $.ui.mount({ ...PANE, surface })
+
+    // Home's cards first, as before, under no heading; then `Elsewhere`, then the other worktrees' cards.
+    const shown = await texts(ui)
+    const order = ['Q1 Home one?', 'Q4 Home two?', 'Elsewhere', 'Q2 Over there?', 'Q3 Far away?']
+    expect(order.map(t => shown.indexOf(t)).every((at, i, all) => at >= 0 && (i === 0 || at > all[i - 1]!))).toBe(true)
+    expect(await ui.find({ key: 'g:Elsewhere' })).toBeDefined()
+    // Each card from elsewhere says where, in one dim line; a home card says nothing of the kind.
+    const where = async (q: number) => lines(await cardOf(ui, q)).filter(l => l.text.startsWith('in '))
+    expect(await where(2)).toEqual([{ text: 'in .claude/worktrees/wt-a', props: expect.objectContaining({ dimColor: true }) }])
+    expect(await where(3)).toEqual([{ text: 'in /elsewhere/wt-b', props: expect.objectContaining({ dimColor: true }) }])
+    expect(await where(1)).toEqual([])
+    expect(await where(4)).toEqual([])
+    // The header counts the whole repo.
+    expect(shown.join(' ')).toContain('4 waiting')
+    await ui.unmount()
+
+    // Only home's questions: no Elsewhere heading at all.
+    const solo = new World([MAIN, NESTED])
+    await seed(solo, ASK('Home one?'))
+    await boot($, solo)
+    const alone = await $.ui.mount({ ...PANE, surface })
+    expect(await texts(alone)).not.toContain('Elsewhere')
+    expect(await alone.find({ key: 'g:Elsewhere' })).toBeUndefined()
+    await alone.unmount()
+  }
+})
+
+/** An unmarked session in main, and a fleet child's worktree holding Q1, a question of its epic (relay-only from main). */
+const relayWorld = async (isMarked = true) => {
+  const w = new World([MAIN, CHILD])
+  w.current = w.root = CHILD
+  await seed(w, ASK('Ship behind a flag?', { epic: 'AOS-9' }))
+  w.current = w.root = MAIN
+  if (isMarked) w.marker(CHILD, 'role=child\nepic=AOS-9\n')
+  return w
+}
+
+test('pane: a relay-only card refuses an answer', async ($, on) => {
+  const boot = harness(on)
+  for (const surface of SURFACES) {
+    // Drawn read-only, as a gate is, with the line that says where it is answered.
+    const w = await relayWorld()
+    const before = w.files.get(w.q(CHILD, 1))
+    let h = await boot($, w)
+    let ui = await $.ui.mount({ ...PANE, surface })
+    const card = await cardOf(ui, 1)
+    expect(lines(card).map(l => l.text)).toContain('◆ answer it at the fleet master')
+    expect(lines(card).find(l => l.text === '◆ answer it at the fleet master')?.props).toMatchObject({ color: 'permission' })
+    expect(shown(card)).not.toContain('waiting on you')
+    await ui.press({ key: 'q:1' })
+    expect(await ui.find({ text: /Context for Ship behind a flag\?/ })).toBeDefined()
+    expect(await ui.findAll({ type: 'Button', text: /Keep it|Change it/ })).toHaveLength(0)
+    expect(await ui.find({ type: 'Input' })).toBeUndefined()
+    // A save forced past the card is refused all the same: nothing written, nothing sent.
+    const writes = w.writes.length
+    expect(await answer(w.host() as never, 1, 'Keep it')).toBe('relay')
+    expect(w.files.get(w.q(CHILD, 1))).toBe(before)
+    expect(w.writes.length).toBe(writes)
+    expect(h.submits).toEqual([])
+    expect(w.sends).toEqual([])
+    await ui.unmount()
+
+    // A card drawn answerable that turned relay-only before the press (the child's marker came meanwhile):
+    // the save re-reads the file, refuses, and says so.
+    const late = await relayWorld(false)
+    const was = late.files.get(late.q(CHILD, 1))
+    h = await boot($, late)
+    ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'q:1' })
+    expect(await ui.find({ key: 'opt:1:1' })).toBeDefined()
+    late.marker(CHILD, 'role=child\nepic=AOS-9\n')
+    const lateWrites = late.writes.length
+    await ui.press({ key: 'opt:1:1' })
+    expect(await ui.find({ text: 'Q1 is read-only here: answer it at the fleet master; nothing was sent.' })).toBeDefined()
+    expect(late.files.get(late.q(CHILD, 1))).toBe(was)
+    expect(late.writes.length).toBe(lateWrites)
+    expect(h.submits).toEqual([])
+    expect(late.sends).toEqual([])
+    // The refresh after the refusal redraws it read-only.
+    expect(await ui.findAll({ type: 'Button', text: /Keep it|Change it/ })).toHaveLength(0)
+    await ui.unmount()
+  }
 })
 
 // A stand-in for the progress mod's band hook: its segment first, then what is beneath (`[mine][next]`), dropping
@@ -1124,6 +1285,32 @@ test('band: waiting wins over gates, and answered and untrusted are not counted'
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await bandLine(ui)).toEqual({ text: '❓ 1 waiting · oldest 45m', color: 'warning' })
   await ui.unmount()
+})
+
+test('band: counts open questions across the repo', async ($, on) => {
+  const boot = harness(on)
+  beneath(on)
+  for (const surface of BAND_SURFACES) {
+    // One waiting at home, one in another worktree, and a fleet child's epic question, relay-only from here.
+    const w = await relayWorld()
+    w.worktrees.push(APART)
+    w.current = w.root = APART
+    await seedAged(w, [3 * HOUR, ASK('Far away?')])
+    w.current = w.root = MAIN
+    await seedAged(w, [20 * MIN, ASK('Home one?')])
+    await boot($, w)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    // Every open question the person can answer here counts, wherever it lives; the relay-only one waits on
+    // the fleet master's sidebar, so it counts as a gate does: only when nothing else waits.
+    expect(await bandLine(ui)).toEqual({ text: '❓ 2 waiting · oldest 3h', color: 'warning' })
+    await ui.unmount()
+
+    const relayOnly = await relayWorld()
+    await boot($, relayOnly)
+    const only = await $.ui.mount({ ...BAND, surface })
+    expect(await bandLine(only)).toEqual({ text: '❓ 1 gate', color: 'permission' })
+    await only.unmount()
+  }
 })
 
 test('band: gates only reads in the singular and the plural, in the permission colour', async ($, on) => {
@@ -1757,7 +1944,9 @@ test('band: the age moves on while the list does not change, and the minute time
   const clock = mock.clock(on, { now: start })
   const w = new World([MAIN])
   w.now = start
-  await seedAged(w, [58 * MIN, ASK('Waiting?')], [10 * MIN, ASK('Newer?')])
+  // Asked by another session in this checkout: this session keeps no pickup poll for them, so only the beat runs.
+  const asker = w.session(MAIN, 'session-X')
+  await seedAged(asker, [58 * MIN, ASK('Waiting?')], [10 * MIN, ASK('Newer?')])
   // Not named `h`: this scope draws JSX, whose factory that is.
   const engine = await boot($, w)
   const listings = () => w.runs.filter(r => r.argv.join(' ') === 'git rev-parse --show-toplevel').length
@@ -1789,8 +1978,8 @@ test('band: the age moves on while the list does not change, and the minute time
   expect(draws).toBe(seen)
 
   // A new question starts it again.
-  w.now = clock.now()
-  await seed(w, ASK('Later?'))
+  asker.now = clock.now()
+  await seed(asker, ASK('Later?'))
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' } as never)
   expect((await bandLine(band)).text).toBe('❓ 1 waiting · oldest <1m')
   await clock.advance(3 * MIN)
@@ -1816,9 +2005,62 @@ test('pane: the ages move on while the pane is open and the list does not change
   await pane.unmount()
 })
 
+test('pane: typing an answer is never drawn over — no draw per key, per poll or per beat, and the draft survives (AOS-457)', async ($, on) => {
+  const boot = harness(on, ['clock.now'])
+  const start = Date.UTC(2026, 10, 26, 14, 3, 27)
+  const clock = mock.clock(on, { now: start })
+  const w = new World([MAIN])
+  w.now = start
+  await seedAged(w, [58 * MIN, ASK('Waiting?')])
+  await boot($, w)
+  const listings = () => w.runs.filter(r => r.argv.join(' ') === 'git rev-parse --show-toplevel').length
+  // Moves the clock on and waits for the poll's listing it starts; then a little more, for a draw that must not come.
+  const polled = async (ms: number) => {
+    const ran = listings()
+    await clock.advance(ms)
+    await eventually(() => listings() > ran)
+    await eventually(() => false, 100)
+  }
+
+  await runCommand($)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'q:1' })
+  // Two things show a draw: the field's drawn value (a draw gives it the draft) and the age (a draw takes the clock).
+  const field = async () => (await pane.find({ type: 'Input', key: 'answer:1' }))?.text
+  const age = async () => lines(await cardOf(pane, 1)).map(l => l.text).find(t => /^\d+[mhd]$/.test(t))
+  expect(await field()).toBe('')
+  expect(await age()).toBe('58m')
+
+  // Each keystroke draws nothing, so no draw a keystroke behind can take the newer text.
+  for (const text of ['O', 'On', 'Only', 'Only in sta']) await pane.input({ key: 'answer:1', text, kind: 'change' })
+  expect(await field()).toBe('')
+
+  // Four polls that find the same list, and the minute's beat among them, while the field holds the text: no draw.
+  for (let i = 0; i < 4; i++) await polled(15_000)
+  expect(await field()).toBe('')
+  expect(await age()).toBe('58m')
+
+  // Emptied by hand: one draw (the age catches up), and the pane follows the beat again, so its ages move on.
+  await pane.input({ key: 'answer:1', text: '', kind: 'change' })
+  await eventually(async () => (await age()) === '59m')
+  expect(await age()).toBe('59m')
+  await clock.advance(MIN)
+  await eventually(async () => (await age()) === '1h')
+  expect(await age()).toBe('1h')
+
+  // A draw for any other reason (a fold and unfold here) gives the field back what was typed, whole.
+  await pane.input({ key: 'answer:1', text: 'Only in staging', kind: 'change' })
+  await pane.press({ key: 'q:1' })
+  await pane.press({ key: 'q:1' })
+  expect(await field()).toBe('Only in staging')
+  await pane.input({ key: 'answer:1', text: '', kind: 'change' })
+  await pane.unmount()
+  await runCommand($)
+})
+
 test('band: the oldest wait is the one the pane sorts first', () => {
   const now = Date.UTC(2026, 10, 30, 12)
-  const row = (q: number, opened: string) => ({ q, brief: 'b', status: 'open' as const, trusted: true, opened })
+  const row = (q: number, opened: string) => ({ q, brief: 'b', status: 'open' as const, trusted: true, location: 'home', opened })
   // An unparsable time counts as newest, as in the pane's order: the real wait is the oldest.
   expect(bandSummary([row(1, 'garbage'), row(2, new Date(now - 3 * 3600_000).toISOString())], now)?.text).toBe('❓ 2 waiting · oldest 3h')
 })
@@ -1829,7 +2071,7 @@ test('band: the cap keeps two of the band\'s rows, and the origin never costs th
   for (const none of [undefined, null, Number.NaN, '9']) expect(bandCap(none)).toBe(5)
   expect(bandCap(6.9)).toBe(4)
 
-  const row = { q: 1, brief: 'Which auth flow for the mobile client?', status: 'open', trusted: true, opened: '2026-11-26T14:03:27.000Z' } as const
+  const row = { q: 1, brief: 'Which auth flow for the mobile client?', status: 'open', trusted: true, location: 'home', opened: '2026-11-26T14:03:27.000Z' } as const
   const whole = { ...row, issue: 'AOS-291', issueTitle: 'Questions pane', step: 'validate', agent: 'marvin:validator-security' } as const
   // The issue and the agent while the brief keeps 24 cells (or its own length, when shorter); else the issue; else nothing.
   expect(originFor(whole, 80)).toBe('AOS-291 · validator security')
@@ -2279,7 +2521,9 @@ test('poll: refreshes every 15 s while the pane is open, and stops when it close
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await band.find({ text: /waiting/ })).toBeUndefined()
 
-  await seed(w, ASK('Asked while the pane was open?'))
+  // Asked by another session: no pickup poll of this session's own runs beside the pane's.
+  const asker = w.session(MAIN, 'session-X')
+  await seed(asker, ASK('Asked while the pane was open?'))
   let before = listings()
   await clock.advance(15_000)
   // The tick's refresh is under way, not awaited by the clock: wait for what it draws, then assert.
@@ -2289,7 +2533,7 @@ test('poll: refreshes every 15 s while the pane is open, and stops when it close
 
   await runCommand($)
   expect(h.panes.has(ID)).toBe(false)
-  await seed(w, ASK('Asked after it closed?'))
+  await seed(asker, ASK('Asked after it closed?'))
   before = listings()
   await clock.advance(45_000)
   expect(listings()).toBe(before)
@@ -2307,7 +2551,7 @@ test('refresh: turn.complete refreshes the list, and outside a git work tree the
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
   expect(await texts(band)).toContain('❓ 2 waiting · oldest <1m')
 
-  w.current = '/not/a/repo'
+  w.current = w.root = '/not/a/repo'
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' } as never)
   expect(await texts(band)).toContain('❓ 2 waiting · oldest <1m')
   await band.unmount()
@@ -2361,7 +2605,7 @@ test('store: listQuestions never throws, listQuestionsStrict does, and an unpars
     [2, false],
   ])
 
-  w.current = '/not/a/repo'
+  w.current = w.root = '/not/a/repo'
   expect(await listQuestions(w.host() as never)).toEqual([])
   let thrown = false
   await listQuestionsStrict(w.host() as never).catch(() => (thrown = true))

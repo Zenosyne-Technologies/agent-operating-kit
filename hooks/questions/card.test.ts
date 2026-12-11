@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { QuestionsRow } from '../../types'
-import { age, breadcrumbs, COLOR, isStale, LABEL, sortCards, stateOf, STORY, storyIndex, WEIGHT } from './card'
+import { age, breadcrumbs, COLOR, isStale, LABEL, labelOf, RELAY_LINE, sortCards, stateOf, STORY, storyIndex, WEIGHT, whereOf } from './card'
 
 const NOW = Date.parse('2026-11-30T12:00:00Z')
 const ago = (ms: number) => new Date(NOW - ms).toISOString()
@@ -14,6 +14,7 @@ const row = (over: Partial<QuestionsRow> = {}): QuestionsRow => ({
   brief: 'Which database?',
   status: 'open',
   trusted: true,
+  location: 'home',
   opened: ago(5 * MIN),
   ...over,
 })
@@ -110,4 +111,25 @@ test('card: sort with a future opened', () => {
   const out = order(rows)
   expect(out.every((q) => Number.isFinite(q))).toBe(true)
   expect(out).toHaveLength(4)
+})
+
+test('card: a relay-only row reads as a gate answered at the fleet master', () => {
+  expect(RELAY_LINE).toBe('answer it at the fleet master')
+  // Open, it waits on nobody here: drawn, counted and sorted as a gate, with its own line.
+  expect(stateOf(row({ relayOnly: true }))).toBe('gate')
+  expect(labelOf(row({ relayOnly: true }))).toBe('answer it at the fleet master')
+  // Answered or not opened here, it reads as any other row in that state.
+  expect(stateOf(row({ relayOnly: true, status: 'answered' }))).toBe('answered')
+  expect(labelOf(row({ relayOnly: true, status: 'answered' }))).toBe(LABEL.answered)
+  expect(stateOf(row({ relayOnly: true, trusted: false }))).toBe('untrusted')
+  expect(labelOf(row({ relayOnly: true, trusted: false }))).toBe(LABEL.untrusted)
+  // Every other row keeps its state's label.
+  expect(labelOf(row())).toBe(LABEL.waiting)
+  expect(labelOf(row({ status: 'gate' }))).toBe(LABEL.gate)
+})
+
+test('card: where a row lives', () => {
+  expect(whereOf(row())).toBeNull()
+  expect(whereOf(row({ location: '.claude/worktrees/wt-242e' }))).toBe('in .claude/worktrees/wt-242e')
+  expect(whereOf(row({ location: '/elsewhere/wt-b' }))).toBe('in /elsewhere/wt-b')
 })

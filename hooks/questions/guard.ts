@@ -11,7 +11,7 @@ import { everyWorktree, QUESTIONS_DIR } from './store'
 
 export const GUARD_DENY =
   'Question files are written only by the Marvin questions mod; use mcp__marvin__questions_open / ' +
-  'mcp__marvin__questions_resolve (see questions.md). .marvin/questions/ is read-only to Write, Edit and Bash.'
+  'mcp__marvin__questions_resolve / mcp__marvin__questions_adopt (see questions.md). .marvin/questions/ is read-only to Write, Edit and Bash.'
 
 const GIT_TIMEOUT_MS = 3000
 const SEGMENTS = QUESTIONS_DIR.split('/')

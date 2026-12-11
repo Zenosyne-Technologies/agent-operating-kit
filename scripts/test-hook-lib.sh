@@ -612,7 +612,7 @@ PL_WRAP="Intro.
 $(ws 10)
 $(ws 10)
 $(ws 10)."
-PL_CRLF=$(printf '%s.\r\n%s.\r\n%s\r\n\r\n%s\r' "$(ws 20)" "$(ws 20)" "$(ws 15)" "$(ws 15)")
+printf -v PL_CRLF '%s.\r\n%s.\r\n%s\r\n\r\n%s\r' "$(ws 20)" "$(ws 20)" "$(ws 15)" "$(ws 15)"   # not $( ): Git Bash's drops each CR before a LF (AOS-227)
 PL_QUOTE="$(ws 24) \"$(ws 10)\".
 
 $(ws 24) “$(ws 10)”.
@@ -953,7 +953,10 @@ mutlib pllistpara '  else if (l ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { fp()' '  
 hd "ML55 a plain line break ends the sentence — prose-long-hard-wrap must catch it"
 mutlib plwrap '  for (i = 1; i <= n; i++) tok(T[i]) }' '  for (i = 1; i <= n; i++) tok(T[i]); fs() }' f_pl_wrap
 hd "ML56 the trailing CR kept — prose-long-crlf must catch it"
-mutlib plcr '  sub(/\r$/, "", l)' '  l = l' f_pl_crlf
+# An awk that reads its input in text mode (Git Bash's) drops each CR before a LF itself, so keeping it in the
+# lib changes nothing there: an equivalent mutant, skipped only where this awk is seen to do that (AOS-227).
+if [ "$(printf 'a\r\n' | LC_ALL=C awk '{ print length($0) }')" = 1 ]; then ok "skipped: this awk drops a CR before a LF itself, so the mutant is equivalent here"
+else mutlib plcr '  sub(/\r$/, "", l)' '  l = l' f_pl_crlf; fi
 hd "ML57 . ! ? no longer end a sentence — prose-long-non-english must catch it"
 mutlib plend '  if (e ~ /[.!?]$/) fs()' '  if (0) fs()' f_pl_de
 hd "ML58 。！？ no longer end a sentence — prose-long-fullwidth-enders must catch it"
@@ -1014,12 +1017,16 @@ hd "ML84 mh_each past 64 elements — each-cap-64 must catch it"
 mutlib eachcap '    for (i = 0; i < 64 && ch(pos) == "{" && eobj(d + 1); i++) { ws(); c = ch(pos); pos++; if (c != ",") exit 0; ws() }' '    for (i = 0; i < 1000 && ch(pos) == "{" && eobj(d + 1); i++) { ws(); c = ch(pos); pos++; if (c != ",") exit 0; ws() }' f_each_cap
 hd "ML85 mh_each goes on past an element without the key — each-basic must catch it"
 mutlib eachstop '    for (i = 0; i < 64 && ch(pos) == "{" && eobj(d + 1); i++) { ws(); c = ch(pos); pos++; if (c != ",") exit 0; ws() }' '    for (i = 0; i < 64 && ch(pos) == "{"; i++) { eobj(d + 1); ws(); c = ch(pos); pos++; if (c != ",") exit 0; ws() }' f_each_stop
+# ML78-ML80: the rescanning regex is slow only in some awks; Git Bash's runs it fast, so the mutant cannot be
+# told apart there. The Linux and macOS jobs run them (AOS-227).
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) RESCAN_SKIP=1 ;; *) RESCAN_SKIP=0 ;; esac
+slowmut() { if [ "$RESCAN_SKIP" = 1 ]; then ok "skipped: Git Bash's awk runs the rescanning regex fast, so the slow mutant looks the same"; else mutlib "$@"; fi; }
 hd "ML78 the URL strip back to the rescanning regex — prose-time-url-lines must catch it (slow)"
-mutlib plurllin '  if (index(l, "://")) l = us(l)' '  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^] \t()<>]*[^] \t()<>.,;:!?]/, "", l)' f_t_urls
+slowmut plurllin '  if (index(l, "://")) l = us(l)' '  if (index(l, "://")) gsub(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^] \t()<>]*[^] \t()<>.,;:!?]/, "", l)' f_t_urls
 hd "ML79 the closer strip back to the rescanning regex — prose-time-closers must catch it (slow)"
-mutlib plcloselin "  for (j = length(t); j > 0 && index(\"])\\\"'*_\", substr(t, j, 1)); j--) ; e = substr(t, 1, j)" "  e = t; sub(/[])\"'*_]+\$/, \"\", e)" f_t_close
+slowmut plcloselin "  for (j = length(t); j > 0 && index(\"])\\\"'*_\", substr(t, j, 1)); j--) ; e = substr(t, 1, j)" "  e = t; sub(/[])\"'*_]+\$/, \"\", e)" f_t_close
 hd "ML80 the “…” strip back to the rescanning regex — prose-time-quote-lines must catch it (slow)"
-mutlib plqlin '  if (index(l, "\342\200\234")) l = qs(l, "\342\200\234", "\342\200\235", "")' '  if (index(l, "\342\200\234")) gsub(/\342\200\234([^\342]|\342[^\200]|\342\200[^\235])*\342\200\235/, "Q", l)' f_t_qopen
+slowmut plqlin '  if (index(l, "\342\200\234")) l = qs(l, "\342\200\234", "\342\200\235", "")' '  if (index(l, "\342\200\234")) gsub(/\342\200\234([^\342]|\342[^\200]|\342\200[^\235])*\342\200\235/, "Q", l)' f_t_qopen
 hd "ML81 a line over 4096 bytes measured — prose-long-line-cap must catch it"
 mutlib plcap '  if (length(l) > 4096) { fp(); return }' '  l = l' f_pl_cap
 hd "ML82 a quotation closed at the later of its two closers — prose-quote-first-closer must catch it"

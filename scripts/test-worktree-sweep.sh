@@ -165,6 +165,13 @@ fx_W1() {  # hook stdin cwd JSON-escaped (every / as \/): only a real JSON decod
         | CLAUDE_PROJECT_DIR="$R" bash "$1" --hook 2>&1); RC=$?; state "$WT/w1"
 }
 
+fx_W2() {  # hook stdin cwd in Windows form (D:\a\...), each \ JSON-escaped as \\: the host's real shape on Windows (AOS-227)
+  local e; fresh; mkwt w2 develop; work "$WT/w2" w2; merge_into develop w2; age "$WT/w2"
+  e=$(cygpath -w "$WT/w2" | sed 's,\\,\\\\,g')
+  OUT=$(cd "$R" && printf '{"session_id":"s","hook_event_name":"SessionStart","cwd":"%s"}' "$e" \
+        | CLAUDE_PROJECT_DIR="$R" bash "$1" --hook 2>&1); RC=$?; state "$WT/w2"
+}
+
 hd "G1 a locked worktree is kept"
 fx_G1 "$SWEEP"; assert_rc 0; assert_out "kept: $WT/g1 — G1 locked"; assert_there "$WT/g1"
 
@@ -341,6 +348,11 @@ R0=$R; R="$WORK/my repo"; WT="$R/.claude/worktrees"; fx_AR1 "$SWEEP"; assert_out
 
 hd "W1 a JSON-escaped hook stdin cwd still names the worktree the session stands in (G2)"
 fx_W1 "$SWEEP"; assert_rc 0; assert_only "state: kept"; assert_branch w1
+
+hd "W2 a backslash Windows cwd on hook stdin (D:\\\\a\\\\...) still names the worktree the session stands in (G2)"
+if command -v cygpath >/dev/null 2>&1; then
+  fx_W2 "$SWEEP"; assert_rc 0; assert_only "state: kept"; assert_branch w2
+else ok "skipped: no cygpath, so not Git Bash on Windows (CI's windows job runs it)"; fi
 
 # ── mutations: each reverts one guard in a copy (the hook lib beside it); the guard's fixture must then fail ──
 MUT="$WORK/mut"; mkdir -p "$MUT/lib"; cp "$SCRIPT_DIR/lib/marvin-hook-lib.sh" "$MUT/lib/"
