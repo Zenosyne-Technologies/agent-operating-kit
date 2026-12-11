@@ -58,14 +58,14 @@
 <li>A session in the main checkout listed Q1 with <code>location: .claude/worktrees/lane</code>, trusted.</li>
 <li>The asking session, resumed from the main checkout, saw <code>mine: true</code>, adopted Q1 (<code>{"q":1,"adopted":".claude/worktrees/lane"}</code>), and Q1 then listed in home, trusted, with the lane copy gone.</li>
 </ul></li>
-<li><strong>Desktop, on the release build:</strong> PENDING (Elsewhere group, answer delivered as <code>Q&lt;n&gt; answer:</code>, screenshots).</li>
-<li><strong>Gates on <code>release/0.53.0</code>:</strong> PENDING.</li>
+<li><strong>Desktop, on the release build: NOT DONE.</strong> The architect chose to skip it for this release. Not checked: the Elsewhere group in the pane, an answer given in the sidebar reaching the asker as <code>Q&lt;n&gt; answer:</code>, and delivery to an asker that has ended or was resumed. Moved to AOS-473.</li>
+<li><strong>Gates on <code>release/0.53.0</code></strong> (run under <code>trap '' PIPE</code>): <code>validate-kit.sh</code> exit 0; <code>build-docs.sh --check</code> exit 0; all 27 <code>scripts/test-*.sh</code> suites exit 0; <code>claude plugin validate .</code> exit 0 with no <code>error TS</code>; <code>claude plugin test .</code> 312 pass, 0 fail.</li>
 <li><strong>Reviews:</strong> every story had a task review with spec and quality verdicts. The whole-branch review returned with fixes (F1–F13). One fix wave addressed all of them, and a scoped re-review confirmed it with no new Critical or Important findings.</li>
 <li><strong>Documentation (repo rule 10):</strong> README rows for <code>take.ts</code> and its suite, the tool list (five tools), and the test rows; <code>questions.md</code>, <code>worktrees.md</code>; this note, the upgrade file and the CHANGELOG.</li>
-<li><strong>Site (repo rule 11):</strong> (a) workflow change: the mod page, sub-sessions and fleet pages describe who sees what; (b) mod UI: the Elsewhere screenshot (PENDING).</li>
+<li><strong>Site (repo rule 11):</strong> (a) workflow change: the mod page, sub-sessions and fleet pages describe who sees what; (b) mod UI: NOT DONE. No new screenshots (<code>elsewhere.png</code>, <code>elsewhere-answered.png</code>) were taken, and the outdated <code>subsession-answer.png</code> stays until AOS-473 replaces it.</li>
 <li><strong>Scope</strong> derived with <code>git log v0.52.0..HEAD --no-merges</code> on <code>release/0.53.0</code>.</li>
 </ul>
-<p><strong>Follow-ups (filed).</strong> AOS-469 (cross-session atomic delivered claim), AOS-470 (scope cost and timeouts with ten or more worktrees), AOS-471 (fleet and sub-session edge cases, architect question), AOS-472 (test gaps and minor robustness).</p>
+<p><strong>Follow-ups (filed).</strong> AOS-469 (cross-session atomic delivered claim), AOS-470 (scope cost and timeouts with ten or more worktrees), AOS-471 (fleet and sub-session edge cases, architect question), AOS-472 (test gaps and minor robustness), AOS-473 (desktop acceptance and screenshots).</p>
 <section class="release-block release-block--upgrade">
 <h2 id="release-upgrade">Upgrade</h2>
 <p>Consumer-facing: <strong>the Questions sidebar covers the whole repo.</strong> The mod works from the session's own folder, whatever the shell's <code>cd</code>. Every worktree's questions show, each labelled with where it lives, and an answer given in any sidebar reaches the session that asked. A new tool, <code>questions_adopt</code>, moves a stray question home. Map: <code>docs</code> site page <em>Mods → Questions sidebar</em>.</p>
