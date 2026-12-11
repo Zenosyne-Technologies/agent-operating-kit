@@ -35,8 +35,8 @@ import type { EngineInterface, On, Timer } from 'claude-code'
 
 import type { QuestionsExpanded, QuestionsList, QuestionsRow } from '../../types'
 import { age, breadcrumbs, COLOR, isStale, LABEL, labelOf, RELAY_LINE, sortCards, stateOf, STORY, storyIndex, WEIGHT, whereOf, type CardState } from './card'
-import { deliverAnswer, deliversItself, isPickedUpBy, pickUpAnswers, picker, recordAnswered, serial, type RouteHost } from './route'
-import { fleetMarker, listQuestionsStrict, markAnswered, readQuestion, type Question } from './store'
+import { deliverAnswer, deliversItself, forgetSent, isPickedUpBy, pickUpAnswers, picker, recordSent, serial, type RouteHost } from './route'
+import { draftAnswer, fleetMarker, listQuestionsStrict, readQuestion, type Question } from './store'
 import { STORY_SIZE, storySvg } from './story'
 
 export const PANE = 'marvin-questions'
@@ -164,23 +164,31 @@ async function send($: $, q: number, text: string): Promise<void> {
  * The save of an answer, as one route.ts `serial` step: re-reads Q<q>, refuses
  * a relay-only one ('relay', writing nothing: the card is read-only, and this
  * holds when a save comes past it, or the card was drawn before the question
- * became relay-only), records the answer, and when this session delivers it
- * itself (route.ts `deliversItself`: its own question, its worktree's in a sub-session, or a
- * fleet master's relay) records it as delivered in that same step, so no
- * pickup in any session sends it between the save and the delivery. Never
- * merely because the file is in this worktree: the record is shared by every
- * session, and another asker in the same folder picks its answer up from it.
- * `answer` runs it, then `deliverAnswer`, which reads the same rule.
+ * became relay-only), and records the answer. When this session delivers it
+ * itself (route.ts `deliversItself`: its own question, its worktree's in a
+ * sub-session, or a fleet master's relay) the answer is recorded as delivered
+ * first, from its signed fingerprint, and only then written (taken back if the
+ * write fails), all in that one step: no pickup in any session finds it written
+ * and not recorded. Never merely because the file is in this worktree: the
+ * record is shared by every session, and another asker in the same folder picks
+ * its answer up from it. `answer` runs it, then `deliverAnswer`, which reads the same rule.
  */
 export function saveAnswer($: RouteHost, q: number, text: string): Promise<Question | 'gone' | 'gate' | 'relay' | 'untrusted' | 'refused'> {
   return serial(async () => {
     const current = await readQuestion($, q)
     if (current === null || current.status === 'answered') return 'gone'
     if (current.relayOnly) return 'relay'
-    const marked = await markAnswered($, q, text)
-    if (marked !== 'ok') return marked
+    const draft = await draftAnswer($, q, text)
+    if (typeof draft === 'string') return draft
     const me = await picker($).catch(() => null)
-    if (me !== null && deliversItself(current, me)) await recordAnswered($, q)
+    const isRecorded = me !== null && deliversItself(current, me)
+    if (isRecorded) await recordSent($, draft.worktree, q, draft.fp, draft.answeredMs)
+    try {
+      await draft.write()
+    } catch (error) {
+      if (isRecorded) await forgetSent($, draft.worktree, q, draft.fp).catch(() => undefined)
+      throw error
+    }
     return current
   })
 }

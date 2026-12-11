@@ -1,5 +1,5 @@
 // Answer routing: where the architect's answer to a question goes. The pane
-// calls `deliverAnswer` right after the store's `markAnswered` returned 'ok'.
+// calls `deliverAnswer` right after its save (pane.tsx `saveAnswer`) wrote the answer.
 // Branches, in order: the asking session; a fleet master relaying for its
 // epic's child; another live asking session, rung with a doorbell that carries
 // no answer text (any session's sidebar, a sub-session's orchestrator
@@ -155,6 +155,9 @@ export const DELIVERED_MAX = 200
 
 let queue: Promise<unknown> = Promise.resolve()
 
+/** A queue steps run on: `serial` is this process's. */
+export type Step = <T>(run: () => Promise<T>) => Promise<T>
+
 /**
  * Runs a step after the last one has finished, so this session's pickups and
  * its pane's answers never interleave between reading a file and recording it.
@@ -207,9 +210,9 @@ async function setDelivered($: Host, worktree: string, add: Sent[], drop: string
 /**
  * Records Q<q>'s answer as delivered in its worktree, when its file reads
  * trusted and answered. The record is the plugin store's, shared by every
- * session: the pane calls it, under `serial`, with its own `markAnswered` when
- * this session's pickup is due the answer, and `deliverAnswer` on every route
- * but `asker`, so no pickup anywhere sends an answer already delivered. Never
+ * session: `deliverAnswer` calls it on every route but `asker` (the pane's save
+ * has already recorded, with `recordSent`, an answer this session delivers
+ * itself), so no pickup anywhere sends an answer already delivered. Never
  * throws; the record only keeps a second send from happening.
  */
 export async function recordAnswered($: Host, q: number): Promise<void> {
@@ -220,6 +223,20 @@ export async function recordAnswered($: Host, q: number): Promise<void> {
   } catch {
     // Nothing recorded.
   }
+}
+
+/**
+ * Records Q<q>'s answer as delivered in `worktree` from its signed fingerprint
+ * and time, before its file holds it (the pane's save, store.ts `draftAnswer`):
+ * no pickup in any session can find the answer written and not yet recorded.
+ * `forgetSent` takes it back when the write then fails.
+ */
+export async function recordSent($: Host, worktree: string, q: number, fp: string, ms: number): Promise<void> {
+  await setDelivered($, worktree, [{ e: `${q}:${fp}`, ms }])
+}
+
+export async function forgetSent($: Host, worktree: string, q: number, fp: string): Promise<void> {
+  await setDelivered($, worktree, [], [`${q}:${fp}`])
 }
 
 /**
@@ -279,12 +296,14 @@ export const deliversItself = (q: Routed, p: Picker): boolean =>
  * takes its record back, so a later pickup tries again. Returns the numbers
  * submitted; never throws. Never await it on a hook's path (start it detached
  * there): a submit settles only when its prompt enters, and the session may not be idle yet.
+ * `step` is the queue its reads and records run on: this process's `serial`; a
+ * test passes one that runs at once to stand for another process's session.
  */
-export async function pickUpAnswers($: RouteHost): Promise<number[]> {
+export async function pickUpAnswers($: RouteHost, step: Step = serial): Promise<number[]> {
   type Due = { q: number; sent: Sent; text: string; worktree: string }
   let due: Due[]
   try {
-    due = await serial(async (): Promise<Due[]> => {
+    due = await step(async (): Promise<Due[]> => {
       const p = await picker($)
       // Each worktree's tag and record, read once per pickup.
       const tags = new Map<string, string | null>()
@@ -315,7 +334,7 @@ export async function pickUpAnswers($: RouteHost): Promise<number[]> {
       await submitOrThrow($, `Q${r.q} answer: ${r.text}`)
       done.push(r.q)
     } catch {
-      await serial(() => setDelivered($, r.worktree, [], [r.sent.e])).catch(() => undefined)
+      await step(() => setDelivered($, r.worktree, [], [r.sent.e])).catch(() => undefined)
     }
   }
   return done

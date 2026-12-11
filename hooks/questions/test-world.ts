@@ -50,6 +50,11 @@ export class World {
   corruptWrites = new Set<string>()
   /** Paths whose reads fail while listed (a worktree removed between a look and a read). */
   failReads = new Set<string>()
+  /** Paths whose writes through `host()` fail while listed (a full disk, a folder gone). */
+  failWrites = new Set<string>()
+  /** Run by `host()`'s write just before, and just after, a path is written: another session acting at that moment. */
+  beforeWrite?: (path: string) => Promise<void>
+  afterWrite?: (path: string) => Promise<void>
 
   constructor(worktrees: string[] = ['/repo/main'], current?: string) {
     this.worktrees = worktrees
@@ -239,7 +244,12 @@ export class World {
     const host = {
       fs: {
         read: async (path: string) => this.read(path),
-        write: async (path: string, text: string) => this.write(path, text),
+        write: async (path: string, text: string) => {
+          await this.beforeWrite?.(path)
+          if (this.failWrites.has(path)) throw new Error(`EIO: ${path}`)
+          this.write(path, text)
+          await this.afterWrite?.(path)
+        },
         list: async (path: string) => this.list(path),
         exists: async (path: string) => this.exists(path),
         stat: async (path: string, options?: { resolve?: boolean }) => this.stat(path, options?.resolve === true),

@@ -609,3 +609,43 @@ test("route: a relay answer is recorded with the save, so the child's pickup bet
   expect(await pickUpAnswers(child.host())).toEqual([])
   expect(child.submits).toEqual([])
 })
+
+/** The master (session-M, main) and a fleet child of AOS-9 (session-C, the child worktree) that asked Q<n>. */
+const fleetWorld = async () => {
+  const master = new World([MAIN, CHILD], MAIN)
+  master.sessionId = 'session-M'
+  master.marker(MAIN, 'role=master\n')
+  master.marker(CHILD, 'role=child\nepic=AOS-9\n')
+  const child = master.session(CHILD, 'session-C')
+  const q = await asked(child)
+  return { master, child, q, path: master.q(CHILD, q) }
+}
+
+/** Another process's queue: its steps run at once, so its pickup can land in the middle of this process's save. */
+const elsewhere = <T>(run: () => Promise<T>) => run()
+
+test("route: a save that delivers the answer itself records it before the file is written, so a pickup at the write sends nothing", async () => {
+  const { master, child, q, path } = await fleetWorld()
+  const got: number[][] = []
+  master.beforeWrite = async p => void (p === path && got.push(await pickUpAnswers(child.host(), elsewhere)))
+  master.afterWrite = async p => void (p === path && got.push(await pickUpAnswers(child.host(), elsewhere)))
+  expect(await answer(master.host(), q, 'go')).toBe('delivered')
+  // Before the write the file is still open; right after it, the record already holds the answer.
+  expect(got).toEqual([[], []])
+  expect(child.submits).toEqual([])
+  expect(master.submits).toEqual([{ text: `Q${q} answer for epic AOS-9: go — relay it per fleet.md E-relay`, asUser: true }])
+})
+
+test('route: a save whose write fails takes its delivered record back', async () => {
+  const { master, child, q, path } = await fleetWorld()
+  master.failWrites.add(path)
+  await expect(answer(master.host(), q, 'go')).rejects.toThrow('EIO')
+  expect((await readQuestion(master.host(), q))?.status).toBe('open')
+  const kept = master.storeData.get(await deliveredKey(CHILD)) as Record | undefined
+  expect((kept?.sent ?? []).some(s => s.e.startsWith(`${q}:`))).toBe(false)
+  // The next save goes through and is delivered once.
+  master.failWrites.clear()
+  expect(await answer(master.host(), q, 'go')).toBe('delivered')
+  expect(await pickUpAnswers(child.host())).toEqual([])
+  expect(master.submits).toHaveLength(1)
+})

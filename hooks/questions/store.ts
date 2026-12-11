@@ -759,15 +759,15 @@ export async function openQuestion($: Host, input: OpenInput, askedBy: string): 
   throw new Error(`no free question number after ${CLAIM_TRIES} tries`)
 }
 
+/** An answer signed and ready to write: its fingerprint, its time (`answered_ms`), the worktree its file is in, and the write itself. */
+export type AnswerDraft = { fp: string; answeredMs: number; worktree: string; write: () => Promise<void> }
+
 /**
- * Records the person's answer and re-signs. A gate or an unsigned file is left
- * untouched, and so is every file when the answer holds a secret ('refused').
+ * `markAnswered` but for the write: the answered file's signed text, with the
+ * same refusals, so a caller can record the answer (its fp and time) before the
+ * file holds it. Nothing is written until `write` runs.
  */
-export async function markAnswered(
-  $: Host,
-  q: number,
-  text: string,
-): Promise<'ok' | 'gone' | 'gate' | 'untrusted' | 'refused'> {
+export async function draftAnswer($: Host, q: number, text: string): Promise<AnswerDraft | 'gone' | 'gate' | 'untrusted' | 'refused'> {
   const at = await locate($, q)
   const raw = at === null ? undefined : await $.fs.read(at.path).catch(() => undefined)
   if (typeof raw !== 'string') return 'gone'
@@ -786,7 +786,19 @@ export async function markAnswered(
     answeredIn: await tagOf(realRoot),
     answeredMs: await $.clock.now(),
   }
-  await $.fs.write(at!.path, await signed($, next, context))
+  const fp = await fingerprint($, frontmatter(next) + context)
+  const body = frontmatter(next, fp) + context
+  return { fp, answeredMs: next.answeredMs, worktree: at!.worktree, write: () => $.fs.write(at!.path, body) }
+}
+
+/**
+ * Records the person's answer and re-signs. A gate or an unsigned file is left
+ * untouched, and so is every file when the answer holds a secret ('refused').
+ */
+export async function markAnswered($: Host, q: number, text: string): Promise<'ok' | 'gone' | 'gate' | 'untrusted' | 'refused'> {
+  const draft = await draftAnswer($, q, text)
+  if (typeof draft === 'string') return draft
+  await draft.write()
   return 'ok'
 }
 
